@@ -4,7 +4,7 @@
 It runs only on a host that holds both Stores, and is skipped everywhere else,
 CI included:
 
-    OPENGWASDB_LD_REBUILT_ID=OGL-00009 \\
+    OPENGWASDB_LD_REBUILT_ID=OGL-00003 \\
     OPENGWASDB_LD_REBUILT_STORE=/data/opengwasdb/work/.../hgdp1kgp-v2-AMR-k10.store \\
         pixi run -e dev python3 tests/ld-stores-acceptance/test_ld_stores_acceptance.py
 

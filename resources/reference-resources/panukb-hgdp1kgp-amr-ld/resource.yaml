@@ -1,0 +1,62 @@
+resource_id: panukb-hgdp1kgp-amr-ld
+label: Pan-UKB + HGDP+1kGP completion panel (AMR)
+kind: ld_panel
+ancestry:
+- AMR
+genome_build: GRCh38
+variant_id_convention: 'CPRA: chromosome, position, REF, ALT, left-aligned on the Byte Genome; r signed for ALT'
+location: /data/opengwasdb/reference/OGL-00015/panel
+location_kind: external_directory
+ancestry_dir: AMR
+ld:
+  representation: eigendecomposition
+  format: cpra_native
+  format_version: 1.0.0
+  block_files:
+  - path: resources/reference-resources/panukb-hgdp1kgp-amr-ld/panukb_amr_regions_hg38.tsv
+    sha256: 1cedc7890f4c0819fab8ff6f7e228d120cf52b612a6f7e12b21b51de16abfd2e
+  - path: resources/reference-resources/hgdp1kgp-hg38-ld/ld_regions_non_autosomal_hg38.tsv
+    sha256: 79009f45c1800f45351bd2576a09a9801619de61221c9d5ed65b21a2c6ac8716
+  components_retained: variance_driven
+  components_cumvar_target: 0.99
+  n_variants: 8428517
+  n_blocks: 1459
+  bytes: 32017369868
+cpra_panel:
+  digest: 0305819c1c6727661edfb39ed62ca2b39d365c149a948c8d03a6831266631c2c
+  sequence_digest: 263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258
+  sources:
+  - kind: panukb_matrix
+    id: UKBB.AMR.ldadj
+    digest: 0ef135ee5a37c017d8132041c632a6f00ab19ed329e3a1715c9ebd4169b34ae9
+    url: https://pan-ukb-us-east-1.s3.us-east-1.amazonaws.com/ld_release/UKBB.AMR.ldadj.
+  - ld_id: OGL-00003
+    kind: genotype_store
+    id: hgdp1kgp-v2-AMR
+    digest: 423676f0ada572d4a69fc7fbd8f22eb78c12ff3cff5b21a2719bd6f2640636a2
+source:
+  cohort: Pan-UKB AMR LD matrix (UKBB.AMR.ldadj) and HGDP+1kGP phased v2 AMR (Genotype Store OGL-00003)
+  variant_inclusion: 'MAC >= 50 (haploid chromosomes: MAC >= 10), over each block''s own samples'
+  generator: opengwasdb ld panukb-panel and ld panel-join (opengwasdb ADR 0121 and 0120)
+description: >-
+  The AMR completion panel on Pan-UKB LD (opengwasdb#516). Autosomes: 1,357 blocks, each the
+  eigendecomposition of Pan-UKB's published AMR covariance normalised to r (n = 982), lifted from GRCh37, keyed by CPRA on
+  the Byte Genome and signed for ALT; no r is rounded, masked or filled. X, Y and MT are OGL-00011's blocks, from the AMR
+  Genotype Store OGL-00003, joined unchanged.
+ld_ids:
+  AMR: OGL-00015
+used_for: reference completion in the 0.4.0 rebuild (opengwasdb complete-dense, complete-hybrid, complete-ragged)
+licence: to confirm
+access_posture: public
+index_notes: Pan-UKB autosomes, HGDP+1kGP X, Y and MT (cpra_panel digest 0305819c); opengwasdb#516; no Store is completed on it yet
+status: available
+notes: >-
+  Generated on 28 December 2026 by opengwasdb 0.47.1, and moved here on the same filesystem that day; a symbolic link stays
+  at /data/opengwasdb/work/516-panukb-amr-sas/AMR/complete/AMR. Its identity is cpra_panel.digest,
+  `opengwasdb ld-panel-digest <location> --ancestry AMR --byte-genome GRCh38.primary.bytes`, recomputed equal here after the
+  move. Its autosomal block layout is OGL-00011's, and it holds 90.8% of that panel's autosomal variants (96.7% of its SNPs,
+  60.1% of its other variants). In 60 blocks drawn at random, r over shared variants correlates with OGL-00011's at a median of
+  0.916. Whether it completes a Store better than OGL-00011 has not been measured. At the 0.9 of variance completion reads, no autosomal block keeps more than 320 components, so a cap of 500 changes nothing. The release's digest is the one the
+  panel's manifest records: the release has no record here to hold it to. Licence: Pan-UKB's matrix is CC BY 4.0 (as
+  OGL-00006's); HGDP+1kGP's is to confirm, so the composite's is to confirm. n_individuals is not declared: each block
+  records its own n.

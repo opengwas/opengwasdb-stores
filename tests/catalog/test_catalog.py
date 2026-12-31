@@ -30,11 +30,14 @@ from typing import Any
 import yaml
 
 from analysis_catalog import build as catalog_build
+from analysis_catalog import descriptions
+from analysis_catalog import policy as catalog_policy
 from analysis_catalog import publish as catalog_publish
 from analysis_catalog.columns import DDL
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import POLICY, RULES
-from ogstores import paths
+from ogstores import bundle as release_bundle
+from ogstores import licences, paths, register, run
 
 SPEC = paths.REPO_ROOT / "docs" / "spec" / "analysis-catalog.md"
 ADR = paths.REPO_ROOT / "docs" / "adr" / "0039-analysis-catalog.md"
@@ -53,7 +56,24 @@ def skip_summary(version_dir: Path) -> None:
 
 def build_catalog(registry: Path, root: Path, **kwargs: Any) -> catalog_build.BuildResult:
     kwargs.setdefault("renderer", skip_summary)
+    ensure_licence_tables(registry)
     return catalog_build.build_catalog(registry, root, **kwargs)
+
+
+def ensure_licence_tables(registry: Path) -> None:
+    """A fixture registry's licence tables, unless it has its own: the repository's terms and one
+    collection that describes none of its studies. No tables is an error, never no licence (#647)."""
+    directory = licences.directory_of_registry(registry)
+    if directory.is_dir():
+        return
+    directory.mkdir(parents=True)
+    shutil.copy(licences.directory(Path(__file__).resolve().parents[2]) / licences.TERMS_FILE, directory)
+    (directory / licences.COLLECTIONS_FILE).write_text(
+        "source_collection_id\tblanket_license\tnote\nfixture-collection\t\tdescribes no fixture study\n")
+    terms = licences.read_terms(directory / licences.TERMS_FILE)["CC0-1.0"]
+    licences.write_study_table(directory / "fixture-collection.tsv", [licences.StudyLicence(
+        "fixture-no-such-study", "CC0-1.0", terms.url, "https://example.org", "2026-12-28",
+        terms.commercial_use, terms.share_adaptations, "", "")])
 
 
 def analysis_row(analysis_id: str, **extra: str) -> dict[str, str]:
@@ -87,9 +107,11 @@ def write_bundle(
     observed_extra: dict[str, Any] | None = None,
     validation_status: str = "passed",
     layout: str = "dense",
+    build: dict[str, Any] | None = None,
 ) -> None:
     root = registry / store_id
     root.mkdir(parents=True, exist_ok=True)
+    ensure_licence_tables(registry)
     rows = rows if rows is not None else [analysis_row("A1"), analysis_row("A2")]
     release_data: dict[str, Any] = {
         "store_id": store_id,
@@ -117,6 +139,7 @@ def write_bundle(
         },
         "post": {"top_hits": False, "rho": False, "overview": layout == "dense", "validate": True},
     }
+    build_data.update(build or {})
     (root / "release.yaml").write_text(yaml.safe_dump(release_data), encoding="utf-8")
     (root / "build.yaml").write_text(yaml.safe_dump(build_data), encoding="utf-8")
     write_manifest(root, rows)
@@ -141,6 +164,31 @@ def write_manifest(root: Path, rows: list[dict[str, str]]) -> None:
     lines = ["\t".join(columns)]
     lines += ["\t".join(row.get(name, "") for name in columns) for row in rows]
     (root / "analyses.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+BUILT_ANALYSIS_COLUMNS = (
+    "completion_observed_maf_floor", "completion_n_below_floor_total", "observed_maf_floor",
+    "n_loci_5e8", "n_unclumped_5e8",
+)
+
+
+def write_store_analyses(
+    artifact_root: Path,
+    store_id: str,
+    rows: list[dict[str, str]],
+    *,
+    columns: tuple[str, ...] = BUILT_ANALYSIS_COLUMNS,
+) -> Path:
+    """Write the per-Analysis measurements of a fixture's built Store Release."""
+    path = paths.store_path(store_id, root=artifact_root) / "analyses.tsv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = ["analysis_id", *columns]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    (path.parent / "manifest.json").write_text(json.dumps({"release_id": store_id}), encoding="utf-8")
+    return path
 
 
 def query(artifact_root: Path, sql: str, *args: Any) -> list[tuple]:
@@ -187,6 +235,404 @@ class TempDirCase(unittest.TestCase):
 
     def current(self) -> str:
         return os.readlink(self.root / "catalog" / "current")
+
+
+class SampleSizeScopeTest(TempDirCase):
+    """The catalogue carries every Analysis's `sample_size_scope`, `variant_level` included
+    (opengwasdb ADR 0117: a Dense or Hybrid release that keeps per-variant N)."""
+
+    def test_every_analysis_has_its_scope_and_a_variant_level_one_keeps_its_sample_size(self) -> None:
+        write_bundle(self.registry, "OGS-00001", layout="dense", rows=[
+            analysis_row("A1"),
+            analysis_row("A2", sample_size_scope="variant_level", sample_size="9000"),
+        ])
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_id, sample_size_scope, sample_size FROM analyses ORDER BY id"),
+            [("A1", "analysis_level", 1000), ("A2", "variant_level", 9000)],
+        )
+        self.assertEqual(
+            query(self.root, "SELECT COUNT(*) FROM analyses WHERE sample_size_scope IS NULL"), [(0,)]
+        )
+
+
+    def test_the_built_release_decides_the_scope_not_the_manifest(self) -> None:
+        # #618's 955: the generator emits `analysis_level` for every row, and the build
+        # stores per-variant N, `variant_level`, where the source carries it.
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "sample_size_scope": "variant_level"},
+            {"analysis_id": "A2", "sample_size_scope": "analysis_level"},
+            {"analysis_id": "A3", "sample_size_scope": ""},
+        ], columns=("sample_size_scope",))
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_id, sample_size_scope FROM analyses ORDER BY id"),
+            [("A1", "variant_level"), ("A2", "analysis_level"), ("A3", None)],
+        )
+
+    def test_a_scope_the_engine_does_not_define_refuses_the_store(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "sample_size_scope": "per_cohort"}],
+                             columns=("sample_size_scope",))
+        self.build()
+        self.assertEqual(query(self.root, "SELECT decision FROM selection"), [("refused",)])
+
+    def test_another_physical_release_leaves_the_manifest_scope(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        path = write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "sample_size_scope": "variant_level"}],
+                                    columns=("sample_size_scope",))
+        (path.parent / "manifest.json").write_text(json.dumps({"release_id": "OGS-00001-later"}), encoding="utf-8")
+        self.build()
+        self.assertEqual(query(self.root, "SELECT sample_size_scope FROM analyses"), [("analysis_level",)])
+
+
+class BuiltAnalysisColumnsTest(TempDirCase):
+    """The five 0.4.0 measurements come from each built Store's own analyses.tsv (#616)."""
+
+    def test_a_store_with_all_five_columns_carries_their_typed_values(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "completion_observed_maf_floor": "0.0125",
+             "completion_n_below_floor_total": "17", "observed_maf_floor": "0.025",
+             "n_loci_5e8": "3", "n_unclumped_5e8": "4"},
+            {"analysis_id": "A2", "completion_observed_maf_floor": "0.05",
+             "completion_n_below_floor_total": "0", "observed_maf_floor": "0.1",
+             "n_loci_5e8": "0", "n_unclumped_5e8": "2"},
+        ])
+
+        self.build()
+
+        columns = ", ".join(BUILT_ANALYSIS_COLUMNS)
+        self.assertEqual(
+            query(self.root, f"SELECT {columns} FROM analyses ORDER BY analysis_id"),
+            [(0.0125, 17, 0.025, 3, 4), (0.05, 0, 0.1, 0, 2)],
+        )
+        self.assertEqual(
+            query(self.root, f"SELECT {', '.join(f'typeof({c})' for c in BUILT_ANALYSIS_COLUMNS)} "
+                             "FROM analyses WHERE analysis_id = 'A1'"),
+            [("real", "integer", "real", "integer", "integer")],
+        )
+
+    def test_an_observed_only_store_has_no_completion_floor_and_empty_cells_are_null(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "completion_observed_maf_floor": "",
+             "completion_n_below_floor_total": "", "observed_maf_floor": "0.005",
+             "n_loci_5e8": "7", "n_unclumped_5e8": "8"},
+        ])
+
+        self.build()
+
+        self.assertEqual(
+            query(self.root, "SELECT completion_observed_maf_floor, completion_n_below_floor_total, "
+                             "observed_maf_floor, n_loci_5e8, n_unclumped_5e8 FROM analyses"),
+            [(None, None, 0.005, 7, 8)],
+        )
+
+    def test_the_eaf_source_and_the_se_from_p_fraction_are_read_with_them(self) -> None:
+        """Users need where an Analysis's frequencies came from and how much of its SE was derived from P
+        (engine ADRs 0123, 0124; #643). The scan's counts stay in the Store."""
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "eaf_source": "reference_panel", "se_from_p_value": "0.4375",
+             "effect_consistency_n_hits_z": "12"},
+            {"analysis_id": "A2", "eaf_source": "study", "se_from_p_value": "0",
+             "effect_consistency_n_hits_z": "3"},
+            {"analysis_id": "A3", "eaf_source": "", "se_from_p_value": "", "effect_consistency_n_hits_z": ""},
+        ], columns=("eaf_source", "se_from_p_value", "effect_consistency_n_hits_z"))
+
+        self.build()
+
+        self.assertEqual(
+            query(self.root, "SELECT eaf_source, se_from_p_value, typeof(se_from_p_value) FROM analyses "
+                             "ORDER BY analysis_id"),
+            [("reference_panel", 0.4375, "real"), ("study", 0.0, "real"), (None, None, "null")],
+        )
+        columns = [r[1] for r in query(self.root, "PRAGMA table_info(analyses)")]
+        self.assertNotIn("effect_consistency_n_hits_z", columns)
+
+    def test_the_effect_labels_are_read_and_leave_no_analysis_out(self) -> None:
+        """Users need what an effect means beside its scale, and every Analysis is listed whatever it
+        is (ADR 0047). A blank is not known."""
+        labels = ("effect_unit", "effect_type", "effect_exposure", "effect_exposure_unit", "effect_derivation")
+        write_bundle(self.registry, "OGS-00001", rows=[
+            analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "effect_unit": "mmHg", "effect_type": "interaction",
+             "effect_exposure": "current smoking", "effect_exposure_unit": "yes or no", "effect_derivation": ""},
+            {"analysis_id": "A2", "effect_derivation": "mtag"},
+            {"analysis_id": "A3"},
+        ], columns=labels)
+
+        self.build()
+
+        self.assertEqual(
+            query(self.root, f"SELECT listed, stored_effect_scale, {', '.join(labels)} FROM analyses ORDER BY analysis_id"),
+            [(1, "sd", "mmHg", "interaction", "current smoking", "yes or no", None),
+             (1, "sd", None, None, None, None, "mtag"), (1, "sd", None, None, None, None, None)],
+        )
+        # Not `continuous`: source units may be a yes/no trait analysed as 0/1.
+        self.assertIsNone(catalog_policy.outcome_type("source_units", "total"))
+
+    def test_a_store_built_before_them_leaves_them_null(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "observed_maf_floor": "0.01"}],
+                             columns=("observed_maf_floor",))
+        self.build()
+        self.assertEqual(query(self.root, "SELECT eaf_source, se_from_p_value FROM analyses"), [(None, None)])
+
+    def test_a_store_without_clump_count_columns_keeps_them_null(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        write_store_analyses(
+            self.root,
+            "OGS-00001",
+            [{"analysis_id": "A1", "completion_observed_maf_floor": "0.02",
+              "completion_n_below_floor_total": "9", "observed_maf_floor": ""}],
+            columns=BUILT_ANALYSIS_COLUMNS[:3],
+        )
+
+        self.build()
+
+        self.assertEqual(
+            query(self.root, "SELECT completion_observed_maf_floor, completion_n_below_floor_total, "
+                             "observed_maf_floor, n_loci_5e8, n_unclumped_5e8 FROM analyses"),
+            [(0.02, 9, None, None, None)],
+        )
+
+    def test_each_admitted_stores_table_is_read_once_not_once_per_analysis(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2")])
+        write_bundle(self.registry, "OGS-00002", rows=[analysis_row("B1")])
+        write_bundle(self.registry, "OGS-00003", status="candidate", validation=False)
+        for store_id in ("OGS-00001", "OGS-00002", "OGS-00003"):
+            write_store_analyses(self.root, store_id, [{"analysis_id": "unused", "n_loci_5e8": "1"}])
+        real = catalog_policy._parse_store_analyses
+
+        with mock.patch("analysis_catalog.policy._parse_store_analyses", wraps=real) as read:
+            self.build()
+
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(
+            sorted(call.args[1] for call in read.call_args_list), ["OGS-00001", "OGS-00002"],
+        )
+
+    def test_another_physical_releases_table_is_not_a_source_for_this_registered_release(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        path = write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "n_loci_5e8": "999"},
+        ])
+        (path.parent / "manifest.json").write_text(json.dumps({"release_id": "OGS-00001-later"}), encoding="utf-8")
+
+        self.build()
+
+        self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(None,)])
+        self.assertEqual(query(self.root, "SELECT decision FROM selection"), [("listed",)])
+
+    def _record_releases(self, observed: str = "OGS-00001", **blocks: Any) -> None:
+        path = self.registry / "OGS-00001" / "validation.yaml"
+        record = yaml.safe_load(path.read_text(encoding="utf-8"))
+        record["observed"]["release_id"] = observed
+        record.update(blocks)
+        path.write_text(yaml.safe_dump(record), encoding="utf-8")
+
+    def _physical_release(self, release_id: str) -> None:
+        path = write_store_analyses(self.root, "OGS-00001", [{"analysis_id": "A1", "n_loci_5e8": "4"}])
+        (path.parent / "manifest.json").write_text(json.dumps({"release_id": release_id}), encoding="utf-8")
+
+    def test_a_later_increments_release_is_the_one_its_record_observes(self) -> None:
+        # Each publication states its release in `observed`; the history only follows it (#643).
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        self._record_releases(observed="OGS-00001-inc2", increments=[
+            {"release_id": "OGS-00001-inc1", "published_at": "2026-11-01T00:00:00Z"},
+            {"release_id": "OGS-00001-inc2", "published_at": "2026-12-01T00:00:00Z"},
+        ])
+        self._physical_release("OGS-00001-inc2")
+
+        self.build()
+
+        self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(4,)])
+
+    def test_the_latest_of_an_addition_and_an_increment_is_the_one_its_record_observes(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        self._record_releases(
+            observed="OGS-00001-add1",
+            increments=[{"release_id": "OGS-00001-inc1", "published_at": "2026-11-01T00:00:00Z"}],
+            post_additions=[{"release_id": "OGS-00001-add1", "added_at": "2026-12-01T00:00:00Z"}],
+        )
+        self._physical_release("OGS-00001-add1")
+
+        self.build()
+
+        self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(4,)])
+
+    def test_a_correction_after_an_increment_keeps_its_physical_measurements(self) -> None:
+        # A correction carries the Increment history forward and states its own release in `observed` (#643).
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        self._record_releases(observed="OGS-00001-c1",
+                              increments=[{"release_id": "OGS-00001-i1", "published_at": "2026-11-01T00:00:00Z"}])
+        self._physical_release("OGS-00001-c1")
+
+        self.build()
+
+        self.assertEqual(query(self.root, "SELECT release_id FROM stores"), [("OGS-00001-c1",)])
+        self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(4,)])
+
+    def test_a_record_with_only_an_observed_release_still_matches_it(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        self._record_releases()
+        self._physical_release("OGS-00001")
+
+        self.build()
+
+        self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(4,)])
+
+    def test_a_store_replaced_between_identity_and_table_reads_cannot_mix_releases(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        table = write_store_analyses(
+            self.root, "OGS-00001", [{"analysis_id": "A1", "n_loci_5e8": "3"}],
+            columns=("n_loci_5e8",),
+        )
+        store = table.parent
+        replacement = self.tmp / "replacement"
+        shutil.copytree(store, replacement)
+        (replacement / "analyses.tsv").write_text("analysis_id\tn_loci_5e8\nA1\t9\n", encoding="utf-8")
+        real_loads = catalog_policy.json.loads
+        swapped = False
+
+        def replace_after_identity(payload):
+            nonlocal swapped
+            if not swapped:
+                store.rename(self.tmp / "replaced")
+                replacement.rename(store)
+                swapped = True
+            return real_loads(payload)
+
+        with mock.patch("analysis_catalog.policy.json.loads", side_effect=replace_after_identity):
+            self.build()
+
+        self.assertTrue(swapped)
+        self.assertEqual(query(self.root, "SELECT n_loci_5e8 FROM analyses"), [(3,)])
+
+    def test_source_tables_are_opened_once_across_versioning_and_parsing(self) -> None:
+        from analysis_catalog import store_snapshot
+
+        for store_id, analysis_id in (("OGS-00001", "A1"), ("OGS-00002", "B1")):
+            write_bundle(self.registry, store_id, rows=[analysis_row(analysis_id)])
+            write_store_analyses(
+                self.root, store_id, [{"analysis_id": analysis_id, "n_loci_5e8": "3"}],
+                columns=("n_loci_5e8",),
+            )
+        real = store_snapshot._read_at
+        opened: list[str] = []
+
+        def record_open(directory_fd: int, name: str) -> bytes | None:
+            if name == "analyses.tsv":
+                opened.append(name)
+            return real(directory_fd, name)
+
+        with mock.patch("analysis_catalog.store_snapshot._read_at", side_effect=record_open):
+            self.build()
+
+        self.assertEqual(len(opened), 2, "one analyses.tsv open per Store across the whole fresh build")
+
+    def test_the_completion_count_is_defined_as_distinct_targets_not_observations(self) -> None:
+        specification = " ".join(SPEC.read_text(encoding="utf-8").split())
+        self.assertIn("distinct completion targets skipped below", specification)
+        self.assertIn("excluding cells filled by crossover observations", specification)
+        self.assertNotIn("its number of observations below that floor", specification)
+
+    def test_a_malformed_built_store_value_refuses_the_whole_store(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "n_loci_5e8": "not-a-count"},
+        ])
+
+        self.build()
+
+        self.assertEqual(
+            query(self.root, "SELECT decision, reason FROM selection"),
+            [("refused", "Store analyses.tsv row 'A1': n_loci_5e8 'not-a-count' is not an integer")],
+        )
+        self.assertEqual(query(self.root, "SELECT COUNT(*) FROM analyses"), [(0,)])
+
+
+class InterruptedStoreReplacementTest(TempDirCase):
+    """The real register transaction's store-set-aside gap is not absence (#616)."""
+
+    store_id = "OGS-00001"
+
+    def setUp(self) -> None:
+        super().setUp()
+        write_bundle(self.registry, self.store_id, rows=[analysis_row("A1")])
+        table = write_store_analyses(
+            self.root, self.store_id, [{"analysis_id": "A1", "n_loci_5e8": "3"}],
+            columns=("n_loci_5e8",),
+        )
+        partial = paths.partial_store_path(self.store_id, root=self.root)
+        shutil.copytree(table.parent, partial)
+        (partial / "analyses.tsv").write_text("analysis_id\tn_loci_5e8\nA1\t9\n", encoding="utf-8")
+        # The staged Store here is two files, not a Store an engine can verify, and these
+        # tests are about what the catalogue reads, not the marker's identity (#627): the
+        # branch's publication recovery refuses a marker with no verified identity.
+        patcher = mock.patch.object(register.release_identity, "verify_staged")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def interrupt_at_store_set_aside(self) -> None:
+        validation_path = self.registry / self.store_id / "validation.yaml"
+        marker = register.build_publication_marker(
+            store_id=self.store_id,
+            archive=paths.replaced_dir(self.store_id, "20261221T230000Z", root=self.root),
+            snapshot=None,
+            replaced_store=register.ARCHIVE_REPLACED_STORE,
+            validation_yaml=validation_path,
+            previous_validation=validation_path.read_text(encoding="utf-8"),
+            validation_record=yaml.safe_load(validation_path.read_text(encoding="utf-8")),
+            register_record={"step": "register"},
+            written_at="2026-12-21T23:00:00Z",
+        )
+        register.begin_publication(marker, self.root)
+
+        def hold(name: str) -> None:
+            if name == "store-set-aside":
+                raise OSError("held at store-set-aside")
+
+        with mock.patch.object(run, "fault_boundary", side_effect=hold):
+            with self.assertRaisesRegex(OSError, "held at store-set-aside"):
+                register.complete_publication(self.store_id, self.root)
+        self.assertFalse(paths.store_path(self.store_id, root=self.root).exists())
+        self.assertTrue(paths.backup_store_path(self.store_id, root=self.root).is_dir())
+        self.assertTrue(paths.publication_marker(self.store_id, root=self.root).is_file())
+
+    def assert_measurements_refused(self) -> None:
+        result = self.build()
+        decision = result.decisions[0]
+        self.assertEqual(decision.decision, "refused")
+        self.assertIn("live Store is missing", decision.reason)
+        self.assertIn("after one retry", decision.reason)
+        self.assertEqual(query(self.root, "SELECT COUNT(*) FROM analyses"), [(0,)])
+
+    def test_store_set_aside_before_build_is_an_explicit_refusal(self) -> None:
+        self.interrupt_at_store_set_aside()
+        self.assert_measurements_refused()
+
+    def test_store_set_aside_after_manifest_read_is_an_explicit_refusal(self) -> None:
+        from analysis_catalog import store_snapshot
+
+        real = store_snapshot._read_at
+        interrupted = False
+
+        def interrupt_after_manifest(directory_fd: int, name: str) -> bytes | None:
+            nonlocal interrupted
+            payload = real(directory_fd, name)
+            if name == "manifest.json" and not interrupted:
+                interrupted = True
+                self.interrupt_at_store_set_aside()
+            return payload
+
+        with mock.patch("analysis_catalog.store_snapshot._read_at", side_effect=interrupt_after_manifest):
+            self.assert_measurements_refused()
+        self.assertTrue(interrupted)
 
 
 class ServingPolicyTest(unittest.TestCase):
@@ -450,6 +896,17 @@ class StoreFactsTest(TempDirCase):
             [("OGS-00001", 987654, 1, 0, '{"5e-06":31,"5e-08":4}'), ("OGS-00002", None, None, None, None)],
         )
 
+    def test_each_store_row_names_the_release_its_record_served(self) -> None:
+        """A pinned catalog version names each Store's release, so a reader can refuse another one (#627)."""
+        write_bundle(self.registry, "OGS-00001", observed_extra={"release_id": "OGS-00001-r2"})
+        # Recorded before #627: an Observed-Only release served its Store id.
+        write_bundle(self.registry, "OGS-00002")
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT store_id, release_id FROM stores ORDER BY store_id"),
+            [("OGS-00001", "OGS-00001-r2"), ("OGS-00002", "OGS-00002")],
+        )
+
     def test_the_flag_columns_hold_only_0_1_or_null(self) -> None:
         connection = sqlite3.connect(":memory:")
         try:
@@ -463,6 +920,36 @@ class StoreFactsTest(TempDirCase):
                     connection.execute(f"INSERT INTO stores (store_id, {column}) VALUES ('OGS-00009', 2)")
         finally:
             connection.close()
+
+    def test_the_completion_state_is_the_published_stores_not_the_declared_one(self) -> None:
+        # A release that completes its own Store declares `reference_completed` from the start, but
+        # until its completion is validated users query its Observed-Only Store (#307, ADR 0037).
+        # The catalog read the declaration and listed OGS-00011 as completed while it was not (#611).
+        completing = {"completion_state": "reference_completed",
+                      "complete": {"command": "complete-dense", "options": {"ancestry": "EUR"}}}
+        write_bundle(self.registry, "OGS-00001", build=completing,
+                     observed_extra={"completion_state": "observed_only"})
+        write_bundle(self.registry, "OGS-00002", build=completing,
+                     observed_extra={"completion_state": "reference_completed"})
+        write_bundle(self.registry, "OGS-00003")
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT store_id, completion_state FROM stores ORDER BY store_id"),
+            [("OGS-00001", "observed_only"), ("OGS-00002", "reference_completed"), ("OGS-00003", "observed_only")],
+        )
+
+    def test_a_completion_state_that_contradicts_the_bundle_refuses_the_store(self) -> None:
+        # An Observed-Only release cannot have published a completed Store, and no Store is "completed".
+        write_bundle(self.registry, "OGS-00001", observed_extra={"completion_state": "reference_completed"})
+        write_bundle(self.registry, "OGS-00002", observed_extra={"completion_state": "completed"})
+        self.build()
+        refusals = query(self.root, "SELECT store_id, decision, reason FROM selection ORDER BY store_id")
+        self.assertEqual([(store_id, decision) for store_id, decision, _ in refusals],
+                         [("OGS-00001", "refused"), ("OGS-00002", "refused")])
+        for _, _, reason in refusals:
+            with self.subTest(reason=reason):
+                self.assertTrue(reason.startswith("Validation Record: "), reason)
+                self.assertIn("observed.completion_state", reason)
 
     def test_a_flag_that_is_not_a_boolean_refuses_the_store(self) -> None:
         write_bundle(self.registry, "OGS-00001", observed_extra={"has_hm3": "yes"})
@@ -957,6 +1444,62 @@ class VersionsTest(TempDirCase):
         self.assertEqual(self.versions(), [probe.version])
 
 
+class ForwardPromotionTest(TempDirCase):
+    """Catalogue promotion is serialised and only moves forward, so a concurrent release is never dropped (#619)."""
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@invalid", *args],
+                              cwd=cwd or self.tmp, capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.git("init", "-q")
+        write_bundle(self.registry, "OGS-00001")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "one")
+        self.first = self.git("rev-parse", "HEAD")
+
+    def test_a_build_from_a_checkout_without_a_landed_release_is_not_promoted(self) -> None:
+        old = self.tmp / "old"
+        self.git("worktree", "add", "-q", "--detach", str(old), self.first)
+        write_bundle(self.registry, "OGS-00002")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "another Store's release lands")
+        landed = build_catalog(self.registry, self.root)
+        write_bundle(old / "stores", "OGS-00001", rows=[analysis_row("A1", source_label="edited"), analysis_row("A2")])
+        self.git("add", "-A", cwd=old)
+        self.git("commit", "-qm", "an older checkout's change", cwd=old)
+        with self.assertRaisesRegex(CatalogError, "does not contain: promoting would drop what that commit published"):
+            build_catalog(old / "stores", self.root)
+        self.assertEqual(self.current(), f"versions/{landed.version}")
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1", source_label="edited"), analysis_row("A2")])
+        self.git("add", "-A")
+        self.git("commit", "-qm", "the change, on top of the landed release")
+        forward = build_catalog(self.registry, self.root)
+        self.assertTrue(forward.repointed)
+        self.assertEqual(sorted(r[0] for r in query(self.root, "SELECT DISTINCT store_id FROM analyses")),
+                         ["OGS-00001", "OGS-00002"])
+
+    def test_a_concurrent_build_waits_for_the_promotion_lock(self) -> None:
+        import threading
+        import time
+        from analysis_catalog import publish
+        released = threading.Event()
+
+        def hold() -> None:
+            with publish.promotion_lock(self.root):
+                time.sleep(0.6)
+            released.set()
+
+        holder = threading.Thread(target=hold)
+        holder.start()
+        time.sleep(0.1)
+        build_catalog(self.registry, self.root)
+        self.assertTrue(released.is_set(), "the build ran while another held the promotion lock")
+        holder.join()
+
+
 class ScaleTest(TempDirCase):
     """The version is known before any per-row work, and rows stream in one Store at a time (#323, #324)."""
 
@@ -967,6 +1510,7 @@ class ScaleTest(TempDirCase):
         first = self.build()
         with mock.patch.object(catalog_build, "decide", side_effect=AssertionError("decided")), \
                 mock.patch("opengwasdb.model.analyses.read_analyses", side_effect=AssertionError("read")), \
+                mock.patch("analysis_catalog.policy._parse_store_analyses", side_effect=AssertionError("Store parsed")), \
                 mock.patch("ogstores.bundle.load", side_effect=AssertionError("loaded")):
             again = self.build()
         self.assertFalse(again.published)
@@ -998,9 +1542,9 @@ class ScaleTest(TempDirCase):
         seen_at_decision: list[list[int]] = []
         real = catalog_build.decide
 
-        def spy(bundle, registry):
+        def spy(bundle, registry, snapshot, *tables):
             seen_at_decision.append(list(consumed))
-            decision = real(bundle, registry)
+            decision = real(bundle, registry, snapshot, *tables)
             rows = decision.analyses
             consumed.append(0)
 
@@ -1059,7 +1603,26 @@ class VersionInputsTest(TempDirCase):
     def test_the_version_does_not_depend_on_the_hashing_chunk_size(self) -> None:
         first = self.build()
         with mock.patch.object(catalog_publish, "CHUNK_SIZE", 7):
-            self.assertEqual(catalog_publish.compute_version(self.registry, ["OGS-00001"]), first.version)
+            self.assertEqual(
+                catalog_publish.compute_version(
+                    self.registry, ["OGS-00001"],
+                    store_snapshots=catalog_build.read_store_snapshots(["OGS-00001"], self.root),
+                ),
+                first.version,
+            )
+
+    def test_a_built_stores_analysis_measurements_are_version_inputs(self) -> None:
+        path = write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "n_loci_5e8": "3"},
+            {"analysis_id": "A2", "n_loci_5e8": "4"},
+        ], columns=("n_loci_5e8",))
+        first = self.build()
+        path.write_text(path.read_text(encoding="utf-8").replace("A1\t3", "A1\t5"), encoding="utf-8")
+        second = self.build()
+        self.assertNotEqual(second.version, first.version)
+        self.assertEqual(
+            query(self.root, "SELECT n_loci_5e8 FROM analyses WHERE analysis_id = 'A1'"), [(5,)]
+        )
 
     def test_a_published_version_is_fsynced_before_the_rename_and_its_parents_after(self) -> None:
         real = os.fsync
@@ -1084,6 +1647,166 @@ class VersionInputsTest(TempDirCase):
             [Path(p) for p in synced if partial_dir not in p],
             [self.root / "catalog" / "versions", self.root / "catalog"],
         )
+
+
+class LicenceTest(TempDirCase):
+    """Each row's licence and commercial use, from the licence table where the cell is the old blanket text (#647)."""
+
+    BLANKET = "EBI GWAS Catalog terms of use"
+
+    def write_tables(self, rows: str) -> Path:
+        folder = licences.directory(self.tmp)
+        folder.mkdir(parents=True)
+        shutil.copyfile(licences.directory(paths.REPO_ROOT) / licences.TERMS_FILE, folder / licences.TERMS_FILE)
+        (folder / licences.COLLECTIONS_FILE).write_text(
+            f"source_collection_id\tblanket_license\tnote\ngwas-catalog-ssf\t{self.BLANKET}\tfixture\n", encoding="utf-8")
+        table = folder / "gwas-catalog-ssf.tsv"
+        table.write_text("\t".join(licences.STUDY_COLUMNS) + "\n" + rows, encoding="utf-8")
+        return table
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.table = self.write_tables(
+            "GCST1\tCC0-1.0\t\tfixture\t2026-12-27\tyes\tyes\t\t\n"
+            "GCST2\tCORECT-academic\t\tfixture\t2026-12-27\tno\tyes\t\t\n"
+            "GCST3\tEMBL-EBI-Terms-of-Use\t\tfixture\t2026-12-27\tunclear\tunclear\t\t\n")
+        write_bundle(self.registry, "OGS-00001", rows=[
+            analysis_row("GCST1", source_analysis_id="GCST1", license=self.BLANKET),
+            # A row generation wrote from the table, under another registry id.
+            analysis_row("ns-GCST2", source_analysis_id="GCST2", license="CORECT-academic"),
+            analysis_row("GCST3", source_analysis_id="GCST3", license="Bespoke terms"),
+            analysis_row("ukb-b-1", license="UK Biobank terms of access"),
+            analysis_row("GCST9", source_analysis_id="GCST9", license=self.BLANKET),
+        ])
+
+    def test_each_row_shows_its_licence_its_commercial_use_and_where_they_came_from(self) -> None:
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_id, license, license_commercial_use, license_source "
+                             "FROM listed_analyses ORDER BY analysis_id"),
+            [
+                ("GCST1", "CC0-1.0", "yes", "licence_table"),
+                ("GCST3", "Bespoke terms", None, "analyses.tsv"),
+                ("GCST9", self.BLANKET, None, "analyses.tsv"),
+                ("ns-GCST2", "CORECT-academic", "no", "analyses.tsv"),
+                ("ukb-b-1", "UK Biobank terms of access", None, "analyses.tsv"),
+            ],
+        )
+
+    def test_a_change_to_a_licence_table_gives_a_new_version(self) -> None:
+        first = self.build()
+        self.table.write_text(self.table.read_text(encoding="utf-8").replace(
+            "GCST1\tCC0-1.0\t\tfixture\t2026-12-27\tyes\tyes", "GCST1\tnot-listed\t\tfixture\t2026-12-27\tunclear\tunclear"),
+            encoding="utf-8")
+        second = self.build()
+        self.assertNotEqual(second.version, first.version)
+        self.assertEqual(query(self.root, "SELECT license, license_commercial_use FROM analyses WHERE analysis_id = 'GCST1'"),
+                         [("not-listed", "unclear")])
+
+    def test_an_unreadable_licence_table_refuses_the_build(self) -> None:
+        self.table.write_text(self.table.read_text(encoding="utf-8").replace("\tyes\tyes", "\tmaybe\tyes"),
+                              encoding="utf-8")
+        with self.assertRaisesRegex(CatalogError, "commercial_use is 'maybe'"):
+            self.build()
+
+
+class DescriptionTest(TempDirCase):
+    """Reviewed labels and ancestry mixtures, shown before a Store carries them (#696, #698)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.folder = descriptions.directory(self.tmp)
+        self.folder.mkdir(parents=True)
+        self.write(descriptions.LABELS_FILE, descriptions.LABELS_COLUMNS,
+                   ["OGS-00001", "A1", "Waist", "Waist (females)", "fixture", "2026-12-29"])
+        self.write(descriptions.ANCESTRY_FILE, descriptions.ANCESTRY_COLUMNS,
+                   ["OGS-00001", "A2", "EUR", "East Asian; European", "0.75", "fixture", "2026-12-29"],
+                   ["OGS-00001", "A3", "EUR", "Other", "", "fixture", "2026-12-29"])
+
+    def write(self, name: str, columns: tuple[str, ...], *rows: list[str]) -> None:
+        (self.folder / name).write_text("".join("\t".join(r) + "\n" for r in [list(columns), *rows]), encoding="utf-8")
+
+    def bundle(self, label: str = "Waist", **a2: str) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[
+            analysis_row("A1", analysis_label=label, source_label="Waist"),
+            analysis_row("A2", analysis_label="Waist", **a2),
+            analysis_row("A3"),
+        ])
+
+    def test_each_row_shows_its_reviewed_label_and_mixture_and_where_the_label_came_from(self) -> None:
+        self.bundle()
+        # Another Store's Analysis of the same id is not described.
+        write_bundle(self.registry, "OGS-00002", rows=[analysis_row("A1", analysis_label="Waist")])
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT id, analysis_label, label_source, source_label, ancestry_groups, "
+                             "assigned_ancestry_share FROM listed_analyses ORDER BY id"),
+            [
+                ("OGS-00001:A1", "Waist (females)", "description_table", "Waist", None, None),
+                ("OGS-00001:A2", "Waist", "analyses.tsv", None, "East Asian; European", 0.75),
+                ("OGS-00001:A3", None, None, None, "Other", None),
+                ("OGS-00002:A1", "Waist", "analyses.tsv", None, None, None),
+            ],
+        )
+
+    def test_a_reviewed_label_replaces_a_source_label_standing_in_for_none(self) -> None:
+        self.bundle(label="")
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_label, label_source, label_from_source FROM analyses WHERE analysis_id = 'A1'"),
+            [("Waist (females)", "description_table", 0)])
+
+    def test_a_label_the_bundle_already_carries_is_the_bundles(self) -> None:
+        self.bundle(label="Waist (females)")
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_label, label_source FROM analyses WHERE analysis_id = 'A1'"),
+            [("Waist (females)", "analyses.tsv")])
+
+    def test_a_row_that_no_longer_fits_refuses_the_build_and_keeps_the_served_version(self) -> None:
+        self.bundle()
+        served = self.build().version
+        for fault, change in (
+            ("A1's label is 'Hip', not 'Waist'", lambda: self.bundle(label="Hip")),
+            ("A2's Assigned Ancestry is 'EAS', not 'EUR'", lambda: self.bundle(assigned_ancestry="EAS")),
+            ("A1 is not in the Store", lambda: write_bundle(self.registry, "OGS-00001", rows=[
+                analysis_row("A2"), analysis_row("A3")])),
+        ):
+            with self.subTest(fault):
+                shutil.rmtree(self.registry / "OGS-00001")
+                change()
+                with self.assertRaisesRegex(CatalogError, fault):
+                    self.build()
+                self.assertEqual((self.root / "catalog" / "current").resolve().name, served)
+
+    def test_a_share_that_is_not_a_mixture_is_refused(self) -> None:
+        self.bundle()
+        for cell in ("0", "0.0", "1", "nan", "half"):
+            with self.subTest(cell):
+                self.write(descriptions.ANCESTRY_FILE, descriptions.ANCESTRY_COLUMNS,
+                           ["OGS-00001", "A2", "EUR", "European; Other", cell, "fixture", "2026-12-29"])
+                with self.assertRaisesRegex(CatalogError, "blank means not known"):
+                    self.build()
+
+    def test_a_change_to_a_description_table_gives_a_new_version(self) -> None:
+        self.bundle()
+        first = self.build().version
+        (self.folder / descriptions.LABELS_FILE).unlink()
+        self.assertNotEqual(self.build().version, first)
+        self.assertEqual(query(self.root, "SELECT analysis_label FROM analyses WHERE analysis_id = 'A1'"), [("Waist",)])
+
+    def test_the_committed_tables_fit_the_committed_bundles(self) -> None:
+        """A correction that changes a described Analysis fails here, not when the Catalog is next built."""
+        from opengwasdb.model import analyses as opengwasdb_analyses
+
+        committed = descriptions.load(descriptions.directory(paths.REPO_ROOT))
+        self.assertEqual((len(committed.labels), len(committed.ancestry)), (161, 338))
+        for store_id in {store for store, _ in [*committed.labels, *committed.ancestry]}:
+            table = opengwasdb_analyses.read_analyses(paths.REPO_ROOT / "stores" / store_id / "analyses.tsv")
+            admitted, _ = release_bundle.partition_membership(table)
+            committed.check(store_id, {
+                r["analysis_id"]: (r.get("analysis_label") or r.get("source_label"), r.get("assigned_ancestry"))
+                for r in admitted})
 
 
 class ToleratedLegacyIdTest(TempDirCase):
@@ -1246,6 +1969,7 @@ class SummaryRenderTest(TempDirCase):
         write_bundle(self.registry, "OGS-00001")
         with mock.patch.dict(os.environ, {"PATH": ""}):
             os.environ.pop("CONDA_PREFIX", None)
+            ensure_licence_tables(self.registry)
             with self.assertRaises(catalog_build.CatalogError) as raised:
                 catalog_build.build_catalog(self.registry, self.root)
         self.assertIn("Quarto", str(raised.exception))
@@ -1272,13 +1996,15 @@ class SummaryRenderTest(TempDirCase):
         self.assertEqual(calls, [])
 
 
-class NeverOpensAStoreTest(TempDirCase):
-    def test_an_unreadable_store_directory_does_not_stop_the_build(self) -> None:
+class StoreAssociationDataTest(TempDirCase):
+    def test_unreadable_association_payload_does_not_stop_the_build(self) -> None:
+        """Only the Store's small analyses.tsv is read, never its association data (#616)."""
         write_bundle(self.registry, "OGS-00001")
-        store = self.root / "OGS-00001"
-        (store / "store.opengwasdb").mkdir(parents=True)
-        (store / "store.opengwasdb" / "data").write_text("x")
-        store.chmod(0)
+        store = paths.store_path("OGS-00001", root=self.root)
+        store.mkdir(parents=True)
+        data = store / "data"
+        data.write_text("x")
+        data.chmod(0)
         self.build()
         self.assertEqual(query(self.root, "SELECT COUNT(*) FROM analyses"), [(2,)])
 
@@ -1325,7 +2051,7 @@ class RegistryCommitTest(TempDirCase):
     def test_a_clean_git_registry_records_its_commit(self) -> None:
         write_bundle(self.registry, "OGS-00001")
         self.git("init", "-q")
-        self.git("add", "stores")
+        self.git("add", "stores", "resources")
         self.git("commit", "-q", "-m", "registry")
         self.build()
         self.assertEqual(
@@ -1336,10 +2062,35 @@ class RegistryCommitTest(TempDirCase):
     def test_uncommitted_changes_in_the_registry_refuse_the_build(self) -> None:
         write_bundle(self.registry, "OGS-00001")
         self.git("init", "-q")
-        self.git("add", "stores")
+        self.git("add", "stores", "resources")
         self.git("commit", "-q", "-m", "registry")
         write_bundle(self.registry, "OGS-00002")
         with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes"):
+            self.build()
+        self.assertFalse((self.root / "catalog").exists())
+
+    def test_uncommitted_changes_in_the_description_tables_refuse_the_build(self) -> None:
+        write_bundle(self.registry, "OGS-00001")
+        self.git("init", "-q")
+        self.git("add", "stores", "resources")
+        self.git("commit", "-q", "-m", "registry")
+        folder = descriptions.directory_of_registry(self.registry)
+        folder.mkdir(parents=True)
+        (folder / descriptions.LABELS_FILE).write_text("\t".join(descriptions.LABELS_COLUMNS) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes(.|\n)*descriptions"):
+            self.build()
+
+    def test_uncommitted_changes_in_the_licence_tables_refuse_the_build(self) -> None:
+        """The Catalog is built from the licence tables too, so the commit must describe them (#647)."""
+        write_bundle(self.registry, "OGS-00001")
+        folder = licences.directory_of_registry(self.registry)
+        shutil.copyfile(licences.directory(paths.REPO_ROOT) / licences.TERMS_FILE, folder / licences.TERMS_FILE)
+        self.git("init", "-q")
+        self.git("add", "stores", "resources")
+        self.git("commit", "-q", "-m", "registry")
+        (folder / licences.TERMS_FILE).write_text(
+            (folder / licences.TERMS_FILE).read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes(.|\n)*terms.tsv"):
             self.build()
         self.assertFalse((self.root / "catalog").exists())
 
@@ -1717,7 +2468,35 @@ class OutcomeTypeTest(unittest.TestCase):
             analysis_row("B1", stored_effect_scale="log_or", sample_size_kind="case_control",
                          n_cases="10", n_controls="90"),
             analysis_row("N1", stored_effect_scale="", sample_size_kind=""),
+            # Divided by the SD its own SEs imply, and linear on 0/1, by recorded corrections (#643); E1's cells
+            # read as D1's, but no correction records it, so nothing is said of its SD.
+            analysis_row("D1", stored_effect_scale="sd", sample_size_kind="total"),
+            analysis_row("L1", stored_effect_scale="log_or", sample_size_kind="case_control",
+                         n_cases="10", n_controls="90"),
+            analysis_row("E1", stored_effect_scale="sd", sample_size_kind="total"),
+            # Read from a copy z_to_beta repaired, by the bundle's record of its repaired copies (#643).
+            analysis_row("Z1", stored_effect_scale="sd", sample_size_kind="total"),
         ])
+        with (registry / "OGS-00001" / "analyses.tsv").open(newline="", encoding="utf-8") as handle:
+            checksum = next(r["checksum"] for r in csv.DictReader(handle, delimiter="\t") if r["analysis_id"] == "Z1")
+        (registry / "OGS-00001" / "sidecars").mkdir(exist_ok=True)
+        (registry / "OGS-00001" / "sidecars" / "source_repairs.tsv").write_text(
+            "analysis_id\trepair\tfault\toriginal_sha256\tsha256\tparameters\n"
+            f"Z1\tz_to_beta\teffect_is_a_z_score\t{'0' * 64}\t{checksum}\t\n", encoding="utf-8")
+        validation = registry / "OGS-00001" / "validation.yaml"
+        record = yaml.safe_load(validation.read_text(encoding="utf-8"))
+        record["effect_scale_corrections"] = [
+            {"release_id": "R2", "rescaled": [{"analysis_id": "D1", "basis": "undo_sd", "factor": 2.0}]},
+            {"release_id": "R3", "rescaled": [
+                {"analysis_id": "D1", "basis": "divide_sd", "factor": 2.5, "source_unit": "cups per day",
+                 "to": {"stored_effect_scale": "sd", "original_sd_method": "estimated_from_source_maf"}},
+                {"analysis_id": "L1", "basis": "linear_0_1", "factor": 70.5}]},
+            # A corrected sample size says nothing of the scale: D1's note stands (#643).
+            {"release_id": "R4", "rescaled": [{"analysis_id": "D1", "basis": "sample_size_only", "factor": 1.0}]},
+            # Nor does saying what its effect is (ADR 0047).
+            {"release_id": "R5", "rescaled": [{"analysis_id": "D1", "basis": "labels_only", "factor": 1.0}]},
+        ]
+        validation.write_text(yaml.safe_dump(record), encoding="utf-8")
         build_catalog(registry, cls.root)
 
     @classmethod
@@ -1730,9 +2509,13 @@ class OutcomeTypeTest(unittest.TestCase):
             [
                 ("OGS-00001:B1", "binary"),
                 ("OGS-00001:C1", "binary"),
+                ("OGS-00001:D1", "continuous"),
+                ("OGS-00001:E1", "continuous"),
+                ("OGS-00001:L1", "binary"),
                 ("OGS-00001:N1", None),
                 ("OGS-00001:T1", "continuous"),
                 ("OGS-00001:V1", "continuous"),
+                ("OGS-00001:Z1", "continuous"),
             ],
         )
 
@@ -1740,7 +2523,15 @@ class OutcomeTypeTest(unittest.TestCase):
         self.assertEqual(
             query(self.root, "SELECT value, n_analyses FROM counts WHERE dimension = 'outcome_type' "
                              "ORDER BY value"),
-            [(None, 1), ("binary", 2), ("continuous", 2)],
+            [(None, 1), ("binary", 3), ("continuous", 5)],
+        )
+
+    def test_a_divide_sd_row_and_a_z_to_beta_row_say_how_their_sd_was_estimated(self) -> None:
+        # From the recorded correction, the latest for each Analysis, or the repair record, never from the cells alone.
+        self.assertEqual(
+            query(self.root, "SELECT id, effect_scale_note FROM listed_analyses WHERE effect_scale_note IS NOT NULL"),
+            [("OGS-00001:D1", "per SD, estimated from the study's SEs"),
+             ("OGS-00001:Z1", "per SD, estimated from Z-scores")],
         )
 
 
@@ -1757,15 +2548,22 @@ class LdResourcesTest(TempDirCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        """One build of OGL-00001 and two panels, for the tests that only read the table."""
+        """One build of OGL-00001, a listed panel and an unlisted one, for the tests that only read the table.
+
+        The listed panel is the calibration control with its `ld.bytes` taken out, so one count is unknown. A
+        CPRA-native panel would need its source records too (`ld_registry.panels.lineage_errors`)."""
         cls.tmp_shared = Path(tempfile.mkdtemp(prefix="analysis_catalog_ld_"))
         registry = cls.tmp_shared / "stores"
         document = yaml.safe_load(cls.RECORD.read_text(encoding="utf-8"))
         (registry / "ld" / "OGL-00001").mkdir(parents=True)
         (registry / "ld" / "OGL-00001" / "record.yaml").write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
         source = paths.REPO_ROOT / "resources" / "reference-resources"
-        for resource_id in ("ukb-hg38-eur-ld", "hgdp1kgp-hg38-ld"):
+        for resource_id in ("hgdp1kgp-hg38-eur-calibration", "ukb-hg38-eur-ld"):
             shutil.copytree(source / resource_id, cls.tmp_shared / "resources" / "reference-resources" / resource_id)
+        calibration = cls.tmp_shared / "resources" / "reference-resources" / "hgdp1kgp-hg38-eur-calibration" / "resource.yaml"
+        declared = yaml.safe_load(calibration.read_text(encoding="utf-8"))
+        del declared["ld"]["bytes"]
+        calibration.write_text(yaml.safe_dump(declared, sort_keys=False), encoding="utf-8")
         cls.shared_root = cls.tmp_shared / "artifact-root"
         cls.shared_root.mkdir()
         build_catalog(registry, cls.shared_root)
@@ -1807,7 +2605,7 @@ class LdResourcesTest(TempDirCase):
 
         names = [r[1] for r in self.shared("PRAGMA table_info(ld_resources)")]
         self.assertEqual(names, list(ld_rows.COLUMNS))
-        self.assertEqual(names[-1], "default")
+        self.assertEqual(names[-2:], ["default", "access_posture"])
 
     def test_values_are_typed_and_a_missing_value_is_null(self) -> None:
         row = self.shared_row()
@@ -1817,6 +2615,7 @@ class LdResourcesTest(TempDirCase):
         )
         self.assertEqual(row["store_bytes"], 79279262640)
         self.assertEqual(row["build_wall_s"], 2029)
+        self.assertEqual(row["access_posture"], "public")
         for missing in ("t_partner", "n_blocks", "genotype_bytes", "default"):
             self.assertIsNone(row[missing], missing)
         types = {
@@ -1834,7 +2633,7 @@ class LdResourcesTest(TempDirCase):
         target = self.tmp / "resources" / "reference-resources"
         for resource_id in resource_ids:
             shutil.copytree(source / resource_id, target / resource_id)
-        return target / "ukb-hg38-eur-ld" / "resource.yaml"
+        return target / resource_ids[0] / "resource.yaml"
 
     def test_a_panel_is_a_row_with_typed_counts_and_null_for_unknown_ones(self) -> None:
         connection = sqlite3.connect(self.shared_root / "catalog" / "current" / "catalog.sqlite")
@@ -1843,16 +2642,15 @@ class LdResourcesTest(TempDirCase):
             rows = {r["ld_id"]: dict(r) for r in connection.execute("SELECT * FROM ld_resources WHERE kind = 'ld_panel'")}
         finally:
             connection.close()
-        self.assertEqual(sorted(rows), ["OGL-00013", "OGL-00014", "OGL-00015", "OGL-00016"])
-        afr = rows["OGL-00014"]
-        self.assertEqual((afr["ancestry"], afr["n_variants"], afr["n_blocks"], afr["store_bytes"]), ("AFR", 14136388, 1580, 61615133621))
-        ukb = rows["OGL-00013"]
-        self.assertEqual(ukb["n_blocks"], 1357)
-        for unknown in ("n_variants", "store_bytes"):
-            self.assertIsNone(ukb[unknown], unknown)
+        # The unlisted sorted-form panel (ukb-hg38-eur-ld, #576) gives no row.
+        self.assertEqual(sorted(rows), ["OGL-00012"])
+        eur = rows["OGL-00012"]
+        self.assertEqual((eur["ancestry"], eur["n"], eur["n_variants"], eur["n_blocks"], eur["access_posture"]),
+                         ("EUR", 771, 9783946, 1357, "public"))
+        self.assertIsNone(eur["store_bytes"], "a count the declaration does not hold")
         self.assertEqual(
-            self.shared("SELECT typeof(n_variants), typeof(n_blocks), typeof(store_bytes) FROM ld_resources WHERE ld_id = 'OGL-00014'"),
-            [("integer", "integer", "integer")],
+            self.shared("SELECT typeof(n_variants), typeof(n_blocks), typeof(store_bytes) FROM ld_resources WHERE ld_id = 'OGL-00012'"),
+            [("integer", "integer", "null")],
         )
 
     def test_the_table_has_the_rows_the_index_writes(self) -> None:
@@ -1864,16 +2662,16 @@ class LdResourcesTest(TempDirCase):
         with open(self.tmp_shared / "ld-resources.tsv", encoding="utf-8", newline="") as handle:
             tsv_ids = [r["ld_id"] for r in csv.DictReader(handle, delimiter="\t")]
         self.assertEqual([r[0] for r in self.shared("SELECT ld_id FROM ld_resources ORDER BY ld_id")], tsv_ids)
-        self.assertEqual(len(tsv_ids), 5)
+        self.assertEqual(len(tsv_ids), 2)
 
     def test_a_panel_declaration_change_gives_a_new_version(self) -> None:
-        declaration = self.put_panels("ukb-hg38-eur-ld")
+        declaration = self.put_panels("hgdp1kgp-hg38-eur-calibration")
         first = catalog_publish.compute_version(self.registry, [])
         declaration.write_text(declaration.read_text(encoding="utf-8") + "\n# a change\n", encoding="utf-8")
         self.assertNotEqual(catalog_publish.compute_version(self.registry, []), first)
 
     def test_a_declaration_that_is_not_a_panel_is_not_hashed(self) -> None:
-        self.put_panels("ukb-hg38-eur-ld")
+        self.put_panels("hgdp1kgp-hg38-eur-calibration")
         other = self.tmp / "resources" / "reference-resources" / "other" / "resource.yaml"
         other.parent.mkdir()
         other.write_text("kind: something_else\n", encoding="utf-8")
@@ -1882,7 +2680,7 @@ class LdResourcesTest(TempDirCase):
         self.assertEqual(catalog_publish.compute_version(self.registry, []), first)
 
     def test_a_panel_declaration_error_refuses_the_build(self) -> None:
-        declaration = self.put_panels("ukb-hg38-eur-ld")
+        declaration = self.put_panels("hgdp1kgp-hg38-eur-calibration")
         declaration.write_text(declaration.read_text(encoding="utf-8").replace("ld_ids", "ld_idz"), encoding="utf-8")
         with self.assertRaises(CatalogError):
             self.build()

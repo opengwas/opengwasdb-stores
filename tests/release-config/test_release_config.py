@@ -170,6 +170,8 @@ class ReleaseConfigLoadingTests(unittest.TestCase):
                 "source_metadata_table": str(self.root / "table.tsv"),
                 "acquisition_manifest": str(self.root / "manifest.tsv"),
             }
+            # The collection's licence table (#647): a path relative to the repository root.
+            document["source_collection"]["licences"] = "resources/annotations/licences/gwas-catalog-ssf.tsv"
             document["selection"] = {"analyses": ["GCST1", "GCST2"]}
             document["defaults"].update(
                 source_genome_build="GRCh38",
@@ -201,6 +203,9 @@ class ReleaseConfigLoadingTests(unittest.TestCase):
         self.assertEqual(config.connectors.source_metadata_table, self.root / "table.tsv")
         self.assertEqual(config.selection.analyses, ("GCST1", "GCST2"))
         self.assertEqual(config.defaults["license"], "EBI GWAS Catalog terms of use")
+        self.assertEqual(config.licences_path.relative_to(config.licences_path.parents[3]),
+                         Path("resources/annotations/licences/gwas-catalog-ssf.tsv"))
+        self.assertEqual(self.load(lambda document: None).licences_path, None)
         self.assertEqual(config.maf_threshold, "0.005")
         self.assertEqual(config.info_score_threshold, "0.8")
         self.assertTrue(config.require_maf_filtered)
@@ -731,28 +736,58 @@ class ShippedReleaseConfigTests(unittest.TestCase):
         path = EUR_HYBRID / "release-eur-hybrid-full.yaml"
         config = load_candidate_configuration(path, REPO_ROOT)
         # Refreshed from the GWAS Catalog's 2026-11-19 release (#491): every
-        # Analysis OGS-00011 was built from is still ready, and 103 joined.
+        # Analysis OGS-00011 was built from is still ready. The 2026-12-04
+        # re-freeze adds exactly the re-pooled candidates the #557 pass
+        # acquired, as its dispositions table records them, and loses none. The
+        # 2026-12-28 freeze for the splice's connectors (#647), and the 2026-12-29
+        # one with 12 se_from_p copies remade (#643), keep its ready set.
         def ready(inventory: Path) -> set[str]:
             return {row.analysis_id for row in read_inventory(inventory) if row.ready}
 
-        self.assertEqual(config.base.inventory_path.name, "gwas-catalog-ssf-eur-hybrid-2026-11-20.tsv")
-        built_from = ready(REPO_ROOT / "resources/inventories/gwas-catalog-ssf-eur-hybrid-2026-09-22.tsv")
+        self.assertEqual(config.base.inventory_path.name, "gwas-catalog-ssf-eur-hybrid-2026-12-29.tsv")
+        inventories = REPO_ROOT / "resources/inventories"
+        self.assertEqual(ready(config.base.inventory_path),
+                         ready(inventories / "gwas-catalog-ssf-eur-hybrid-2026-12-04.tsv"))
+        built_from = ready(inventories / "gwas-catalog-ssf-eur-hybrid-2026-09-22.tsv")
+        before_repool = ready(inventories / "gwas-catalog-ssf-eur-hybrid-2026-11-20.tsv")
         refreshed = ready(config.base.inventory_path)
         self.assertEqual(len(built_from), 4783)
         self.assertEqual(built_from - refreshed, set())
-        self.assertEqual(len(refreshed - built_from), 103)
+        self.assertEqual(before_repool - refreshed, set())
+        with (EUR_HYBRID / "repool-557-2026-12-04.tsv").open(newline="") as handle:
+            acquired = {
+                row["analysis_id"]
+                for row in csv.DictReader(handle, delimiter="\t")
+                if row["change"] == "acquired"
+            }
+        self.assertEqual(refreshed - before_repool, acquired)
         self.assertTrue(config.require_maf_filtered)
         self.assertEqual(config.target_ancestry, "EUR")
         self.assertEqual(len(config.effect_placeholder_exclusions), 48)
         self.assertEqual(set(config.maf_filter_exempt_analyses), {"GCST90428462", "GCST90428463"})
-        # The resolver is passed the settings OGS-00011 was resolved under (#478).
+        # The resolver is passed the settings OGS-00011 was resolved under (#478): the
+        # format-1 list 0.14.1 read (#557). Since the owner's review of 27 Dec 2026 (#643)
+        # the pinned engine resolves, so the block names no executable. The Build
+        # Recipe keeps the format-2 CPRA list (#577). Each is asserted as an exact value.
+        # The resolve stage ran the resolver, so its argv is quoted in the notes as
+        # evidence (#557), not listed among generator.commands.
         release = yaml.safe_load((REPO_ROOT / "stores/OGS-00011/release.yaml").read_text())
+        self.assertFalse(
+            any("resolve-analyses" in command for command in release["generator"]["commands"])
+        )
         resolved = next(
-            command for command in release["generator"]["commands"]
-            if command.startswith("opengwasdb resolve-analyses")
-        ).split()
+            quoted.split() for quoted in release["notes"].split("`")[1::2]
+            if quoted.split()[1:2] == ["resolve-analyses"]
+        )
         settings = resolved[4:resolved.index("--n-workers")]
+        v1 = "/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz"
+        v2 = "/data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EUR-variants.cpra.txt.gz"
         self.assertEqual(resolver_settings(config), settings)
+        self.assertEqual(settings[settings.index("--variant-reference") + 1], v1)
+        self.assertEqual(config.build_options["variant-reference"], v2)
+        declared = config.base.resolver
+        self.assertEqual((declared.executable, declared.commit), (None, None))
+        self.assertEqual(declared.variant_reference, v1)
 
     def test_the_gwas_catalog_snapshots_refrozen_for_the_metadata_columns_keep_their_inventories(self) -> None:
         """#347 re-froze the three snapshots under new ids for two new Source Metadata Table
@@ -835,7 +870,7 @@ class ShippedReleaseConfigTests(unittest.TestCase):
         # releases, each deriving its own from its pool's headers (#441).
         # FinnGen publishes no INFO column, so its release declares none (#288).
         declarations_by_generator = {
-            "gwas-catalog-eur-hybrid": 712,  # 704 + 8 for the 2026-11-20 snapshot (#491)
+            "gwas-catalog-eur-hybrid": 729,  # 704 + 8 for 2026-11-20 (#491) + 17 for 2026-12-04 (#557)
             "gwas-catalog-eas-hybrid": 128,
             "gwas-catalog-afr-hybrid": 6,
         }

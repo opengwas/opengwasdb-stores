@@ -18,6 +18,14 @@ across Dense, Ragged and Hybrid stores; how a store holds an association in abou
 variants; how a Release Bundle drives the Snakemake build; and the twelve Store
 Releases built so far.
 
+### [Effect corrections for 367 OGS-00011 studies](ogs00011-367-corrections.html) {#ogs00011-367}
+
+*Interactive table.* The 367 OGS-00011 studies whose effects were already per SD
+and were divided by an estimated SD again: how much each one's beta and SE change,
+the evidence for each, and the sample sizes corrected with them. Search, filter and
+sort by study. The labelling scheme that follows is
+[ADR 0047](adr/0047-effects-carry-a-scale-a-type-and-a-derivation.md).
+
 ### [Locus Lead prototype](locus-leads-prototype.html) {#locus-leads}
 
 *Report.* Whether a pruning rule can count an Analysis's loci (`n_loci_*`)

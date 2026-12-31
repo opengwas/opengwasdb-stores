@@ -38,6 +38,9 @@ STORE_COLUMNS: dict[str, str] = {
     "accepted_at": "TEXT",
     "validated_at": "TEXT",
     "notes": "TEXT",
+    # The release_id the Validation Record served (#627), so a reader pinned to
+    # this catalog version can refuse a Store that now holds another release.
+    "release_id": "TEXT",
 }
 
 # The Release Manifest columns the catalog carries, in table order, after `id`,
@@ -74,6 +77,39 @@ MANIFEST_COLUMNS: dict[str, str] = {
     "first_author": "TEXT",
 }
 
+# Per-Analysis measurements written by Store Release Build into the built Store's
+# own analyses.tsv, not the Release Bundle's manifest (#616). A missing Store,
+# column or cell is NULL; it is never replaced by a Release Manifest value.
+STORE_ANALYSIS_COLUMNS: dict[str, str] = {
+    "completion_observed_maf_floor": "REAL",
+    "completion_n_below_floor_total": "INTEGER",
+    "observed_maf_floor": "REAL",
+    "n_loci_5e8": "INTEGER",
+    "n_unclumped_5e8": "INTEGER",
+    # Where the Analysis's frequencies came from, `study` or `reference_panel` (some or all
+    # the LD panel's), and the fraction of its scanned rows with a P value whose SE was derived
+    # from P (opengwasdb ADRs 0123, 0124; #643). The effect-consistency scan counts stay in the Store.
+    "eaf_source": "TEXT",
+    "se_from_p_value": "REAL",
+    # What the effect means beyond its scale (ADR 0047, opengwasdb ADR 0128): the unit of one in
+    # `source_units`, whether it is additive or an interaction and with which exposure, and how it was
+    # derived. NULL is not known, never `additive` or `direct`. No Analysis is left out for them.
+    "effect_unit": "TEXT",
+    "effect_type": "TEXT",
+    "effect_exposure": "TEXT",
+    "effect_exposure_unit": "TEXT",
+    "effect_derivation": "TEXT",
+}
+
+# Release Manifest columns the built release decides, so its own analyses.tsv
+# overrides the manifest's cell when that table is the registered release (#618):
+# the generator emits `analysis_level` for every row, and the engine marks
+# `variant_level` the Analyses whose per-variant N it stored (opengwasdb ADR 0117).
+# A Store table without the column leaves the manifest's value; an empty cell is NULL.
+PHYSICAL_MANIFEST_COLUMNS: dict[str, frozenset[str]] = {
+    "sample_size_scope": frozenset({"analysis_level", "variant_level"}),
+}
+
 # Derived once at build time from the manifest columns (`policy.outcome_type`,
 # `policy.trait_class`); the counts group by them.
 DERIVED_COLUMNS: dict[str, str] = {
@@ -82,6 +118,23 @@ DERIVED_COLUMNS: dict[str, str] = {
     "ancestry_category": "TEXT",
     # 1 when the Release Manifest had no `analysis_label` and `source_label` stands in for it.
     "label_from_source": "INTEGER NOT NULL CHECK (label_from_source IN (0, 1))",
+    # What the stored scale means where a recorded effect-scale correction says more than its code
+    # (`policy.effect_scale_notes`): "per SD, estimated from the study's SEs" for an Analysis whose latest
+    # correction divided it by the SD its own SEs imply (`divide_sd`, #643); NULL otherwise.
+    "effect_scale_note": "TEXT",
+    # The licence's commercial use, from the licence tables (`ogstores.licences`, #647), and where `license`
+    # came from: the Store's own cell, or the table where the cell is its collection's old blanket text.
+    # NULL where no table describes the licence shown.
+    "license_commercial_use": "TEXT CHECK (license_commercial_use IN ('yes', 'no', 'unclear'))",
+    "license_source": "TEXT CHECK (license_source IN ('analyses.tsv', 'licence_table'))",
+    # Where `analysis_label` came from: the bundle, or the reviewed label that replaces it until a
+    # correction carries it (`analysis_catalog.descriptions`, #698). NULL with no label.
+    "label_source": "TEXT CHECK (label_source IN ('analyses.tsv', 'description_table'))",
+    # The ancestry groups of a study its source does not record as of the Assigned Ancestry alone, and the
+    # share of its participants recorded as that ancestry, both from the reviewed table (#696). NULL groups:
+    # no mixture is recorded, which does not say there is none. NULL share beside groups: not known.
+    "ancestry_groups": "TEXT",
+    "assigned_ancestry_share": "REAL CHECK (assigned_ancestry_share > 0 AND assigned_ancestry_share < 1)",
 }
 
 ANALYSIS_COLUMNS: dict[str, str] = {
@@ -92,6 +145,7 @@ ANALYSIS_COLUMNS: dict[str, str] = {
     # 1 for an Analysis of a listed Store, 0 for a placeholder row.
     "listed": "INTEGER NOT NULL CHECK (listed IN (0, 1))",
     **MANIFEST_COLUMNS,
+    **STORE_ANALYSIS_COLUMNS,
     **DERIVED_COLUMNS,
 }
 

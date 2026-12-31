@@ -43,6 +43,9 @@ PROVENANCE_PATHS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("wall_seconds", ("build", "wall_seconds")),
 )
 OPTIONAL = frozenset({"t_partner", "ploidy", "pc_check_from", "cpra_normal_form", "counts", "variants_dropped"})
+#: An imported matrix's description keys the record leaves in the Store: a conversion's per-chromosome ledger
+#: (parts, rows, crossings, losses), which its provenance digest covers, as `source.sha256` is left there.
+STORE_ONLY_DESCRIPTION = frozenset({"conversion"})
 
 
 def ld_info(location: Path | str, runner: Runner | None = None) -> dict[str, Any]:
@@ -53,6 +56,14 @@ def ld_info(location: Path | str, runner: Runner | None = None) -> dict[str, Any
 def provenance_sha256(info: dict[str, Any]) -> str:
     """The sha256 of the provenance as `ld info` prints it, in canonical JSON (owner, 25 November 2026)."""
     canonical = json.dumps(info, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def engine_provenance_sha256(info: dict[str, Any]) -> str:
+    """The Store's own digest (ADR 0106 §4), as the engine computes it (`opengwasdb.ld.format.provenance.
+    provenance_sha256`): canonical JSON with its characters as they are, not escaped. `provenance_sha256` escapes
+    them, so the two differ wherever the provenance holds a non-ASCII character."""
+    canonical = json.dumps(info, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -99,7 +110,8 @@ def record_provenance(info: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"`opengwasdb ld info` records no {'.'.join(keys)} (the record's provenance.{field})")
         provenance[field] = value
     if provenance["source_kind"] == IMPORTED_MATRIX:
-        provenance["source_description"] = import_description(info)
+        described = import_description(info)
+        provenance["source_description"] = {k: v for k, v in described.items() if k not in STORE_ONLY_DESCRIPTION}
     held = chromosome_n(info)
     if held:
         provenance["chromosome_n"] = held

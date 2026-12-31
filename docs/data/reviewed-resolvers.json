@@ -1,0 +1,129 @@
+{
+  "schema": "ogstores-reviewed-resolvers-v1",
+  "reviews": [
+    {
+      "builds": [
+        {
+          "opengwasdb_version": "0.14.1",
+          "opengwasdb_resolver_sha256": "f979c110ca9fa31736341b1d32274e5f8c7eac14a8649c36aaeb06595f11d478",
+          "opengwasdb_commit": "1230629a2c0958851f8ed5e1bcc8db9472b7516a"
+        },
+        {
+          "opengwasdb_version": "0.45.0",
+          "opengwasdb_resolver_sha256": "0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae",
+          "opengwasdb_commit": "f78ef45b5f32b0701c596bbcf5c823a2dcf6efe1"
+        }
+      ],
+      "reviewed": "Accepted by the owner, Gibran Hemani (explodecomputer), on 27 December 2026, for opengwas/opengwasdb-stores#643: OGS-00011's resolution under opengwasdb 0.14.1 against the same Analyses resolved again under 0.45.0 with the same settings, so that Increments to OGS-00011 may be resolved by the pinned engine.",
+      "evidence": [
+        "40 Analyses OGS-00011 resolved under 0.14.1 were resolved again under 0.45.0 with the same resolver settings: both receipts read back to formula-2 settings digest 8d99227262de4e58f5a68fd14cff8867895bdcdcb3c2252c4380f8f1a780be89.",
+        "40 of 40 admission decisions are identical: every Analysis is included or excluded, with the same reason and assigned ancestry, under both builds; 42 of the 44 analyses.tsv columns are identical (analysis_index differs for all 40, original_sd for 2).",
+        "Every numeric difference traces to opengwasdb#410 (bab5ca0e): resolve drops the harmonised hm_code 14 to 16 rows and does not count them. Each Analysis's rows_read difference equals its file's count of hm_code 14 to 16 SNVs (2225, 71, 73, 71, 14105, 11365 and 287521 rows). The owner ruled on those rows on 27 November 2026.",
+        "The other differences are additive or bookkeeping: the effect-consistency fields opengwasdb e91bd4b6 added, record fingerprints, metrics and analysis_index."
+      ],
+      "not_covered": [
+        "Analyses with many hm_code 14 to 16 rows: their counts, and any decision a count gates, could move more than these 40 did.",
+        "Any build other than these two, including later engine versions whose resolve module has the same checksum: a review names each build it covers."
+      ],
+      "recorded": "2026-12-27",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-27",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/643#issuecomment-8122646198"
+      }
+    },
+    {
+      "builds": [
+        {
+          "opengwasdb_version": "0.14.1",
+          "opengwasdb_resolver_sha256": "f979c110ca9fa31736341b1d32274e5f8c7eac14a8649c36aaeb06595f11d478",
+          "opengwasdb_commit": "1230629a2c0958851f8ed5e1bcc8db9472b7516a"
+        },
+        {
+          "opengwasdb_version": "0.47.0",
+          "opengwasdb_resolver_sha256": "0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae",
+          "opengwasdb_commit": "d538ac5f7fa7cc1b8f1b2e65b0ebc95405a66bfe"
+        }
+      ],
+      "reviewed": "Confirmed by the owner, Gibran Hemani (explodecomputer), on 27 December 2026, for opengwas/opengwasdb-stores#643: opengwasdb 0.47.0 resolves as 0.45.0 does, so the comparison of 0.14.1 with 0.45.0 the owner accepted (the review above) extends to 0.47.0, and Increments to OGS-00011 may be resolved by 0.47.0. It rests on the code comparison: no Analysis was resolved again under 0.47.0. This review names only the new pair, 0.14.1 and 0.47.0, so an Increment that recorded the review above still finds it.",
+      "evidence": [
+        "opengwasdb/build/resolve_manifest.py has the same sha256 (0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae) at v0.45.0 (f78ef45b) and v0.47.0 (d538ac5f).",
+        "Of the modules the engine changes from v0.45.0 to v0.47.0 (opengwasdb#614, #615, #616), importing resolve_manifest loads only opengwasdb.admission, whose package now also exports opengwasdb.admission.empty; nothing in the resolve path calls `require_associations`, which only the Dense and Hybrid builders and the splice's recorded routing call. opengwasdb/completion/ and opengwasdb/model/ are byte-identical. The CLI's change is the `rescale-effects` help text.",
+        "No Analysis was resolved again under 0.47.0 for this review: it rests on the code comparison, with the 40-Analysis comparison above as the evidence for 0.45.0.",
+        "The owner's confirmation: https://github.com/opengwas/opengwasdb-stores/issues/643#issuecomment-8128429638."
+      ],
+      "not_covered": [
+        "Everything the review of 0.14.1 against 0.45.0 does not cover.",
+        "Moving between 0.45.0 and 0.47.0: an Increment's receipts are each compared with its Store's, resolved by 0.14.1.",
+        "Any other build, including later engine versions whose resolve module has the same checksum: a review names each build it covers."
+      ],
+      "recorded": "2026-12-27",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-27",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/643#issuecomment-8128429638"
+      }
+    },
+    {
+      "builds": [
+        {
+          "opengwasdb_version": "0.14.1",
+          "opengwasdb_resolver_sha256": "f979c110ca9fa31736341b1d32274e5f8c7eac14a8649c36aaeb06595f11d478",
+          "opengwasdb_commit": "1230629a2c0958851f8ed5e1bcc8db9472b7516a"
+        },
+        {
+          "opengwasdb_version": "0.52.2",
+          "opengwasdb_resolver_sha256": "0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae",
+          "opengwasdb_commit": "cf66262221ea124a8f8cc5e44c97da68782ed39a"
+        }
+      ],
+      "reviewed": "Confirmed by the owner on 29 December 2026. For opengwas/opengwasdb-stores#647: opengwasdb 0.52.2 resolves as 0.47.0 does, so the comparison of 0.14.1 with 0.45.0 the owner accepted (the first review above), extended to 0.47.0 by the second, extends to 0.52.2, and Increments to OGS-00011 may be resolved by 0.52.2. It rests on the code comparison: no Analysis was resolved again under 0.52.2. This review names only the new pair, 0.14.1 and 0.52.2, so an Increment that recorded a review above still finds it.",
+      "evidence": [
+        "opengwasdb/build/resolve_manifest.py has the same sha256 (0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae) at v0.47.0 (d538ac5f) and v0.52.2 (cf662622).",
+        "Of the modules the engine changes from v0.47.0 to v0.52.2, importing resolve_manifest loads four. opengwasdb/__init__.py, forked_exit.py and build/ordered_pool.py change how a worker process exits and where the BLAS thread cap is set, not what a worker computes. build/phenotype_sd.py gains `estimate_at_each_n`, which only `rescale-effects` calls. opengwasdb/model/ is byte-identical.",
+        "The owner confirmed this review for opengwas/opengwasdb-stores#647 on 29 December 2026, told that it rests on the code comparison and that no data was run through both versions: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8200399942."
+      ],
+      "not_covered": [
+        "Everything the review of 0.14.1 against 0.45.0 does not cover.",
+        "Moving between 0.45.0, 0.47.0 and 0.52.2: an Increment's receipts are each compared with its Store's, resolved by 0.14.1.",
+        "Any other build, including later engine versions whose resolve module has the same checksum: a review names each build it covers."
+      ],
+      "recorded": "2026-12-29",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-29",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8200399942"
+      }
+    },
+    {
+      "builds": [
+        {
+          "opengwasdb_version": "0.14.1",
+          "opengwasdb_resolver_sha256": "f979c110ca9fa31736341b1d32274e5f8c7eac14a8649c36aaeb06595f11d478",
+          "opengwasdb_commit": "1230629a2c0958851f8ed5e1bcc8db9472b7516a"
+        },
+        {
+          "opengwasdb_version": "0.53.0",
+          "opengwasdb_resolver_sha256": "0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae",
+          "opengwasdb_commit": "b9302b8bd67d2a5e336e5ac903ab4e3ba23e72a7"
+        }
+      ],
+      "reviewed": "opengwasdb 0.53.0 resolves as 0.52.2 does, so the comparison of 0.14.1 with 0.45.0 the owner accepted (the first review here) extends to 0.53.0, and Increments to OGS-00011 may be resolved by 0.53.0. It rests on the code comparison: no Analysis was resolved again under 0.53.0. This review names only the new pair, 0.14.1 and 0.53.0.",
+      "evidence": [
+        "opengwasdb/build/resolve_manifest.py has the same sha256 (0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae) at v0.52.2 (cf662622) and v0.53.0 (b9302b8b).",
+        "opengwasdb/build/, admission/, completion/ and model/ are byte-identical at the two versions. Five files under opengwasdb/ change: `__init__.py` (a comment), `cli/main.py`, `forked_exit.py` (a forked worker gets its own log streams), `splice/add.py` (which correction records a splice carries) and `store/effect_rescale.py`.",
+        "The owner's confirmation: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8220192320."
+      ],
+      "not_covered": [
+        "Everything the review of 0.14.1 against 0.45.0 does not cover.",
+        "Any other build, including later engine versions whose resolve module has the same checksum: a review names each build it covers."
+      ],
+      "recorded": "2026-12-30",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-30",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8220192320"
+      }
+    }
+  ]
+}

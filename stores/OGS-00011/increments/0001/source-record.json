@@ -1,0 +1,69 @@
+{
+  "attested_by": "Gibran Hemani (explodecomputer), approvals on opengwasdb-stores#647: issuecomment-8130426184, -8154275031, -8154515421 and -8161268639; entered by the orchestrator",
+  "cpra_normal_form": {
+    "alleles": "ref_alt",
+    "indels": "left_aligned",
+    "sequence": {
+      "assembly": "GRCh38",
+      "digest": "263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258"
+    },
+    "signed_for": "alt"
+  },
+  "dbsnp": {
+    "build": "157",
+    "merged_sha256": "3ea8d75ecd89d87c571784a74ba09099806ec817eff9dd015a6c3874048dafee",
+    "reference": "GRCh38.p14",
+    "table": {
+      "format": "opengwasdb-dbsnp-rsids",
+      "format_version": 2,
+      "sequence_digest": "263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258"
+    },
+    "vcf_sha256": "43bb897b69177555a8e9edeb7d8c8ea3e581dddaefadfafe29f36bed0d870574"
+  },
+  "dbsnp_inputs": {
+    "dbsnp/disputes.tsv.gz": "b8c4b69023e0fb930ec5026bd3eea285c973fe66e9fa95b405c109fe2f9134d0",
+    "dbsnp/merged_current_rsid.npy": "36289b3abd300ea859d4e99e742bbb47b5eb638eda9071a0a5f41e812cd9f845",
+    "dbsnp/merged_rsid.npy": "01826a2efb01b4d44a5157b162e733856278bdc2a20630f6393b1400af28ca2e",
+    "dbsnp/other_alleles_offsets.npy": "cd22995883c988333ff32b70676325dddfc37dbc00f61e2231de9adfa1223070",
+    "dbsnp/other_alleles_utf8.npy": "15753f796599ad8981907bf929a5098fb2556b64de90b792e71446980312cb91",
+    "dbsnp/other_rsid.npy": "b9259262a5b2ba3db8b73b6700b6b80b70a3501811c9fd3d4471c04924a6b289",
+    "dbsnp/other_site.npy": "1ca300b9a1a68ddb3e6e32bd6a45856ead13406228708602ec19603afb2da088",
+    "dbsnp/provenance.json": "8fc790745b922fb90deb5ff5af637ea2e8f5e224a62f22d01a692e88801ca58d",
+    "dbsnp/snv_key.npy": "9531665be141568a210911fa5d0f7636602eb2b690eb1a4a651a3939f2383f54",
+    "dbsnp/snv_rsid.npy": "6befe3b016e5b1a5163b5f117ad9ebf00833b45865a46da2d439fb0389deb1d6"
+  },
+  "evidence": {
+    "cpra_normal_form": "opengwasdb info --format json --fingerprint of the published source",
+    "dbsnp": "opengwasdb info --format json --fingerprint of the published source",
+    "dbsnp_inputs": "owner attestation, the owner-attested pins of the OGS-00011 source record of 619; Build and completion-validate argv (/data/opengwasdb/stores-0.4.0/OGS-00011/replaced/20261228T225028Z/records/completion-validate.json) --dbsnp '/data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b'",
+    "format_version": "opengwasdb info --format json --fingerprint of the published source",
+    "indexed_subsets": {
+      "hm3": "build.yaml indexed_subsets hm3 variant_list and options.overflow-only, the declaration records/correction.json's post step completion-indexed-subset-hm3 ran from; the published subset's input_sha256 is build.yaml's checksum 16fea6269868f865ef6e610cde9cabdabdc2d8fc03aa354dde4df58b5c2eebba. No completion-indexed-subset-hm3.json is kept in /data/opengwasdb/stores-0.4.0/OGS-00011/records, /data/opengwasdb/stores-0.4.0/OGS-00011/replaced/20261228T225028Z/records, /data/opengwasdb/stores-0.4.0/OGS-00011/replaced/20261225T092654Z/records, so the overflow-only value is recorded nowhere but build.yaml"
+    },
+    "ld_panel_digest": "opengwasdb info --format json --fingerprint of the published source; no complete.json is kept in /data/opengwasdb/stores-0.4.0/OGS-00011/records, /data/opengwasdb/stores-0.4.0/OGS-00011/replaced/20261228T225028Z/records, /data/opengwasdb/stores-0.4.0/OGS-00011/replaced/20261225T092654Z/records (a correction keeps none); the published Completion provenance (ld_panel_path '/data/opengwasdb/reference/panukb-hgdp1kgp-cpra-eur-ld-f22266a1/panel', ancestry 'EUR'), bound to records/correction.json by its candidate fingerprint",
+    "reference_panel_sha256": "owner attestation, the owner-attested pins of the OGS-00011 source record of 619; Build argv --reference-panel None",
+    "release_id": "opengwasdb info --format json --fingerprint of the published source",
+    "source_assembly": "effective assembly of every admitted work/analyses.tsv row against source_genome_build",
+    "source_fingerprint": "opengwasdb info --format json --fingerprint of the published source",
+    "store_id": "opengwasdb info --format json --fingerprint of the published source",
+    "variant_reference_sha256": "owner attestation, the owner-attested pins of the OGS-00011 source record of 619; Build argv --variant-reference '/data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EUR-variants.cpra.txt.gz'"
+  },
+  "format_version": "0.4.0",
+  "indexed_subsets": {
+    "hm3": {
+      "overflow_only": "skip",
+      "variant_list_path": "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.cpra.txt"
+    }
+  },
+  "ld_panel_digest": "f22266a1f0fdea17244c8c7daf3dda17dc668626e8d928f09ad90d91b419a300",
+  "reference_panel_sha256": null,
+  "release_id": "OGS-00011-s-20261228T124425Z",
+  "source_assembly": "GRCh38",
+  "source_fingerprint": {
+    "algorithm": "opengwasdb-release-fingerprint-v1",
+    "n_files": 32482,
+    "sha256": "bc488a4dfb3239d79d39d02a4092f2f35c0ea91d331e6d91b9d2cbab4f4d18f8"
+  },
+  "store_id": "OGS-00011",
+  "variant_reference_sha256": "096747880fc85e69d4323972074b2cefd79521b122334e14d404d4ac2f18432b"
+}

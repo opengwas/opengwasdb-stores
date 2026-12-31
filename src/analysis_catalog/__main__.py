@@ -1,11 +1,12 @@
-"""`pixi run catalog`: rebuild the Analysis Catalog from the registry's Release Bundles.
+"""`pixi run catalog`: rebuild the Analysis Catalog from Release Bundles and built Analysis tables.
 
     pixi run catalog [--registry stores] [--artifact-root PATH] [--stage]
 
 The Artifact Root resolves as everywhere else (`ogstores.paths.artifact_root`):
 `--artifact-root`, then `OPENGWASDB_ARTIFACT_ROOT`, then `ogstores.yaml`. Run it
 after a merge to `main`, from a dedicated clean checkout of `origin/main`
-(`docs/spec/analysis-catalog.md`). A rebuild with unchanged inputs writes
+(`docs/spec/analysis-catalog.md`). An output-only `--artifact-root` override
+does not redirect the built Store reads. A rebuild with unchanged inputs writes
 nothing. With `--stage`, the registry and Artifact Root must be explicit and
 isolated from the serving paths (see the specification).
 """
@@ -41,7 +42,11 @@ def main(argv: list[str] | None = None) -> int:
                 raise paths.StageIsolationError("serving paths are set; pass --stage with explicit staged paths")
             root = paths.artifact_root(args.artifact_root)
             registry = args.registry if args.registry is not None else paths.REPO_ROOT / "stores"
-        result = build_catalog(registry, root, staged=args.stage)
+        # An output override changes only where the Catalog is published. Keep
+        # reading the deployment's Stores unless this is an isolated stage,
+        # whose Stores live beside its staged Catalog (#616).
+        store_root = root if args.stage else paths.artifact_root()
+        result = build_catalog(registry, root, staged=args.stage, store_root=store_root)
     except (CatalogError, paths.StageIsolationError) as exc:
         print(f"catalog: refused: {exc}", file=sys.stderr)
         return 1

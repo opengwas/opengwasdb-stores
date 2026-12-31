@@ -145,7 +145,7 @@ and the build phase's records untouched. The next `pixi run release <ID>`,
 with no `--config force=1`, resumes it from the missing completion-phase step
 (#305). An interrupted `complete` is resumed from its checkpoint,
 `<ID>/.store.opengwasdb.partial.checkpoint`, with
-`opengwasdb complete-dense-resume` (`complete-hybrid-resume` for a 0.4.0 Hybrid, `complete-ragged-resume` for a Ragged one), so hours of imputation are not repeated.
+`opengwasdb complete-dense-resume`, so hours of imputation are not repeated.
 The workflow records the planned argv a completion starts from, and the
 engine commit that starts it, in `<ID>/work/complete.started.json`, and
 resumes only when that is the argv planned now, under that engine (#253). If
@@ -263,6 +263,17 @@ a separate reference from reference-declaring sources. Production regeneration
 or replacement under `/data/opengwasdb/reference` needs an owner choice of
 resources, timing, backups and receipts; updating this code authorizes no data
 operation. See the [gnomAD recipe](../resources/reference-resources/gnomad-v4-common-hg38/README.md).
+
+### Completing a published release again
+
+To move a published Dense or Hybrid release to another LD panel, or change another `complete` option, edit the recipe's `complete` block, declare the next `release_revision`, and merge that. Then, from an up-to-date checkout:
+
+```bash
+pixi run recomplete OGS-00014 --dry-run   # checks the release and shows the steps; writes nothing
+pixi run recomplete OGS-00014             # runs them, or resumes an interrupted run
+```
+
+Nothing is read from the study files: the observed associations come from the live Store, which serves until the new release replaces it. The old release is kept under `replaced/<UTC>/`. A plain `pixi run release` would build from source instead. See the [workflow specification](../docs/spec/store-release-workflow.md), Safety.
 
 ### Temporary files
 

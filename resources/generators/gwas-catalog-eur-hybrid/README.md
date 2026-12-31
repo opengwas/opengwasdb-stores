@@ -13,6 +13,12 @@ release-eur-hybrid-quant-pilot-10.yaml the OGS-00005 quantitative Trial Store Re
 score-declarations.tsv                 reviewed INFO score declarations (derive_score_declarations.py, #176)
 maf-filter-exemptions.tsv              reviewed per-Analysis MAF-floor exemptions (#176)
 effect-placeholder-exclusions.tsv      reviewed effect-placeholder listing (#285)
+frequency-columns.tsv                  reviewed columns holding a study's own frequency under another name (#640)
+direction-checks.tsv                   reviewed effect-direction comparisons of panel-filled files (ADR 0046 §8, #640)
+effect-scale-screen.tsv                each splice candidate's scale and sample-size screen (ADR 0046 §9, #643, #647)
+sample-size-column-exclusions.tsv      files whose n column is not a sample size (#618, #647)
+sample-size-overrides.tsv              recorded totals corrected to the file's (#647)
+sample-size-confirmations.tsv          flagged sample sizes looked at and left as recorded (#647)
 config-full.yaml, config-pilot-10.yaml, config-quant-pilot-10.yaml
                                        pre-#287 configs, kept as the history
                                        OGS-00011, OGS-00004 and OGS-00005 cite.
@@ -51,6 +57,7 @@ pixi run python3 -m manifest_generation.providers.gwas_catalog.write_acquisition
   --pass rescue_upstream_harmonised=$R/eur-hybrid-rescue-upstream-harmonised-manifest.tsv \
   --pass refresh_2026_11_19=$R/eur-hybrid-download-refresh-2026-11-19-manifest.tsv \
   --pass reacquire_changed_upstream=$R/eur-hybrid-download-reacquire-2026-11-20-manifest.tsv \
+  --pass repool_557_2026_12_04=$R/eur-hybrid-download-repool-557-2026-12-04-manifest.tsv \
   --retire resources/generators/gwas-catalog-eur-hybrid/acquisition-retirements.tsv \
   --out <dir>/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv
 # 5. The Source Metadata Table:
@@ -67,11 +74,11 @@ so a candidate that leaves is retired by name, never dropped by silence. The
 pass lineage records each one with its reason and last status. Naming an
 Analysis no pass covers is refused.
 
-`release-eur-hybrid-full.yaml` names the set written on 2026-11-20 from the
-GWAS Catalog's 2026-11-19 release, kept read-only with a `SHA256SUMS` in
-`$R/connectors/2026-11-20/`. Against OGS-00011's set (`2026-10-24/`, curated
-from the 2026-07-10 release) the `hybrid__European` pool moved from 6,035 to
-6,219 candidates, and from 4,783 to 4,886 ready Analyses:
+The set written on 2026-11-20 from the GWAS Catalog's 2026-11-19 release is
+kept read-only with a `SHA256SUMS` in `$R/connectors/2026-11-20/`. Against
+OGS-00011's set (`2026-10-24/`, curated from the 2026-07-10 release) the
+`hybrid__European` pool moved from 6,035 to 6,219 candidates, and from 4,783
+to 4,886 ready Analyses:
 
 - 187 candidates joined. 186 are new to the catalogue, and one,
   GCST90129505, moved from `hybrid__East-Asian` and was already on disk. 103
@@ -122,6 +129,56 @@ read whole (#491):
   with a finite effect and positive standard error") and the record's
   `skip_reason: no_source_p_value` both name the wrong cause.
 
+`release-eur-hybrid-full.yaml` names the set written on 2026-12-04, kept
+read-only with a `SHA256SUMS` in `$R/connectors/2026-12-04/` (#557). Its
+candidate table, `$R/connectors/2026-12-04/store-candidates-analyses.tsv`
+(sha256 `95917443e45b3eac4f2bce7090a98339fe70b7d268cfc7c690c99a6799948ed6`), is the same 2026-11-19 release curated by `ebi-studies.r`
+at `6c8ec3a9` (#557, PR #562). That revision corrects two things:
+- **Ancestry.** `major_group_for_row` drops an `NR` beside a real group, so a
+  study whose ancestry reads `European, NR` is European rather than
+  Multiple/Mixed. This moves the 89 into the pool.
+- **Sample size.** Numberless case and control counts are now read, which
+  changes study designs and counts, among them GCST90132314's 181,522 cases.
+  It moves no candidate in or out of the pool.
+
+The pool moves from 6,219 to 6,308 candidates and from 4,886 to 4,962 ready
+Analyses:
+
+- 89 candidates join `hybrid__European`, none leaves. The
+  `repool_557_2026_12_04` pass acquired 76 of them into the mirror (21.4 GB,
+  each at the size EBI advertises), GCST90132314 among them. EBI publishes no
+  harmonised GRCh38 file for the other 13 (`missing_remote_harmonised_yaml`).
+- No existing row of the Acquisition Manifest changes. In the Source Metadata
+  Table, 14 Analyses that were already ready get corrected case, control or
+  sample counts, and GCST008970, which was never ready, becomes case-control.
+
+`repool-557-2026-12-04.tsv` lists the 89 (`analysis_id`, `change`, `detail`):
+each one acquired, with its sha256, or not acquired, with EBI's evidence. #491's
+checks, run on each of the 76 read whole, add 17 rows to
+`score-declarations.tsv` and nothing to the other reviewed tables:
+- the p-value scan finds no false and no lost hit. The largest median |Δ| is
+  0.083 (GCST90267390);
+- GCST004787 writes its effect in `logor`, which is not a GWAS-SSF spelling,
+  and leaves `beta` and `odds_ratio` empty on every row. The reader therefore
+  finds no effect, and the Analysis contributes no row. Read as the log-OR,
+  `logor` shows no false or lost hit among 2,691 hits (median |Δ| 1e-4);
+- no source writes the placeholder effect or an all-zero frequency;
+- GCST004131/2/3 write no frequency, so, like the eight above, they fail the
+  MAF floor and are not exempted.
+
+`repool-557-2026-12-04-dispositions.tsv` (`analysis_id`, `disposition`,
+`reason`, `evidence`) records what the OGS-00011 bundle regenerated from that
+inventory did with each of the 89. 72 joined and 4 are excluded as
+`no_build_eligible_rows`: GCST004131/2/3 for want of a frequency, and
+GCST004787 because its effect is only in `logor`. GCST004787 stays excluded:
+as #478 did, it is refused rather than remapped, by the orchestrator's ruling
+under the owner's delegation (#557 comment 7427110614). The other 13 were not
+acquired. The `evidence` column quotes the bundle's exclusion detail, the
+Resolution Record's counts and the `ancestry.tsv` assignment. That bundle
+keeps OGS-00011's 0.3.0 resolution (the owner's ruling of 4 Dec 2026), so the
+release config's `resolver` block names opengwasdb 0.14.1 and the format-1
+gnomAD list, and the run reuses 0.3.0's checkpoint `79e2d2c3…`.
+
 `2026-10-24/` holds OGS-00011's set, and `2026-10-20/` the first set, whose
 Source Metadata Table lacks the `source_genome_build` and
 `genotyping_technology` sidecar columns (#347); Chen 2023's and Sun 2018's
@@ -131,7 +188,7 @@ A release config whose `source_collection.connectors` names them freezes its
 Selection with `pixi run inventory-freeze --config <release config>` (or the
 entry point's `freeze` stage) into `resources/inventories/`, and preflights it
 with `pixi run preflight --config <release config>`. The full release names
-`gwas-catalog-ssf-eur-hybrid-2026-11-20`. The two pilot configs keep their
+`gwas-catalog-ssf-eur-hybrid-2026-12-04`. The two pilot configs keep their
 `2026-10-24` snapshots, and the full release's `2026-10-24` inventory TSV is
 byte-identical to `gwas-catalog-ssf-eur-hybrid-2026-09-22.tsv`, the one
 OGS-00011 was built from. A later acquisition, or a changed Selection, is a
@@ -198,6 +255,22 @@ pixi run generate-candidate OGS-00011 \
   --config resources/generators/gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml \
   --cores 64
 ```
+
+**The resolver (#557, #643).** OGS-00011's 0.3.0 Resolution Records came from
+opengwasdb 0.14.1 at commit `1230629a`, against the format-1 gnomAD list
+`/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EUR-variants.txt.gz`. That
+install (`/data/opengwasdb/work/refresh-491/stores`) is gone. The owner accepted
+0.14.1 and 0.45.0 as agreeing on 27 Dec 2026, from 40 Analyses resolved again
+under 0.45.0. `docs/data/reviewed-resolvers.json` records the review: both
+builds, the evidence and what it does not cover. So the config's `resolver`
+block now names only `variant-reference`: the pinned engine resolves, against
+the list OGS-00011's settings name. The settings digest (formula 2,
+`8d992272…`) is the one OGS-00011's receipt reads back to, and each Increment
+records the review as `resolver.build_review`. Every route refuses an Increment
+resolved by a build no review names together with 0.14.1. A later engine pin
+needs a review naming it too, even where its `resolve_manifest.py` is unchanged
+(0.45.1 and 0.46.0 hold 0.45.0's). `tests/release-config/test_resolver_settings_digests.py`
+fails until one does.
 
 The resolver owns the worker pool and the per-Analysis checkpoints, so
 `--cores` is passed to `opengwasdb resolve-analyses`. Every run reuses each
@@ -391,8 +464,11 @@ numeric threshold.
 deterministically from the header of every ready inventory row:
 
 ```sh
+# <snapshot_id> is the one release-eur-hybrid-full.yaml names
+# (source_collection.inventory.snapshot_id), gwas-catalog-ssf-eur-hybrid-2026-12-04
+# since #557:
 pixi run python3 -m manifest_generation.providers.gwas_catalog.derive_score_declarations \
-  --inventory resources/inventories/gwas-catalog-ssf-eur-hybrid-2026-11-20.tsv
+  --inventory resources/inventories/<snapshot_id>.tsv
 ```
 
 The synonym table is fixed and case-sensitive (the OGS-00011 admission
@@ -714,3 +790,145 @@ acquisition only: which pass supplies membership is still a Phase B decision.
   which writes the status manifests the freeze merges;
 - `src/manifest_generation/providers/gwas_catalog/download_ebi_gwas_catalog_raw.py` — raw-file fallback for
   accessions EBI did not harmonise, writing a separate status manifest.
+
+## Screening declared effect scales
+
+The scale of each Analysis comes from its sample description, which can be wrong (#643). Before
+resolution, test it against the source:
+
+```sh
+pixi run effect-scale-screen analyses.tsv --out effect-scale.tsv --decisions decisions.tsv --jobs 24
+```
+
+`analyses.tsv` has `analysis_id`, `source_file`, `trait`, `stored_effect_scale`, `sample_size`,
+`n_cases`, `n_controls` and optionally `trait_uri` and `p_value_test`. Leave `hold` and `untested` Analyses off the
+roster until a reviewer has read the paper and added a row to `decisions.tsv` (`analysis_id`,
+`scale`, `source`, `reason`). `convert` gives the factor for beta and SE; it does not rewrite the file.
+Each row's `checksum` is the sha256 of the bytes the screen read. Named as the release's
+`release_policy.effect_scale_screen`, the output is what generation reads before it resolves a new
+Analysis: a `pass` for that checksum and declared scale, or a reviewed decision, or the Store's
+published row for the same file and scale, and nothing else (docs/spec/release-config.md). The full
+config names no screen yet, so a new Analysis there needs an `effect-scale-decisions.tsv` row until
+the splice's files are screened.
+Two holds are not about the scale's name: an SE that ignores allele frequency (`per_genotype_sd`,
+whose factor differs by variant), and an SE rounded so coarsely that its z is better taken from the
+P-value.
+
+The same file read also compares whole-file hits by `abs(beta/SE)` with hits by P. A variant disagrees
+far when one measure passes 5e-8 and the other fails 5e-7. At least five on one side, making more
+than 5% of that side's hits, holds the Analysis. `hits_beta_se`, `hits_p`, `hits_both`,
+`hits_disagree_beta_se` and `hits_disagree_p` report the two sides separately. Rare variants (MAF
+below 0.005), unusable statistics and SEs derived from P are not compared. No comparable rows gives
+`hits_status: untested`; an Analysis whose `p_value_test` is `joint_2df` gives `skipped`.
+`scale_status` and `hits_status` keep both findings visible: a hits hold does not erase a scale
+conversion or hold, and a reviewed scale decision does not settle a hits hold. `measured_status` keeps
+the scale verdict the file gave, which `--decisions` never rewrites; generation reads only that, and
+admits a held Analysis only on a row of the release's current `effect-scale-decisions.tsv`.
+
+## Checking a panel-filled file's effect direction
+
+A file whose frequencies `panel-frequency` filled from the LD panel cannot have its effect
+direction tested by frequency, so the engine marks it `unverified` (ADR 0046 §8). Generation admits
+it only on a `direction-checks.tsv` row for the file it resolves, by sha256: `passed`, or
+`related_only` (it agrees with a related trait, not the same one) or `none_exists`, both admitted
+`unverified`. A `related_only` row with a negative correlation needs `negative_expected` set to `yes`
+and a reason saying why the inverse relation is expected. `failed` excludes it as `orientation_failure`, and no row as
+`orientation_unreviewed`. A repaired copy has other bytes, so it needs a row of its own.
+
+The table covers the splice's 573 GWAS Catalog candidates on panel frequencies (27 December 2026,
+`/data/opengwasdb/work/legacy-migration/`), plus two left out, GCST90267357 and GCST90565360. Each
+was compared at the HapMap3 variants, on the file it is resolved from:
+
+- `passed` (195): z-scores correlate at 0.05 or more with a study of the same trait in OGS-00011, or
+  agree in sign with FinnGen R13's, or agree in sign at the variants with |z| above 4.5 in both. The
+  last is for traits with few loci, such as proteins; it needs three variants and 90% agreement, or
+  75% over five loci.
+- `related_only` (132): no such study, but a correlation of 0.05 or more with a related trait, in the
+  direction the reason gives.
+- `none_exists` (246): nothing suitable to compare with. The reason gives two tests that need no other
+  study: whether linked variants agree in sign, and the share of minor alleles with a positive effect.
+- `failed`: only the two left out. GCST90044700, GCST90014054 and GCST90096893 looked reversed; the
+  owner had their effects reversed on 28 December 2026, and their rows are for the repaired copies.
+
+The comparison studies often share a cohort with the candidate (UK Biobank, mostly). That is enough
+to show direction, which is what the table records, and not independent replication.
+
+## MAGIC keeps its own beta and SE
+
+The owner withdrew the SE-from-P repair of MAGIC's GCST90002227, 232, 238 and 244 on 27 December
+2026 (#643): the source takes beta and SE from the raw trait and P from a separate inverse-normal
+analysis, and the study's own beta and SE are kept, from the original file, with an observed MAF
+floor of 1%, its frequencies being 1000 Genomes'.
+
+- **GCST90002232 and 244 are rebuilt.** `effect-scale-review/published.tsv` records
+  `rebuild:original`, so `effect-scale-decisions.tsv` decides `sd` with no repair, and
+  `maf-threshold-overrides.tsv` raises their floor from 0.5% to 1%. The splice's `--replacements`
+  table declares each with `maf_threshold` 0.01 and its reason (`moved_filters`).
+- **GCST90002227 and 238 stay as published** (`keep:published`). The live Store already holds the
+  study's own beta and SE at their reviewed 4% and 2.5% floors (opengwasdb#371), stricter than 1%,
+  so there is nothing to replace. Their published records carry no Top Hits counts, so they need
+  no hits decision.
+
+The scale decisions were 306 after this change; `derive_effect_scale_decisions --totals` prints
+today's. False hits (past 5e-8 by beta/SE, P above 5e-7) at
+the live floors are 4, 297, 108 and 85 for 227, 232, 238 and 244, 494 in all; after this change
+they are 4, 206, 108 and 28, 346 in all (`tmp/O1/magic2.py`). At 1%, neither 232 nor 244 reaches
+the engine's 5% hits rule. OGS-00032's GCST90002237 and 243 are unchanged.
+
+**The four repaired copies in `/data/opengwasdb/raw/gwas-ssf/repaired/` (`GCST90002227.h.tsv.gz` and
+the others, with their `.repair.json`) stay on disk, unused.** An Acquisition Manifest must not name
+them: a repair no decision names is refused.
+
+## Repairing a reviewed source fault
+
+The reviewed source repairs run before resolution, ADR 0046 §9's seven, three for effects given for the wrong allele and one for betas in the odds ratio column:
+
+```sh
+pixi run repair-source reviewed-repairs.tsv --out-dir <new directory> --jobs 16
+```
+
+The reviewed table has exactly `analysis_id`, `source_file`, `repair`, `n_cases`, `n_controls`,
+`source` and `reason`. One Analysis occurs once, so repairs cannot be combined. `repair` is
+`se_from_p` for a rounded SE, `se_from_p_single_cohort` for the same on rows METAL marks with
+`HetPVal` 1, `per_genotype_sd` for an effect per SD of genotype, `per_genotype_sd_standardised`
+for one on a standardised phenotype too, `per_genotype_sd_lmor` for one a per-allele log-odds
+conversion has already scaled, `linear_0_1` for the case-fraction conversion,
+`neff_z_to_log_or` for an effect written as `z/sqrt(2pq Neff)`, `reverse_effects` where every
+effect is for the other allele, `reverse_common_allele` where effects are for the minor allele,
+`reverse_swapped_z` for a z-score that kept its sign where harmonisation swapped the alleles,
+`beta_in_odds_ratio` for betas filed in the `odds_ratio` column, which harmonisation inverted where it
+swapped the alleles, or `blank_chromosome_x` for effects that are wrong on chromosome X alone.
+The command keeps the original and writes `<analysis_id>.h.tsv.gz` plus
+`<analysis_id>.repair.json`; the JSON records the fault, review, tool version, both checksums
+and row counts. An Acquisition Manifest for the corrected file carries `fault`, `repair`, its own
+`sha256` and the source's `original_sha256`. The manifest writer uses a repair only when it was
+made from the download it keeps, or from that download's panel-frequency fill.
+
+Each cell is read as the engine's GWAS-SSF reader reads it: padding is trimmed, and `""`, `.`,
+`NA`, `NaN`, `nan` and `None` are missing. A source the tool cannot read that way (a quote, a
+carriage return inside a line, a control byte in a number, a short row) is refused. Only the cells
+a repair changes are rewritten; every other byte is the source's. `--jobs` is the number of
+processes: each source is read once and cut into bands of lines that they repair in parallel.
+
+Running a review again into the same directory reuses the copy without repairing again. It first
+checks that the record names the same review, the same case and control counts, the same values
+derived from them, the same tool version and source checksum, and that the copy still has its
+recorded checksum. Any other copy is not reused: the command fails and names what differs. An
+interrupt (Ctrl-C) cancels the files not yet started, stops the running ones and publishes neither;
+the command exits 130.
+
+No repair takes away a precision the engine could use. For `se_from_p`, the SE and both interval
+bounds are blanked only where the engine's own rule then derives a positive, finite SE from beta
+and P. They are kept where P is zero, or so small that halving it gives zero, where beta is zero, or
+where P or the effect is unusable; no row is dropped, and the record counts each outcome. For
+`per_genotype_sd`, a row without a usable frequency has its effect (beta and any odds ratio) and
+precision blanked rather than left on the old scale. The scale-changing repairs keep a row the
+engine cannot use already (no effect, or no SE, interval or P-derived SE) as it is and count it,
+refuse a file where scaling would leave a usable row without a precision, refuse an effect held as
+an odds ratio, scale an interval only when it encloses beta, and blank and count any other. `linear_0_1` and `neff_z_to_log_or` require positive
+case and control counts; `neff_z_to_log_or` refuses a file whose SE-implied Neff, over variants
+with frequency 0.05 to 0.95, is more than 15% from the reviewed counts'.
+`per_genotype_sd_standardised` multiplies by `1/(sqrt(2p(1-p)) sqrt(k(1-k)))` and
+`per_genotype_sd_lmor` by `sqrt(k(1-k))/sqrt(2p(1-p))`. Both need the counts and record the case
+fraction, and both refuse a file whose median SE times `sqrt(N)` is more than 5% from 1 or from
+`1/(k(1-k))` respectively. Every repair that reads counts records its case fraction.

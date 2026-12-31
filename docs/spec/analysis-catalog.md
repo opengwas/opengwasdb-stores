@@ -8,8 +8,9 @@ serving decisions, the tables, and the files a rebuild writes.
 The catalog is the package `src/analysis_catalog/`. It imports only
 `ogstores.bundle` and `ogstores.paths` from `ogstores`, and nothing in
 `ogstores` or `manifest_generation` imports it
-(`tests/packaging/test_boundary.py`). It reads Release Bundles and never opens a
-Store (ADR 0023).
+(`tests/packaging/test_boundary.py`). It reads Release Bundles and the small
+per-Analysis `analyses.tsv` of each built Store Release; it never reads a
+Store's association payload (ADRs 0023 and 0039, amended by #616).
 
 ## The command
 
@@ -21,9 +22,15 @@ pixi run catalog [--registry stores] [--artifact-root PATH] [--stage]
   the checkout.
 - The Artifact Root resolves as `ogstores.paths.artifact_root` does:
   `--artifact-root`, then `OPENGWASDB_ARTIFACT_ROOT`, then `ogstores.yaml`.
-- It refuses to build, and writes nothing, when the registry is a git
-  repository with uncommitted or untracked changes, because the commit it
-  records would then be false. A registry that is not a git repository (a test
+  This chooses where the Catalog is published. The Store Root it reads is the
+  unoverridden `ogstores.paths.artifact_root()` deployment configuration, so
+  `pixi run catalog --artifact-root <scratch>` reads the deployment's built
+  Stores without writing beside them. A direct `build_catalog` call instead
+  defaults `store_root` to its output root, which keeps fixture builds isolated.
+  Under `--stage`, the staged Artifact Root is also the Store Root.
+- It refuses to build, and writes nothing, when the registry, or the Licence
+  Tables beside it (`resources/annotations/licences/`, #647), have uncommitted
+  or untracked changes, because the commit it records would then be false. A registry that is not a git repository (a test
   fixture) records a `NULL` commit.
 - Run it on the host after a merge to `main`, from a dedicated clean checkout of
   `origin/main`, not a shared working checkout. It prints each registered Store
@@ -78,7 +85,7 @@ one decision and a reason, in `selection`. The first rule that applies decides:
 | 6 | Release Status is validated, and Access Posture is neither public nor controlled | `refused` | `Access Posture is <value>; a listed Store is public or controlled` |
 | 7 | Release Status is validated, superseded or withdrawn, and observed.n_analyses is missing or not an integer | `refused` | `Validation Record has no integer observed.n_analyses` |
 | 8 | the admitted Release Manifest count differs from observed.n_analyses | `refused` | `Release Manifest admits <n> Analyses but the Validation Record's observed.n_analyses is <m>` |
-| 9 | a manifest or Validation Record value cannot be stored exactly, or check() tolerates ':' in an analysis_id under #319 | `refused` | `analyses.tsv row '<analysis_id>': <column> '<value>' is not an integer` (or `a finite number`, and so on), or `the Release Manifest carries analysis_id values containing ':' (<n>), tolerated by bundle.check() under #319` |
+| 9 | an input value cannot be stored exactly, or check() tolerates ':' in an analysis_id under #319 | `refused` | `analyses.tsv row '<analysis_id>': <column> '<value>' is not an integer` (or `Store analyses.tsv row ...`, `a finite number`, and so on), or `the Release Manifest carries analysis_id values containing ':' (<n>), tolerated by bundle.check() under #319` |
 | 10 | Release Status is superseded or withdrawn | `placeholder` | `Release Status is <status>: kept as placeholder rows, not listed` |
 | 11 | Release Status is validated | `listed` | `Release Status is validated, Access Posture is <public or controlled>` |
 
@@ -120,8 +127,9 @@ and `tests/catalog/test_catalog.py` checks this table and ADR 0039's list agains
 
 One SQLite file, `catalog.sqlite`, built in one transaction into a fresh file,
 one Store at a time: a Store's rows are inserted as its decision is made, and a
-Store refused on a value in its rows is rolled back whole. Memory is set by the
-largest single Store's manifest.
+Store refused on a value in its rows is rolled back whole. Manifest-row memory
+is set by the largest single Store's manifest, plus the built Stores' small
+metadata snapshots; no association payload is loaded.
 The columns and their types are `src/analysis_catalog/columns.py`.
 
 - **`ld_resources`**: exactly the rows of `ld-resources.tsv`: one per record of
@@ -133,6 +141,8 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `INTEGER`, `t_far` and `t_partner` are `REAL`, the rest `TEXT`, and a value a
   record does not hold is `NULL`, never `0` or `''`. `default` is `1` for the
   record that declares itself its ancestry's default, `NULL` otherwise.
+  `access_posture` is every row's `public`, `controlled` or `embargoed`, never
+  `NULL` (#552). A panel declaration that says `unlisted` gives no row (#576).
   `default` is an SQL keyword, so a consumer writes it quoted:
   `WHERE ancestry = ? AND "default" = 1`; a bare `default = 1` is a syntax
   error. At most one `served` record per ancestry is the default across all
@@ -150,12 +160,29 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   discoverable here; `selection` is where it is accounted for.
   Facts come from `release.yaml` (`label`, `description`, `status`,
   `superseded_by`, `access_posture`, `source_snapshot_id`, `accepted_at`,
-  `notes`, and `association_coverage`), `build.yaml` (`layout`,
-  `completion_state`) and `validation.yaml` (`validated_at`,
+  `notes`, and `association_coverage`), `build.yaml` (`layout`) and
+  `validation.yaml` (`validated_at`,
   `build_environment.opengwasdb_version`, the engine that wrote the Store,
   and from `observed`: `n_analyses`,
   `n_variants`, `n_associations`, `store_bytes`, `has_hm3`, `has_rho`,
-  `n_top_hits`, `format_version`, `reference_assembly`). `has_hm3` and
+  `n_top_hits`, `format_version`, `reference_assembly`, and `release_id`).
+  `completion_state` is the state of the Store users can query, the one
+  `register` recorded as `observed.completion_state`, read by the same rule as
+  `stores.tsv` (`ogstores.bundle.published_completion_state`, #307). It is never
+  `build.yaml`'s declaration: a release that completes its own Store declares
+  `reference_completed` from the start while its Observed-Only Store is served
+  (ADR 0037), so the declaration would describe a Store that does not yet exist
+  beside counts from the one that does (stores#611). A record whose state
+  contradicts its bundle, or is not a documented state, refuses the Store.
+  `release_id` is the release the Validation Record served, so a reader pinned
+  to a catalog version can tell its release from a later one and refuse rather
+  than read it (`ogstores.release_identity.read_pinned`, which holds that Store still while it is read, #627). `ogstores.bundle.registered_release_id` reads it, inside the catalog's import surface: `observed.release_id`, else the record's
+  rewrite, Increment or addition id; a record from before #627 that states
+  none has it implied by `observed.completion_state` (`<id>-completed` for a
+  release that completed its own Store, `<id>` otherwise). Readers outside
+  this repository that pin a catalog version (the OpenGWAS API and its query
+  clients) need to pin `(store_id, release_id)` and refuse another release;
+  that change is theirs to make. It is `NULL` for a Store whose record served nothing. `has_hm3` and
   `has_rho` are `1`, `0`, or `NULL` when the record does not say (`CHECK (... IN (0, 1))`, which admits `NULL`), and
   `n_top_hits` is the record's threshold-to-count mapping as compact JSON
   `TEXT`, `NULL` until opengwas/opengwasdb#488 reports the counts (#502). A
@@ -172,7 +199,8 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `effect_consistency_median_abs_delta`, `effect_consistency_median_delta`,
   `effect_consistency_n`): they are all present on a Store built since #510 and all
   absent on one built before, `format_version` does not move, and the catalog
-  carries none of them. A Store that recorded `refused` fails `validate`
+  carries none of them, nor the scan counts opengwasdb ADR 0124 added beside
+  them; of that ADR's columns it carries `se_from_p_value` only, below. A Store that recorded `refused` fails `validate`
   (`effect_consistency.evidence`) and is never registered, so no catalog row
   says it. `p_value_test` is a bundle column, not a Store one, and is not served.
   `opengwasdb_version` names one engine even when a later step of the phase ran
@@ -194,8 +222,94 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   A column a bundle lacks, and an empty cell, are `NULL`, never `0` or `''`.
   `sample_size`, `n_cases`, `n_controls` and `trait_bp` are `INTEGER`;
   `original_sd`, `maf_threshold` and `info_score_threshold` are `REAL`.
+  Twelve further columns come from the built Store Release's own
+  `<store-root>/<store_id>/store.opengwasdb/analyses.tsv`, read once per Store
+  Release and joined to the admitted Release Manifest rows by `analysis_id`
+  (#616). `completion_observed_maf_floor` (`REAL`) is the smallest MAF among an
+  Analysis's observed associations with a usable frequency, as read or derived
+  by its reference completion. `completion_n_below_floor_total` (`INTEGER`)
+  counts distinct completion targets skipped below that floor, excluding cells
+  filled by crossover observations; it is not a count of observations.
+  `observed_maf_floor` (`REAL`) is that same observed-frequency minimum recorded
+  by an Observed-Only build. `n_loci_5e8` (`INTEGER`) is the Analysis's number
+  of clumped loci in its observed 5e-8 Top-Hit tier, and `n_unclumped_5e8`
+  (`INTEGER`) is the tier's number of rows left absent or ambiguous by clumping;
+  both are NULL for an Analysis that was not clumped. `eaf_source` (`TEXT`) is
+  where the Analysis's allele frequencies came from: `study`, or
+  `reference_panel` when some or all of them are the LD panel's (opengwasdb ADR
+  0123). `se_from_p_value` (`REAL`) is the fraction of the rows its
+  effect-consistency scan read with a P value whose SE the build derived from
+  that P (opengwasdb ADR 0124); the scan's own counts stay in the Store (#643).
+  `effect_unit`, `effect_type`, `effect_exposure`, `effect_exposure_unit` and
+  `effect_derivation` (all `TEXT`) are what the effect means beyond its scale (ADR 0047,
+  opengwasdb ADR 0128). NULL is not known, never `additive` or `direct`, and no listing or
+  count leaves an Analysis out for them. `outcome_type` is NULL for `source_units`, which may
+  be a yes/no trait analysed as 0/1.
+  Stores built before any of these leave it NULL. An Observed-Only Store has no completion
+  measurements, and older Stores may lack `observed_maf_floor` or either clump
+  count column. A missing Store table, column, row or empty cell is `NULL`,
+  never `0`, `''`, or a value substituted from the Release Manifest. When the
+  Store path now holds another `release_id`, its measurements are likewise
+  absent for this registered release: the Catalog never relabels a later
+  physical release's values under the earlier one (#627). The registered release is read
+  by the same reader as the Store row's `release_id` (`bundle.record_release_ids`), so a
+  correction that carries an older Increment's history keeps its measurements (#643). A present malformed
+  value refuses the whole Store under decision rule 9.
+  `sample_size_scope` is a Release Manifest column that the build decides. The
+  generator emits `analysis_level` for every row, and the engine marks an
+  Analysis `variant_level` when it stores that Analysis's per-variant N
+  (opengwasdb ADR 0117). So when the registered release's own table has the
+  column, its cell replaces the manifest's, and an empty cell is `NULL`. A
+  value other than `analysis_level` or `variant_level` refuses the Store. A
+  table without the column, or a path that now holds another release, leaves
+  the manifest's value (#618). Before this, the catalogue listed all 3,317
+  OGS-00011 Analyses as `analysis_level`, against 955 `variant_level` on disk. For each Store the
+  builder pins its directory once and reads `manifest.json` and `analyses.tsv`
+  into one in-memory snapshot; hashing, the identity check and parsing all use
+  those same bytes. A concurrently changed or unreadable snapshot is retried
+  once, then refuses that Store with `cannot read a consistent metadata
+  snapshot ... after one retry` rather than mixing release generations. A
+  missing live Store is unstable, not absence, when `publication.json` or its
+  `.backup` exists, or when an earlier read in this build detected a change;
+  this covers registration's `store-set-aside` gap. A genuinely absent Store
+  with no pending marker, backup or detected change still has NULL
+  measurements.
+  `license` is the Release Manifest's cell unless a Licence Table beside the
+  registry (`<registry>/../resources/annotations/licences/`, `ogstores.licences`,
+  #647) holds the row's study (its `source_analysis_id`, else its `analysis_id`)
+  and the cell is that table's collection-wide blanket text (`collections.tsv`'s
+  `blanket_license`, `EBI GWAS Catalog terms of use` for the GWAS Catalog) or
+  empty: then it is the study's licence from the table. `license_source` says
+  which: `analyses.tsv` or `licence_table`, and `NULL` with no licence.
+  `license_commercial_use` (`yes`, `no` or `unclear`) is the table's for the
+  licence shown, and `NULL` where no table row describes it: a cell that is
+  neither the blanket text nor the study's licence keeps its own text, with no
+  commercial use. The tables' files are version inputs, a table that cannot
+  be read refuses the build, and uncommitted changes to them refuse it as the
+  registry's own do (the recorded `registry_commit` must describe them). So
+  published rows show the study's licence before
+  their own cells are corrected, and the Data API, which returns each
+  `listed_analyses` row whole, carries both columns with no change of its own.
   `analysis_label` falls back to `source_label`, and `label_from_source` is `1`
   on a row where it did (the manifest had no `analysis_label`), `0` otherwise.
+  Two optional Description Tables beside the registry
+  (`<registry>/../resources/annotations/descriptions/`, `analysis_catalog.descriptions`),
+  keyed by `store_id` and `analysis_id`, then say what the bundle does not yet.
+  `labels.tsv` (#698) replaces a published label that leaves out the sex, an
+  adjustment or who was studied; `label_source` is `description_table` on such a
+  row, `analyses.tsv` on any other with a label, and `label_from_source` is `0`
+  on it. `source_label` keeps the source's text. `ancestry.tsv` (#696) gives
+  `ancestry_groups`, the groups the source records for a study that is not of its
+  Assigned Ancestry alone, and `assigned_ancestry_share`, the share of its
+  participants recorded as that ancestry (`NULL` where the source does not say;
+  people whose ancestry was not reported count in the total). `NULL`
+  `ancestry_groups` means that no mixture is recorded, not that there is none.
+  A row that no longer fits refuses the whole build, so the served version stays:
+  its Analysis is not in the Store, its label is neither the one it replaces nor
+  the new one, or its Assigned Ancestry has changed. A label the bundle already
+  carries is no error: its `label_source` is `analyses.tsv`, and the row can go.
+  The tables are version inputs, and uncommitted changes to them refuse the
+  build, as for the Licence Tables.
   Build internals
   (`source_file`, checksums, `inclusion_reason`, `exclude_from_build`,
   `analysis_index`) are not carried.
@@ -242,6 +356,22 @@ once at build (`analysis_catalog.policy.outcome_type`, `trait_class` and
   the contract defines but `case_control`, such as (`sd`, `variant_level`)
   (#362), because an SD effect is standardised whatever the sample size's
   granularity; `NULL` otherwise, including a blank. Never a guess.
+  An Analysis an effect-scale correction divided by the SD its own SEs imply
+  (`divide_sd`, opengwasdb ADR 0122; OGS-00009's ordered and count traits) is
+  `continuous`. Its row reads `stored_effect_scale` `sd`, `original_sd_method`
+  `estimated_from_source_maf` and `original_effect_scale` the unit its source
+  measured it in ("ordered category code"): per SD, estimated from the study's
+  SEs, never the trait's own SD. Its `effect_scale_note` says so in those words,
+  "per SD, estimated from the study's SEs", taken from the correction the
+  Validation Record's `effect_scale_corrections` records as its latest
+  (`analysis_catalog.policy.effect_scale_notes`), not from its cells, which
+  another Analysis can share. An Analysis read from a copy that `z_to_beta`
+  repaired (ADR 0046 §9; OGS-00032's Z-score files) says "per SD, estimated
+  from Z-scores", from the bundle's `sidecars/source_repairs.tsv` row for it,
+  which holds the rows as they stand; an Increment's Release Erratum that
+  replaces one must say it in those words too. Every other row's
+  `effect_scale_note` is `NULL`; a malformed `effect_scale_corrections` refuses
+  the Store.
 - `trait_class`: `molecular` when any of `context`, `tissue` or `trait_chr` is
   set, `phenotype` otherwise. A Store whose bundle lacks the three columns is
   `phenotype`.
@@ -337,7 +467,11 @@ the file is laid out to need few of them:
     version and, when the install records one (`direct_url.json`), its commit;
   - the summary template (`docs/reports/analysis-catalog-summary.qmd`);
   - every file of every registered Release Bundle directory, read in fixed-size
-    chunks.
+    chunks, and the bytes of every registered Store's pinned metadata snapshot
+    (its built `analyses.tsv` and identifying `manifest.json`). The snapshot
+    paths are pure functions of the Store id;
+    the Store Root itself is not hashed, so identical input bytes at another
+    deployment path have the same version (#616).
 
   Decisions are not hashed: they are a function of those inputs, so the version
   is known before any Release Manifest row is read. It does not include the build
@@ -355,6 +489,16 @@ the file is laid out to need few of them:
   directory itself are fsynced; after it `versions/` is, and after the `current`
   swap `catalog/` is. A host crash cannot leave a torn version, which is
   immutable and so would never be rebuilt.
+- **One promotion at a time, forward only** (#619): a build holds
+  `catalog/.promotion.lock` (an exclusive `flock`) from reading `current` to
+  moving it, so a concurrent build waits for its turn. It reads the registry's
+  commit first, so a dirty registry refuses before anything is written. Before
+  `current` moves, `publish.require_forward` requires the registry's commit to
+  contain the commit the current version records (`git merge-base
+  --is-ancestor`). A build from a checkout made before another Store's release
+  landed is refused, naming both commits, and `current` stays. Promoting it
+  would drop that release from the catalogue. A registry outside git records no
+  commit, and nothing is ordered.
 - **Retention**: the 5 most recent versions (by `built_at`) are kept; the
   version `current` names is never deleted.
 - **`report.md`**: the registered, listed, placeholder, excluded and refused

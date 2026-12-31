@@ -1,0 +1,90 @@
+analysis_id	change	detail
+GCST004131	acquired	re-pooled into hybrid__European by #557; readiness ok; 302407129 bytes, sha256 45298e9ddc7ed8272c8a150cd49e523dea0b9e821641ee662aadce797789b67e
+GCST004132	acquired	re-pooled into hybrid__European by #557; readiness ok; 296840782 bytes, sha256 d30661ed16b4bc8a0203c3ea1ad111b90e34ec797baa8a6c53b3c5dff01eff5d
+GCST004133	acquired	re-pooled into hybrid__European by #557; readiness ok; 299230653 bytes, sha256 dafed0dbff579e7a131a095ba8db7927c9d266f64ef9b35a496a7c380e57970f
+GCST004770	acquired	re-pooled into hybrid__European by #557; readiness ok; 120931999 bytes, sha256 e1a92f2faab0351d19adc27fdc26ed178e0d75a3443e08265762dbbb49ccd32f
+GCST004771	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for both the harmonised file and the study directory
+GCST004772	acquired	re-pooled into hybrid__European by #557; readiness ok; 131327688 bytes, sha256 bb2ac34da4fcee919e964a258200569725019d46350acc39d2fcd9c3f2b19b30
+GCST004787	acquired	re-pooled into hybrid__European by #557; readiness ok; 353755645 bytes, sha256 08e9a59a0c87f9c4e10ee6d71c8785627310ba971020f4ab78ee3271720e75b8
+GCST005344	acquired	re-pooled into hybrid__European by #557; readiness ok; 372640575 bytes, sha256 8c58494e31daffce731a2caff959898cb19c091e7815597f6d3c374c7f984592
+GCST005345	acquired	re-pooled into hybrid__European by #557; readiness ok; 396392558 bytes, sha256 87b69b9a736f13c7b5ffb91a54483db6b42495bfaae8bffe77cb40c79789977c
+GCST005346	acquired	re-pooled into hybrid__European by #557; readiness ok; 424132636 bytes, sha256 e514911d721feceba3a575fb49c766957862c469cbf5d7a0fac26f15a43942ba
+GCST007544	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for both the harmonised file and the study directory
+GCST007545	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for both the harmonised file and the study directory
+GCST007546	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for both the harmonised file and the study directory
+GCST007547	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for both the harmonised file and the study directory
+GCST008062	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for both the harmonised file and the study directory
+GCST008064	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for both the harmonised file and the study directory
+GCST009524	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for both the harmonised file and the study directory
+GCST010796	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for both the harmonised file and the study directory
+GCST90013428	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for the harmonised file; the study directory lists no harmonised GRCh38 file
+GCST90103635	acquired	re-pooled into hybrid__European by #557; readiness ok; 313119044 bytes, sha256 86b9b67e41a6d7c4cee07179c1341df3e5953c38eb1187802f9fc6f8e509cfa6
+GCST90132314	acquired	re-pooled into hybrid__European by #557; readiness ok; 1300497824 bytes, sha256 89c888a717ec01ba47271527adbe6dda1c0ce7e7b88d8c1061121a7ba747954a
+GCST90239688	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for the harmonised file; the study directory lists no harmonised GRCh38 file
+GCST90239689	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for the harmonised file; the study directory lists no harmonised GRCh38 file
+GCST90239690	not_acquired	no harmonised GRCh38 file at EBI (missing_remote_harmonised_yaml): not in EBI's harmonised_list.txt of 2026-11-30 (Last-Modified 00:55:23 GMT), and the 4 Dec pass resolved no file through the live index or its fallback probes; on 30 Nov, HTTP 404 for the harmonised file; the study directory lists no harmonised GRCh38 file
+GCST90255778	acquired	re-pooled into hybrid__European by #557; readiness ok; 286984720 bytes, sha256 84bc98c00c0ca3aee1a5d455c9c23075ec51bd5631d1070f22abd3d0e207546e
+GCST90255779	acquired	re-pooled into hybrid__European by #557; readiness ok; 287030666 bytes, sha256 397be60a1e426e9ff716a743a7de7f0479cdf0699eba8204c4eb4c133725a164
+GCST90255780	acquired	re-pooled into hybrid__European by #557; readiness ok; 287130836 bytes, sha256 91f87e262e115a6cab82eb422bb39c74442c4047e68197ae4f47bfbe0924c493
+GCST90255781	acquired	re-pooled into hybrid__European by #557; readiness ok; 286917779 bytes, sha256 26c3fcbf456dde3556006d96762f6d1e71ef0ddf6a9a463b438fc07b085984e1
+GCST90255782	acquired	re-pooled into hybrid__European by #557; readiness ok; 286723069 bytes, sha256 96a6f6f0b2676cc9c9a95f1a8a38dad23f2c5a4ac8ef0263f076345ff7b90842
+GCST90255783	acquired	re-pooled into hybrid__European by #557; readiness ok; 286633896 bytes, sha256 e5f2ad8561d1b004f3798945bfb0f4cf7cd98616a2431d4955f7a1d711900112
+GCST90255784	acquired	re-pooled into hybrid__European by #557; readiness ok; 286939817 bytes, sha256 597b2db37385b71dc0c14213f6499fdc8005597f35f6731673a8a7a431e6692a
+GCST90255785	acquired	re-pooled into hybrid__European by #557; readiness ok; 286818848 bytes, sha256 8737aedb55e2dbb81e6a59cc4018178ad56c54e7f96b2d1c61374d9bc03f468b
+GCST90255786	acquired	re-pooled into hybrid__European by #557; readiness ok; 285664543 bytes, sha256 97d509fad3d3de83a326b3ef70110e20590fdd94e7439e138ea268c4d5b04ece
+GCST90255787	acquired	re-pooled into hybrid__European by #557; readiness ok; 286737865 bytes, sha256 9f45acc14556e2b2865d92235c221713aecbf0263fb911c181233956c280cda8
+GCST90255788	acquired	re-pooled into hybrid__European by #557; readiness ok; 286918395 bytes, sha256 9641e9d3d966db0178d41f9bcfa5dffd253066deafda0d0818b0b856ed3ef614
+GCST90255789	acquired	re-pooled into hybrid__European by #557; readiness ok; 286481288 bytes, sha256 314ad4ae7c7aabfb345c079316ce5570057737024c3d58cbdef164c9e94cd0b4
+GCST90255790	acquired	re-pooled into hybrid__European by #557; readiness ok; 286050381 bytes, sha256 3d8286ed4d83847c5925e33fa306475395b3d993a9e9415c00b59a598f3a7293
+GCST90255791	acquired	re-pooled into hybrid__European by #557; readiness ok; 287005272 bytes, sha256 2c8bbcaba663dcea1df792268618c63ae86b845ee8261b83cde06d2189a3fd66
+GCST90255792	acquired	re-pooled into hybrid__European by #557; readiness ok; 287310908 bytes, sha256 29928c01804d4dc98f186495775b707c4f0ec040906e39f9c4210ac3165f57a6
+GCST90255793	acquired	re-pooled into hybrid__European by #557; readiness ok; 285631973 bytes, sha256 b20e95f218e934933ac59f5ad124c1786a1ac342a95483a4bae41bf387b7acac
+GCST90255794	acquired	re-pooled into hybrid__European by #557; readiness ok; 286811458 bytes, sha256 e8dd110f12930b28df04d666d7d48cc7b4c656a76c912a8daae1b34560bbbad8
+GCST90255795	acquired	re-pooled into hybrid__European by #557; readiness ok; 286631990 bytes, sha256 1ebd826377cb81ad6093144c11eddd98fd0531c1e1ec31713c5455e99cf5e607
+GCST90255796	acquired	re-pooled into hybrid__European by #557; readiness ok; 286376769 bytes, sha256 31b645810b566e5d39918be809060e7ac008b2bdea5fbf3f36ea9aa2211c3ed2
+GCST90255797	acquired	re-pooled into hybrid__European by #557; readiness ok; 286719056 bytes, sha256 fdeeb0d90c2d845db795139cd843d27e51be1a999710de269eb59a5e6e41fb80
+GCST90255798	acquired	re-pooled into hybrid__European by #557; readiness ok; 287276434 bytes, sha256 26d03febc60c77c0bf26016293dd7e0ed6501110439cd4140a25ec3393a942d9
+GCST90255799	acquired	re-pooled into hybrid__European by #557; readiness ok; 286296835 bytes, sha256 6c12fbd451730ad8bc6eecb2b7d9be8ea555efef0a3342ffb44de4e38a3267fd
+GCST90255800	acquired	re-pooled into hybrid__European by #557; readiness ok; 286139466 bytes, sha256 4d8a921bb90cc37f50240b6a16de9e2e773706f033f784dff6e04e111b00ba92
+GCST90255801	acquired	re-pooled into hybrid__European by #557; readiness ok; 287121322 bytes, sha256 2ac20e18f6d59ae531bcee8fc524788fe519934aa8721d5f298e332d8acdac8d
+GCST90267385	acquired	re-pooled into hybrid__European by #557; readiness ok; 377283573 bytes, sha256 39a7f056be4f40e02965637bb2e22aa8421a81ebf024750c0c7a5b58c34d314e
+GCST90267386	acquired	re-pooled into hybrid__European by #557; readiness ok; 377371437 bytes, sha256 abd8f1bc874c03f181781fa9d1efaa88ac26dcecf7955a6b94c481dab9107116
+GCST90267387	acquired	re-pooled into hybrid__European by #557; readiness ok; 377481723 bytes, sha256 e66c9421caca00aab11b6a33a6132d05b78388df2eb1ac0cc633683e1a625864
+GCST90267388	acquired	re-pooled into hybrid__European by #557; readiness ok; 373425549 bytes, sha256 309e3f945220f85ddc359188557b6055eeb775300a514257911c6ecdafc7d1db
+GCST90267389	acquired	re-pooled into hybrid__European by #557; readiness ok; 373526716 bytes, sha256 747dfd054eff2675658c1168343dc434a47c2c8f123bf7158459bd5790e81579
+GCST90267390	acquired	re-pooled into hybrid__European by #557; readiness ok; 374157910 bytes, sha256 3476caec326453fd633a1a42a737105197df7d1468664c55598e255a2e486c3c
+GCST90267391	acquired	re-pooled into hybrid__European by #557; readiness ok; 374315959 bytes, sha256 0b5a153e234df49801d3be13415130d6739ea97b7c28eabfadc5cc3c0e8b72a3
+GCST90435258	acquired	re-pooled into hybrid__European by #557; readiness ok; 328870545 bytes, sha256 3c8b16c005a40ea13a826986be59f6ccb9d106d26be8bd19e5256628df40cb78
+GCST90435259	acquired	re-pooled into hybrid__European by #557; readiness ok; 330331784 bytes, sha256 9acfdf2475630c268ec1dd6b39a4014b0f338734747a07c44ebf3afb708a17b3
+GCST90435260	acquired	re-pooled into hybrid__European by #557; readiness ok; 330509719 bytes, sha256 69cb0f67447268dbf2b1ad49349880c8cbd28d0eb8a1dff8fec3d6c60f7171ae
+GCST90435261	acquired	re-pooled into hybrid__European by #557; readiness ok; 330522904 bytes, sha256 e20a16071dd36ed6fc09cd1fd223ae8c08a893b10679fb1e808fad939635eda6
+GCST90435262	acquired	re-pooled into hybrid__European by #557; readiness ok; 334035981 bytes, sha256 3d98bef5d04496a4e18d1f46409b50818a59db1eafac8bc08d1f2a4e29eeef98
+GCST90435263	acquired	re-pooled into hybrid__European by #557; readiness ok; 330645671 bytes, sha256 aa0624b9c472f72defba5d98d8371fbb8594d4688f6213e5910ee91f89cb19fc
+GCST90435264	acquired	re-pooled into hybrid__European by #557; readiness ok; 332354756 bytes, sha256 3a60ad5c3a153e22cc5edfeadebbe26d05b77b1011879738d3802c65833387cc
+GCST90435265	acquired	re-pooled into hybrid__European by #557; readiness ok; 330253883 bytes, sha256 d516b1f8485c2cffa1e321a7a9c1f77348df1023e16d548561a4ffdf01055f44
+GCST90435266	acquired	re-pooled into hybrid__European by #557; readiness ok; 330284356 bytes, sha256 a6c82b9e54ccba2e12a4dc9ec85b2379f6b14d2a2b5c53575ab6fa1f4f2459ea
+GCST90435267	acquired	re-pooled into hybrid__European by #557; readiness ok; 330448682 bytes, sha256 b513685f49ff9c9a55598b805818a5de12400fe18167db3c09346f6c8bfeea22
+GCST90668049	acquired	re-pooled into hybrid__European by #557; readiness ok; 178147133 bytes, sha256 519ed29c93f4e016978d2020a0434ebf55635cb82bb78bfed2c724c437ed4356
+GCST90668050	acquired	re-pooled into hybrid__European by #557; readiness ok; 178106066 bytes, sha256 8e84a609c9d2974a98b9be57728a63a972a66f11834d0c1f23f4805a7c188f92
+GCST90668051	acquired	re-pooled into hybrid__European by #557; readiness ok; 177759096 bytes, sha256 b0b809d6f7dc07abd8d7651ea09bb404c0e3068e71c3de9b5d3f3adaf8f55da1
+GCST90668052	acquired	re-pooled into hybrid__European by #557; readiness ok; 178056421 bytes, sha256 583ee6fbc21dfa1f946b198da49a3949419b1be68103d944ab7736dd21ae243e
+GCST90668053	acquired	re-pooled into hybrid__European by #557; readiness ok; 176926416 bytes, sha256 76ea9e472ee30f6ad3d6bc9488552da1b902f3938e14564d2b0343db1e09e18a
+GCST90668054	acquired	re-pooled into hybrid__European by #557; readiness ok; 177056120 bytes, sha256 537b32988af52e17c2ee5161e2ea9f6422cd860922baafc5f3c3fb47192dc50c
+GCST90668055	acquired	re-pooled into hybrid__European by #557; readiness ok; 176766032 bytes, sha256 83d5ad11c72e99e10f9581c1218b057b88ded9efd73a163bffe2caa3c0bc2d51
+GCST90668056	acquired	re-pooled into hybrid__European by #557; readiness ok; 176709103 bytes, sha256 d44e5ad14e1838454f5b8273b25ccfaf5e444f4427bc4c775ee17c46d836998e
+GCST90668057	acquired	re-pooled into hybrid__European by #557; readiness ok; 176335285 bytes, sha256 b35533765b474e8648a4600b95f8cacd498a790fd56d8f57dee5badeb486ef3b
+GCST90668058	acquired	re-pooled into hybrid__European by #557; readiness ok; 176597005 bytes, sha256 3668fce2eb5df2d26fe4e05c0e28bb02e6212d8d7b905f745f7deb4d483630b0
+GCST90668059	acquired	re-pooled into hybrid__European by #557; readiness ok; 176878607 bytes, sha256 39593b8ef9f63d5602882612b0b2797571fc0ef28799f5a1719376ddfe45e444
+GCST90668060	acquired	re-pooled into hybrid__European by #557; readiness ok; 176544768 bytes, sha256 1cd2682b92312f0705104642d79231d640d20a4b3e377c54c6cc100049448c9b
+GCST90668061	acquired	re-pooled into hybrid__European by #557; readiness ok; 176999811 bytes, sha256 01d86decc8471d8a338c1cca89aeda091020f8a3f55cc14c96dbba1390254f79
+GCST90668062	acquired	re-pooled into hybrid__European by #557; readiness ok; 176808128 bytes, sha256 29c36025d67c1f76b1a0188c570af60f7ff9f50251983e07bf22cc524ad25c88
+GCST90668063	acquired	re-pooled into hybrid__European by #557; readiness ok; 176940016 bytes, sha256 c2ff8e24d0b990959b95f48a627aa03dda2e5d1204dcd6e8c11eb9b9dfcf854c
+GCST90668064	acquired	re-pooled into hybrid__European by #557; readiness ok; 177497757 bytes, sha256 bba7290fae56acf0541b240280945ec8aae8470e140062b953f396a365d8818a
+GCST90668065	acquired	re-pooled into hybrid__European by #557; readiness ok; 177684522 bytes, sha256 c54bba0d0b782f1b562c0d6616a9ec8b3296c4d3ec3fc0599414803259b874ea
+GCST90668066	acquired	re-pooled into hybrid__European by #557; readiness ok; 177792721 bytes, sha256 7fd8873c4f978424057d94fc8a02530f81bcac4ea3bf4a063f614656ecbe8687
+GCST90668067	acquired	re-pooled into hybrid__European by #557; readiness ok; 198414507 bytes, sha256 dae257511b8d4310f9388ef02ab1053783014972925fdc38c816be683d6e8b88
+GCST90668068	acquired	re-pooled into hybrid__European by #557; readiness ok; 195603478 bytes, sha256 6b14e85a595cc4bb3385ede2be9cb1fc11ed1b0e9d433047f8b3363298dcdd4b
+GCST90668069	acquired	re-pooled into hybrid__European by #557; readiness ok; 197174286 bytes, sha256 a278f0fcbe91e1afd647591df56a53bb7339796a8e8123fda91c3f4c688c1ef8
+GCST90668070	acquired	re-pooled into hybrid__European by #557; readiness ok; 177206751 bytes, sha256 4efe1710561d3a425f969f7fdc919f7460f4ef295132ab5b96e405f447e26f99
+GCST90668071	acquired	re-pooled into hybrid__European by #557; readiness ok; 176591793 bytes, sha256 cddd11f83f89369e4150309ceaac628ea131082379509cd9d6474aec773caad0
+GCST90668072	acquired	re-pooled into hybrid__European by #557; readiness ok; 176508740 bytes, sha256 7c77170000cbc11b543b0f74dc95cbbd62429e698a719c6323c5da196ce39a2e

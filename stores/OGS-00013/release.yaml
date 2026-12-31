@@ -205,6 +205,61 @@ notes: |-
   ld_panel_digest and ld_panel_ancestry_dir. A later completion of this release records the panel's
   digest. The completions already run here record only ld_panel_id, as the engine then wrote it, and
   validate warns of that (completion.ld_panel_unrecorded); this note is not a record of any of them.
+
+  Staged 0.4.0 Observed-Only recipe (#566, #580, 2026-12-03). This paragraph and the Build Recipe
+  beside it belong to the staged registry checkout used for the 0.4.0 rebuild beside the serving
+  0.3.0 Release (docs/staged-release-cutover.md); the serving bundle, its Store and the
+  catalogue's `current` are not changed by it. It is stage 1 of the owner's order of
+  1 Dec 2026: the build phase only, completion_state observed_only, with no complete block, no
+  HM3 Indexed Variant Subset, no Rho, no Top-Hit step and no Clumps. Reference Completion, the
+  HM3 subset, Rho, Top Hits and Clumps follow on the staged Release once the CPRA completion panels
+  and LD Stores are registered (opengwas/opengwasdb#526, #576).
+  The build pins the GRCh38 Byte Genome
+  /data/opengwasdb/reference/grch38/GRCh38.primary.bytes and the derived dbSNP 157 table
+  /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b. That table supersedes the
+  `cpra-rsids-v4` the ticket names: it holds the same v4
+  data (the lowest rs number names a disputed CPRA, the owner's D3 ruling on opengwas/opengwasdb#367)
+  with opengwas/opengwasdb#536's receipt, decided on #566's run on 2 Dec 2026.
+  Membership is unchanged: analyses.tsv and the sidecars are byte-identical to the serving 0.3.0
+  bundle's, and admit the Analyses the serving Store holds.
+
+  Explicit HM3 opt-out (#602, 2026-12-07). `indexed_subsets: []` was added to this Build Recipe
+  after the stage-1 build and validation above, so that the registry audit (stores #211) reads the
+  HM3 subset stage 1 left out as an explicit opt-out rather than a miss, as OGS-00011's 0.4.0 emit
+  declares it. Every planned Step is byte-identical with and without it (argv, inputs and outputs),
+  so the Store and its Validation Record are unchanged. Reference Completion (#601) declares the hm3
+  subset again. The exception rests on the owner's ruling of 7 Dec 2026 on #566 that the Artifact
+  Root is switched to the 0.4.0 Store Releases now, and on the release coordinator's ruling on #602
+  to record the opt-out in the recipe rather than change the audit.
+
+  Release Erratum: completed again on a Pan-UKB panel (#665, 2026-12-30). The release served since
+  9 Dec 2026, OGS-00013-completed, was completed on the HGDP+1kGP AFR panel OGL-00008 (608
+  people). On the owner's decision of 29 Dec 2026 (#665) the Store was completed again on
+  OGL-00013 (/data/opengwasdb/reference/OGL-00013/panel, ancestry AFR): Pan-UKB AFR LD (about
+  6,600 people) for the autosomes, joined with the X, Y and MT of OGL-00008, at `max-components:
+  500`, which bounds 281 of its 1,580 autosomal blocks. It was not rebuilt from its sources:
+  `recomplete` (ADR 0037, amended 29 Dec 2026) extracted the observed associations of
+  OGS-00013-completed as OGS-00013-r2 and completed those. It was published as
+  OGS-00013-r2-completed on 30 Dec 2026 at 08:44 UTC by engine 0.52.2 (cf662622). Membership is
+  unchanged: 1,368 Analyses, all of them imputed. The extraction was checked against the replaced
+  Store (1,380 bands, 1,887,069,816 cells) and the completed Store against the extraction (1,384
+  bands, 1,892,541,816 cells), with no mismatch. The variant axis is 37,398,180 (was 37,507,531),
+  because the Pan-UKB panel holds fewer indels; 2,312,996,015 associations are imputed (was
+  2,400,339,457). The median over Analyses of their median per-block Pearson r, from the
+  completion's own holdouts, is 0.936 (was 0.905). The 5e-8 Top-Hit tier holds 2,491,119
+  associations (was 2,449,806); its Clumps are of observed associations and are unchanged (63,507
+  loci). OGS-00013-completed is archived under replaced/20261230T084359Z and stays readable by
+  pin.
+
+  Known limits of this completion (opengwas/opengwasdb#602, opengwas/opengwasdb-stores#665, 30 Dec
+  2026). `r2_pred` is overstated below about 0.9. Measured on 16 of this Store's own Analyses at
+  40 LD blocks, on contiguous holdouts, it predicts 0.63 and achieves 0.50 in the 0.5 to 0.7 band,
+  0.76 and 0.65 in 0.7 to 0.8, 0.86 and 0.79 in 0.8 to 0.9, and 0.93 and 0.91 in 0.9 to 0.95. An
+  imputed association's `effective_n`, SE and Z are derived from `r2_pred`, so where it is
+  overstated `effective_n` is too large, the SE too small and Z too far from 0. Observed
+  associations are not affected. On the same holdouts, r² of imputed against observed associations
+  is 0.871 (0.687 on OGL-00008), and 0.839 (0.597) for variants at 1 to 5% MAF; rarer imputed
+  associations have not been measured.
 accepted_at: '2026-10-14T08:39:12Z'
 source_snapshot:
   metadata_root: /data/opengwasdb/work/epic232/220/metadata-refresh-parent-baf141c-20261013T123913Z

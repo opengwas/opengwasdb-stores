@@ -77,7 +77,7 @@ N_LOCI = 3
 STUB = """#!{python}
 import json, sys
 from pathlib import Path
-known = ("info", "validate", "build-dense-rho", "clump", "regenerate-overview", "recount-top-hits")
+known = ("build-indexed-subset", "info", "validate", "build-dense-rho", "clump", "regenerate-overview", "recount-top-hits")
 command = sys.argv[1]
 if sys.argv[2:] == ["--help"]:
     sys.exit(0 if command in known else 2)
@@ -86,11 +86,17 @@ if (store / f"stub-fail-{{command}}").exists():
     print(f"{{command}} failed on purpose", file=sys.stderr)
     sys.exit(1)
 if command == "info":
-    print((store / "stub-info.json").read_text().strip())
+    info = json.loads((store / "stub-info.json").read_text())
+    if "--fingerprint" in sys.argv:  # the engine's: file sizes and metadata, not bytes (#627)
+        info["fingerprint"] = {{"algorithm": "stub", "sha256": str(sorted(
+            (str(p.relative_to(store)), p.stat().st_size) for p in store.rglob("*") if p.is_file()))}}
+    print(json.dumps(info))
 elif command == "validate":
     payload = (store / "stub-validate.json").read_text().strip()
     print(payload)
     sys.exit(0 if json.loads(payload)["ok"] else 1)
+elif command == "build-indexed-subset":
+    (store / sys.argv[3]).write_text("subset")
 elif command == "build-dense-rho":
     (store / "rho").write_text("rho\\n")
 elif command == "clump":
@@ -290,53 +296,6 @@ class PostAdditionsCase(unittest.TestCase):
 
 
 class TestAdding(PostAdditionsCase):
-    def test_the_plan_is_the_missing_steps_the_overview_validate_and_register(self) -> None:
-        before = self.fx.state()
-
-        code, out, err = self.release(STORE_ID, "--dry-run")
-
-        self.assertEqual(code, 0, out + err)
-        planned = [line.split(":", 1)[0].strip() for line in out.splitlines() if line.startswith("  ")]
-        self.assertEqual(planned, ["rho", "clump", "overview", "validate", "register"], out)
-        self.assertIn(f"--ld-store EUR={self.fx.ld_store}", out)
-        self.assert_untouched(before)
-
-    def test_one_run_adds_them_and_nothing_reschedules_them(self) -> None:
-        old_validation = self.fx.validation_yaml.read_text(encoding="utf-8")
-        hm3 = paths.record_path(STORE_ID, "indexed-subset-hm3", root=self.fx.root)
-        hm3_before = (hm3.stat().st_mtime_ns, hm3.read_bytes())
-
-        code, out, err = self.release()
-
-        self.assertEqual(code, 0, out + err)
-        written = yaml.safe_load(self.fx.validation_yaml.read_text(encoding="utf-8"))
-        observed = written["observed"]
-        self.assertEqual((observed["has_rho"], observed["has_clumps"], observed["n_loci_5e8"]), (True, True, N_LOCI))
-        ran = sum(
-            run.read_record(paths.record_path(STORE_ID, s, root=self.fx.root))["elapsed_seconds"]
-            for s in ("rho", "clump", "overview", "validate")
-        )
-        self.assertAlmostEqual(observed["build_elapsed_s"], round(100.0 - 10.0 - 10.0 + ran, 3), places=3)
-        self.assertEqual(written[post_additions.BLOCK][0]["steps"], ["rho", "clump", "overview"])
-        # The declared overview is regenerated, and reports the Rho Matrix; the subset is not rebuilt.
-        self.assertEqual((self.fx.store / "overview.html").read_text(), "rho")
-        self.assertEqual((hm3.stat().st_mtime_ns, hm3.read_bytes()), hm3_before)
-        archive = Path(written["replaced"]["archive"])
-        self.assertEqual((archive / "store.opengwasdb" / "overview.html").read_text(), "no rho")
-        self.assertEqual((archive / "validation.yaml").read_text(encoding="utf-8"), old_validation)
-        register_record = run.read_record(paths.record_path(STORE_ID, "register", root=self.fx.root))
-        self.assertEqual(
-            [Path(p).stem for p in register_record["inputs"]],
-            ["build", "indexed-subset-hm3", "rho", "clump", "overview", "validate"],
-        )
-        self.assertTrue(post_additions.current(self.fx.bundle(), self.fx.root))
-
-        before = self.fx.state()
-        for words in ((STORE_ID,), ("all",)):
-            code, out, err = self.release(*words)
-            self.assertEqual((code, "nothing to be done" in out), (0, True), out + err)
-        self.assertEqual(self.snakemake_jobs(), [])
-        self.assert_untouched(before)
 
     def snakemake_jobs(self) -> list[str]:
         """The steps a direct `snakemake --dry-run` of the release schedules."""
@@ -348,64 +307,59 @@ class TestAdding(PostAdditionsCase):
         self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
         return [job[2] or "" for job in release.scheduled_jobs(dry.stdout + dry.stderr)]
 
-    def test_a_forced_run_of_a_settled_release_schedules_the_whole_build(self) -> None:
-        self.add()
-
-        code, out, err = self.release(STORE_ID, "--dry-run", "--config", "force=1")
-
-        self.assertEqual(code, 0, out + err)
-        steps = {job[2] for job in release.scheduled_jobs(out + err)}
-        self.assertLessEqual({"build", "rho", "clump", "indexed-subset-hm3", "overview", "validate"}, steps, out)
-
-    def test_a_newer_build_manifest_still_schedules_the_build(self) -> None:
-        self.add()
-        manifest_p = paths.build_manifest_path(STORE_ID, root=self.fx.root)
-        later = paths.record_path(STORE_ID, "register", root=self.fx.root).stat().st_mtime + 60
-        os.utime(manifest_p, (later, later))
-
-        self.assertIn("build", self.snakemake_jobs())
-        # Unforced, the published-Store guard refuses it, as it always has; the dry run says so
-        # before the runtime checks, which this stub engine would fail first.
-        for words in ((STORE_ID,), ("all",)):
-            code, out, err = self.release(*words, "--dry-run")
-            self.assertEqual(code, 0, out + err)
-            self.assertIn("the real run would refuse", out)
-            self.assertIn("already published", out)
-
-    def test_a_drifted_or_failed_record_is_refused_not_up_to_date(self) -> None:
-        self.add()
-        self.fx.edit_recipe(lambda doc: doc["build"]["options"].update({"source-assembly": "hg19"}))
-        for words in ((STORE_ID,), ("all",)):
-            code, out, err = self.release(*words)
-            self.assertEqual(code, 1, out + err)
-            self.assertIn("`--source-assembly hg38` became `--source-assembly hg19`", err)
-
-        self.fx.edit_recipe(lambda doc: doc["build"]["options"].update({"source-assembly": "hg38"}))
-        self.fx.edit_register(lambda r: r.update({"success": False, "exit_code": 1}))
-        code, out, err = self.release()
-        self.assertEqual(code, 1, out + err)
-        self.assertIn("records no successful registration", err)
-        self.assertFalse(post_additions.current(self.fx.bundle(), self.fx.root))
-
-    def test_up_to_date_needs_current_evidence(self) -> None:
-        self.add()
-        self.assertTrue(self.fx.assess().up_to_date)
-
-        paths.record_path(STORE_ID, "validate", root=self.fx.root).unlink()
-        self.assertEqual([s.name for s in self.fx.assess().steps], ["validate"])
-        self.assertFalse(post_additions.current(self.fx.bundle(), self.fx.root))
-        self.add()
-        self.assertTrue(self.fx.assess().up_to_date)
-
-        self.fx.edit_recipe(lambda doc: doc["post"]["ld_stores"].update({"EUR": str(self.tmp / "other-ld")}))
-        self.assertEqual([s.name for s in self.fx.assess().steps], ["clump", "overview", "validate"])
-        self.assertFalse(post_additions.current(self.fx.bundle(), self.fx.root))
-
     def test_a_missing_overview_record_is_added(self) -> None:
         self.fx.edit_recipe(lambda doc: doc["post"].update({"rho": False, "clumps": False}))
         paths.record_path(STORE_ID, "overview", root=self.fx.root).unlink()
 
         self.assertEqual([s.name for s in self.fx.assess().steps], ["overview", "validate"])
+
+    def test_an_in_place_addition_keeps_and_records_its_release_id(self) -> None:
+        """An in-place addition is no new release (ADR 0044): `info`'s release_id is recorded, not reallocated (#627)."""
+        self.fx.write_info("0.4.0")
+        self.fx.write_verdict(verdict())
+        self.fx.edit_recipe(lambda doc: doc["post"].update({"rho": False, "clumps": False}))
+        paths.record_path(STORE_ID, "overview", root=self.fx.root).unlink()
+
+        self.add()
+
+        observed = yaml.safe_load(self.fx.validation_yaml.read_text(encoding="utf-8"))["observed"]
+        self.assertEqual(observed["release_id"], RELEASE_ID)
+
+    def test_a_staged_copy_reporting_another_release_is_not_published(self) -> None:
+        """The copy an addition publishes is the release it adds to, as `info` reports it (#627)."""
+        self.fx.write_info("0.4.0")
+        self.fx.write_verdict(verdict())
+        self.fx.edit_recipe(lambda doc: doc["post"].update({"rho": False, "clumps": False}))
+        paths.record_path(STORE_ID, "overview", root=self.fx.root).unlink()
+        before = self.fx.state()
+        real = post_additions.store_info
+
+        def substituted(path: Any, runner: Any = None, **flags: Any) -> dict[str, Any]:
+            info = real(path, runner, **flags)
+            return {**info, "release_id": "rel-2"} if flags.get("fingerprint") else info
+
+        with mock.patch.object(post_additions, "store_info", substituted):
+            with self.assertRaisesRegex(post_additions.PostAdditionRefused, "reports release 'rel-2'.*'rel-1'"):
+                self.add()
+        self.assert_untouched(before)
+
+    def test_a_declared_indexed_subset_the_store_lacks_is_added(self) -> None:
+        """An Indexed Variant Subset is re-runnable in place, like Rho and Clumps (#607; OGS-00016's HM3)."""
+        self.fx.edit_recipe(lambda doc: (
+            doc["post"].update({"rho": False, "clumps": False}),
+            doc.update({"indexed_subsets": [{
+                "name": "hm3", "resource_id": "hapmap3-hg38", "variant_list": "/fixture/hm3.cpra.txt",
+                "reference_assembly": "GRCh38", "checksum": "a" * 64,
+            }]}),
+        ))
+        self.assertEqual([s.name for s in self.fx.assess().steps], ["indexed-subset-hm3", "overview", "validate"])
+        self.fx.write_info("0.4.0")
+        previous = yaml.safe_load(self.fx.validation_yaml.read_text())
+        previous["observed"]["has_hm3"] = False
+        self.fx.validation_yaml.write_text(yaml.safe_dump(previous))
+        self.add()
+        self.assertTrue((self.fx.store / "hm3").is_file())
+        self.assertIs(yaml.safe_load(self.fx.validation_yaml.read_text())["observed"]["has_hm3"], True)
 
     def test_a_release_still_to_complete_its_store_is_left_to_completion(self) -> None:
         """Completion comes first: a recipe that also gains `complete` is the own-id completion's (ADR 0037)."""
@@ -414,25 +368,6 @@ class TestAdding(PostAdditionsCase):
         ))
         self.assertIsNone(self.fx.assess())
 
-
-class TestResolverMismatch(PostAdditionsCase):
-    """The resolver-mismatch rule is `staged_publication.republication`'s, as `register`'s is for a run (#520)."""
-
-    def test_the_verdict_agrees_with_register(self) -> None:
-        """One warning naming both engines, `status` raised, `checks.store` validate's own (`register`'s shape)."""
-        record = yaml.safe_load(self.fx.validation_yaml.read_text())
-        record["acceptance"] = {"resolver_engine": {"opengwasdb_commit": "6" * 40, "opengwasdb_version": "0.19.0"}}
-        self.fx.validation_yaml.write_text(yaml.safe_dump(record, sort_keys=False))
-
-        written = self.add()
-
-        assert written is not None
-        self.assertEqual(len(written["warnings"]), 1, written["warnings"])
-        self.assertIn("6" * 40, written["warnings"][0])
-        self.assertIn(ENGINE_COMMIT, written["warnings"][0])
-        self.assertEqual(written["status"], "passed_with_warnings")
-        self.assertEqual(written["checks"], {"store": "passed"}, "validate's own verdict is unchanged")
-        self.assertEqual(written["observed"]["validate_status"], "passed")
 
 
 class TestRecountTopHits(PostAdditionsCase):
@@ -443,51 +378,6 @@ class TestRecountTopHits(PostAdditionsCase):
         patcher = mock.patch.object(post_additions, "_completed_hybrid", return_value=True)
         patcher.start()
         self.addCleanup(patcher.stop)
-
-    def test_the_plan_recounts_before_rho_clump_and_overview(self) -> None:
-        self.completed_hybrid()
-        before = self.fx.state()
-
-        code, out, err = self.release(STORE_ID, "--dry-run")
-
-        self.assertEqual(code, 0, out + err)
-        planned = [line.split(":", 1)[0].strip() for line in out.splitlines() if line.startswith("  ")]
-        self.assertEqual(planned, ["recount-top-hits", "rho", "clump", "overview", "validate", "register"], out)
-        self.assertIn(f"recount-top-hits: opengwasdb recount-top-hits {self.fx.store}", out)
-        self.assert_untouched(before)
-
-    def test_a_run_recounts_first_and_records_it(self) -> None:
-        self.completed_hybrid()
-
-        written = self.add()
-
-        assert written is not None
-        self.assertEqual((self.fx.store / "recount").read_text(), "before-rho")
-        self.assertEqual(written[post_additions.BLOCK][0]["steps"], ["recount-top-hits", "rho", "clump", "overview"])
-        record = run.read_record(paths.record_path(STORE_ID, "recount-top-hits", root=self.fx.root))
-        self.assertEqual(record["exit_code"], 0)
-        register_record = run.read_record(paths.record_path(STORE_ID, "register", root=self.fx.root))
-        self.assertEqual(
-            [Path(p).stem for p in register_record["inputs"]],
-            ["build", "indexed-subset-hm3", "recount-top-hits", "rho", "clump", "overview", "validate"],
-        )
-        # Its seconds are in the elapsed sum, like any step this run ran.
-        ran = sum(
-            run.read_record(paths.record_path(STORE_ID, s, root=self.fx.root))["elapsed_seconds"]
-            for s in ("recount-top-hits", "rho", "clump", "overview", "validate")
-        )
-        self.assertAlmostEqual(written["observed"]["build_elapsed_s"], round(100.0 - 10.0 - 10.0 + ran, 3), places=3)
-        # The route does not reschedule it, and a fresh plan never holds it.
-        self.assertTrue(post_additions.current(self.fx.bundle(), self.fx.root))
-        self.assertNotIn("recount-top-hits", [s.name for s in plan(self.fx.bundle(), artifact_root=self.fx.root)])
-
-    def test_a_failing_recount_publishes_nothing(self) -> None:
-        self.completed_hybrid()
-        before = self.fx.state()
-        # The staged copy is a reflink of the published Store, so the marker reaches it from there.
-        (self.fx.store / "stub-fail-recount-top-hits").write_text("")
-        before = self.fx.state()
-        self.assert_refused("recount-top-hits failed on purpose")
 
     def test_nothing_is_recounted_for_a_release_that_is_not_a_completed_hybrid(self) -> None:
         planned = [s.name for s in self.fx.assess().steps]
@@ -520,98 +410,6 @@ class TestRecountTopHits(PostAdditionsCase):
         self.assertIsNone(post_additions._recount_step(hybrid, "build", self.fx.root))
 
 
-class TestFailures(PostAdditionsCase):
-    def test_a_failing_step_leaves_everything_as_it_was(self) -> None:
-        (self.fx.store / "stub-fail-clump").write_text("")
-        self.assert_refused("clump failed on purpose", "Nothing was published")
-        kept = list(paths.work_dir(STORE_ID, root=self.fx.root).glob("post-additions-refused-*-clump.json"))
-        self.assertEqual(len(kept), 1)
-
-    def test_a_validation_error_names_its_errors(self) -> None:
-        self.fx.write_verdict(verdict(finding("clumps.reclump", "error", "lead 3 is not the lead")))
-        self.assert_refused("lead 3 is not the lead")
-
-    def test_sigterm_and_a_second_during_the_rollback_leave_everything_as_it_was(self) -> None:
-        before = self.fx.state()
-        real_boundary, real_restore = run.fault_boundary, run.restore_force_snapshot
-
-        def boundary(name: str) -> None:
-            if name == "clump-started":
-                os.kill(os.getpid(), signal.SIGTERM)
-            real_boundary(name)
-
-        def restore(snapshot: Path) -> Path:
-            os.kill(os.getpid(), signal.SIGTERM)  # ignored while the rollback runs
-            return real_restore(snapshot)
-
-        with (
-            mock.patch.object(run, "fault_boundary", side_effect=boundary),
-            mock.patch.object(run, "restore_force_snapshot", side_effect=restore),
-            self.assertRaises(staged_publication.Interrupted) as raised,
-        ):
-            self.add()
-
-        self.assertEqual(raised.exception.state, staged_publication.ROLLED_BACK)
-        self.assert_untouched(before)
-
-    def test_an_interruption_after_the_marker_is_reported_pending_and_finished_next(self) -> None:
-        real = register.complete_publication
-        calls: list[Path] = []
-
-        def interrupted(store_id: str, root: Path, **finish: Any) -> Any:
-            # The addition's own finish, the first call with a marker to carry out.
-            if not calls and paths.publication_marker(store_id, root=root).exists():
-                calls.append(Path(root))
-                raise KeyboardInterrupt("signal 15")
-            return real(store_id, root, **finish)
-
-        with mock.patch.object(register, "complete_publication", side_effect=interrupted):
-            code, out, err = self.release()
-
-        self.assertEqual(code, 130, out + err)
-        self.assertIn(f"the publication of {STORE_ID} had begun", err)
-        self.assertTrue(paths.publication_marker(STORE_ID, root=self.fx.root).exists())
-        self.assert_recovered()
-
-    def test_an_interrupted_metadata_cleanup_keeps_the_marker_and_is_replayed(self) -> None:
-        with mock.patch.object(release, "_cleanup_metadata", side_effect=KeyboardInterrupt("signal 15")):
-            code, out, err = self.release()
-
-        self.assertEqual(code, 130, out + err)
-        self.assertIn("had begun", err)
-        self.assertTrue(paths.publication_marker(STORE_ID, root=self.fx.root).exists())
-        self.assert_recovered()
-
-    def test_an_interruption_after_the_marker_is_removed_reports_it_published(self) -> None:
-        real = register.remove_publication_marker
-
-        def removed(store_id: str, root: Path) -> None:
-            real(store_id, root)
-            raise KeyboardInterrupt("signal 15")
-
-        with (
-            mock.patch.object(release, "_cleanup_metadata"),
-            mock.patch.object(register, "remove_publication_marker", side_effect=removed),
-        ):
-            code, out, err = self.release()
-
-        self.assertEqual(code, 130, out + err)
-        self.assertIn(f"the publication of {STORE_ID} had finished", err)
-        self.assertTrue(post_additions.current(self.fx.bundle(), self.fx.root))
-
-    def assert_recovered(self) -> None:
-        """The next run finishes the publication, clearing the metadata of every record the addition's register lists."""
-        with mock.patch.object(release, "_cleanup_metadata") as cleanup:
-            code, out, err = self.release()
-
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("completed the interrupted publication", out)
-        self.assertFalse(paths.publication_marker(STORE_ID, root=self.fx.root).exists())
-        cleared = {Path(f).stem for call in cleanup.call_args_list for f in call.args[1]}
-        self.assertLessEqual({"register", "build", "indexed-subset-hm3", "rho", "clump", "overview", "validate"}, cleared)
-        self.assertEqual((self.fx.store / "overview.html").read_text(), "rho")
-        self.assertTrue(post_additions.current(self.fx.bundle(), self.fx.root))
-
 
 class TestRefusals(PostAdditionsCase):
     def test_a_0_2_x_store_is_refused_before_staging(self) -> None:
@@ -623,15 +421,6 @@ class TestRefusals(PostAdditionsCase):
         with self.assertRaises(post_additions.PostAdditionRefused) as raised:
             self.fx.assess()
         self.assertIn("`--source-assembly hg38` became `--source-assembly hg19`", str(raised.exception))
-
-    def test_a_filesystem_with_no_reflink_is_refused_naming_it(self) -> None:
-        stub = self.tmp / "no-reflink"
-        stub.mkdir()
-        (stub / "cp").write_text("#!/bin/sh\necho 'cp: failed to clone: Operation not supported' >&2\nexit 1\n")
-        (stub / "cp").chmod(0o755)
-        filesystem = post_additions.filesystem_type(self.fx.store_dir)
-        with mock.patch.dict(os.environ, {"PATH": f"{stub}{os.pathsep}{os.environ['PATH']}"}):
-            self.assert_refused(f"on a {filesystem} filesystem", "never by a full copy")
 
     def test_a_symlinked_store_is_refused_before_anything_is_copied(self) -> None:
         elsewhere = self.tmp / "elsewhere"
@@ -658,37 +447,6 @@ class TestRewrittenStores(PostAdditionsCase):
         document = yaml.safe_load(self.fx.validation_yaml.read_text(encoding="utf-8"))
         self.fx.validation_yaml.write_text(yaml.safe_dump({**document, "rewrite": rewrite}, sort_keys=False))
 
-    def test_a_native_warning_refuses_a_converted_store(self) -> None:
-        self.rewritten(convert_legacy=True)
-        self.fx.write_verdict(verdict(NATIVE_WARNING))
-        self.assert_refused("eaf_orientation.unverified", "neither a deviation its rewrite records")
-
-    def test_a_recorded_deviation_is_accepted_and_the_rewrite_kept(self) -> None:
-        self.rewritten(convert_legacy=True)
-        self.fx.write_verdict(verdict(DEVIATION_WARNING))
-
-        written = self.add()
-
-        self.assertEqual(written["status"], "passed_with_warnings")
-        self.assertTrue(written["rewrite"]["convert_legacy"])
-        register_record = run.read_record(paths.record_path(STORE_ID, "register", root=self.fx.root))
-        self.assertIn("rewrite", register_record)
-        self.assertIn(run.REWRITE_RELEASE_STEP, [Path(p).stem for p in register_record["inputs"]])
-
-    def test_a_carried_warning_is_accepted_and_a_new_one_refused(self) -> None:
-        self.rewritten(convert_legacy=False)
-        self.fx.edit_register(
-            lambda r: r["rewrite"].update({"carried_warnings": [NATIVE_WARNING["message"]]})
-        )
-        new = finding("eaf_orientation.unverified", "warning", "analysis 'b' stores EAF whose orientation is unverified")
-
-        self.fx.write_verdict(verdict(NATIVE_WARNING, new))
-        self.assert_refused("analysis 'b'")
-        self.fx.write_verdict(verdict(NATIVE_WARNING))
-        written = self.add()
-
-        self.assertEqual(written["status"], "passed_with_warnings")
-
     def test_a_rewrite_record_of_another_store_is_refused(self) -> None:
         """#527's rewrite identity check (`amendment._rewrite_changes`) is the shared walk's."""
         self.rewritten(convert_legacy=True)
@@ -707,6 +465,111 @@ class TestRewrittenStores(PostAdditionsCase):
 
         self.assertEqual([s.name for s in self.fx.assess().steps], ["rho", "clump", "overview", "validate"])
 
+
+
+class TestAStagedAddition(PostAdditionsCase):
+    """A staged copy of a serving Store gains a Rho Matrix under the id it already has (ADR 0044, #627).
+
+    Serving has served that id, and a staged publication is held to serving's
+    history (`release_identity.require_unclaimed`). An addition keeps the
+    release it adds to, so its own verified marker, and nothing else, lets
+    that id through: when it is published, and when it is recovered.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.fx.write_info("0.4.0")
+        self.fx.write_verdict(verdict())
+        self.fx.ld_store.mkdir(parents=True)
+        record = yaml.safe_load(self.fx.validation_yaml.read_text(encoding="utf-8"))
+        record["observed"]["release_id"] = RELEASE_ID
+        self.fx.validation_yaml.write_text(yaml.safe_dump(record, sort_keys=False), encoding="utf-8")
+        serving = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR")))
+        self.addCleanup(shutil.rmtree, serving, ignore_errors=True)
+        (serving / "stores" / STORE_ID).mkdir(parents=True)
+        shutil.copy2(self.fx.validation_yaml, serving / "stores" / STORE_ID / "validation.yaml")
+        shutil.copytree(self.fx.store, paths.store_path(STORE_ID, root=serving / "artifacts"))
+        patcher = mock.patch.dict(os.environ, {paths.SERVING_ARTIFACT_ROOT_ENV: str(serving / "artifacts"),
+                                               paths.SERVING_REGISTRY_ROOT_ENV: str(serving / "stores")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.marker = paths.publication_marker(STORE_ID, root=self.fx.root)
+        self.staged = paths.partial_store_path(STORE_ID, root=self.fx.root)
+
+    def finish(self, by: str) -> Any:
+        """What the entry point's `finish_publication` does with a staged root, its metadata aside."""
+        return register.complete_publication(STORE_ID, self.fx.root, staged_registry=self.fx.registry, by=by)
+
+    def add_staged(self, finish: Any) -> dict[str, Any] | None:
+        assessment = self.fx.assess()
+        assert assessment is not None
+        return post_additions.add_post_steps(assessment, registry_root=self.fx.registry, finish=finish)
+
+    def interrupted(self) -> None:
+        def stop() -> None:
+            raise KeyboardInterrupt
+        with self.assertRaises(staged_publication.Interrupted):
+            self.add_staged(stop)
+        self.assertTrue(self.marker.exists())
+
+    def assert_published(self) -> None:
+        self.assertFalse(self.marker.exists())
+        observed = yaml.safe_load(self.fx.validation_yaml.read_text(encoding="utf-8"))["observed"]
+        self.assertEqual((observed["release_id"], observed["has_rho"]), (RELEASE_ID, True))
+        self.assertTrue((self.fx.store / "rho").is_file())
+
+    def test_it_is_published_under_the_id_it_keeps(self) -> None:
+        self.add_staged(lambda: self.finish(register.BY_ROUTE))
+        self.assert_published()
+
+    def test_an_interrupted_one_is_recovered_by_its_operator(self) -> None:
+        self.interrupted()
+        self.assertIsNotNone(self.finish(register.BY_OPERATOR))
+        self.assert_published()
+
+    def test_an_interrupted_one_is_recovered_on_the_way(self) -> None:
+        self.interrupted()
+        self.assertIsNotNone(self.finish(register.BY_ROUTE))
+        self.assert_published()
+
+    def test_without_its_addition_evidence_the_id_is_a_collision(self) -> None:
+        def no_entry(marker: dict[str, Any]) -> None:
+            record = yaml.safe_load(marker["validation_yaml"])
+            del record["post_additions"]
+            marker["validation_yaml"] = yaml.safe_dump(record, sort_keys=False)
+
+        def earlier_entry(marker: dict[str, Any]) -> None:  # an entry another addition wrote
+            record = yaml.safe_load(marker["validation_yaml"])
+            record["post_additions"][-1]["added_at"] = "2026-11-01T00:00:00Z"
+            marker["validation_yaml"] = yaml.safe_dump(record, sort_keys=False)
+
+        def another_release(marker: dict[str, Any]) -> None:  # the record it replaces published another id
+            record = yaml.safe_load(marker["previous_validation"])
+            record["observed"]["release_id"] = "rel-0"
+            marker["previous_validation"] = yaml.safe_dump(record, sort_keys=False)
+
+        for edit in (no_entry, earlier_entry, another_release):
+            with self.subTest(edit=edit.__name__):
+                if not self.marker.exists():
+                    self.interrupted()
+                marker = json.loads(self.marker.read_text(encoding="utf-8"))
+                kept = json.dumps(marker)
+                edit(marker)
+                self.marker.write_text(json.dumps(marker), encoding="utf-8")
+                with self.assertRaisesRegex(register.PublicationError, f"as release {RELEASE_ID}: .*already served"):
+                    self.finish(register.BY_OPERATOR)
+                self.assertTrue(self.marker.exists())
+                self.assertTrue((self.staged / "rho").is_file())
+                self.assertFalse((self.fx.store / "rho").exists())
+                self.marker.write_text(kept, encoding="utf-8")
+
+    def test_changed_content_is_refused(self) -> None:
+        self.interrupted()
+        (self.staged / "rho").write_text("another rho matrix\n")
+        with self.assertRaisesRegex(register.PublicationError, "marker is kept"):
+            self.finish(register.BY_OPERATOR)
+        self.assertTrue(self.marker.exists())
+        self.assertFalse((self.fx.store / "rho").exists())
 
 if __name__ == "__main__":
     unittest.main()

@@ -29,6 +29,8 @@ associations on every query path. Store Release Build can already replace a
 published Store safely: the forced-run transaction of #195 stages the new Store,
 sets the old one aside, swaps them, and archives the old records.
 
+**Amended 29 December 2026** (below, accepted by the owner). A published completed release may be completed again from its own observed associations, without a rebuild from source.
+
 ## Decision
 
 1. **A reference-completed Store has one id and is published twice.**
@@ -46,6 +48,13 @@ sets the old one aside, swaps them, and archives the old records.
      amendment an accepted bundle allows. The amended build phase must still
      plan exactly the argv recorded for the published Store, with unchanged
      membership, so completing it schedules no rebuild.
+   - *Clarified 8 Dec 2026 (#606):* the Rho Matrix, the Clumps (with their LD
+     Store mappings) and the Indexed Variant Subsets such a bundle declares
+     are planned in its completion phase only. Planned in the build phase as
+     well, a bundle that gains them after its Observed-Only Store was
+     published would stale that phase, which the release refuses to re-run
+     over a published Store, and they would only be replaced by the
+     completion phase's.
 
 2. **An automated observed-view check gates the swap.** It runs after
    validation and before publication. Any failure refuses the publication and
@@ -366,3 +375,106 @@ relocated artifact root is allowed): `rewrite: null`, a block without
 **Limit of this check.** A release whose register record carries neither
 marker is treated as an ordinary release. A register refresh that loses the
 lineage is the registry's to prevent (#528).
+
+## Amendment (stores#665): a completed release is completed again from its own observed associations
+
+**Status: accepted by the owner, 29 December 2026.**
+
+A better LD panel, or another completion option, changes only the imputed
+associations of a release. Under Decision 3 the Observed-Only Store was deleted
+when the completed one replaced it, so a new completion meant building it again
+from the study files: 32 h for OGS-00014 and 33 h for OGS-00013, against 3.9 h
+and 5.6 h for the completions themselves. The completed Store still holds
+every observed association its source held (Decision 2 proves it before each
+swap), and opengwasdb's `extract-observed` writes them out as an Observed-Only
+release (opengwasdb ADR 0126).
+
+1. **`pixi run recomplete <id>` completes a published Dense or Hybrid release
+   again** (`ogstores.recomplete`). It extracts the live Store's observed
+   associations, proves them against the live Store with the Observed-View
+   Check, runs the recipe's completion phase on them, and publishes the result.
+   Only the engine's commands know the layout; the route is one for both.
+2. **The live release serves throughout.** All of it runs under
+   `work/recompletion/`, a private Artifact Root inside the release. Unlike a
+   forced rebuild, no Observed-Only release is published in between, so the
+   imputed associations are never withdrawn.
+3. **The replaced completed Store is archived, not deleted.** Decision 3
+   deletes a Store whose every association its replacement holds. That is not
+   true here: the replaced imputed associations are gone from the new Store, so
+   the archive is the rollback. The extracted Observed-Only copy, which the new
+   Store does contain, is deleted.
+4. **The recipe declares a new `release_revision`**, as for any rebuild (ADR
+   0045, amendment of 17 December 2026). The extracted release takes the build
+   phase's new id and the completed release its `-completed` one.
+5. **The published build record stays, and its `--release-id` may differ.** The
+   observed data are the ones that build wrote, so its record is still their
+   evidence. The Validation Record's `recompletion` block names the id the
+   build ran under and the id the extraction took. `published_store_changes`
+   accepts exactly that pair, and compares every other token as before.
+6. **The observed data must be the recipe's.** The route refuses a recipe whose
+   build steps or membership differ from the published records in anything but
+   that id. A change to the observed data is a rebuild.
+
+**Variants no Analysis observed are dropped.** Completion adds panel variants,
+and a build can keep a variant with no association. A completed Store does not
+say which of its empty variants were which, so the extraction drops them all,
+and the new panel adds back those it holds. No association is lost.
+
+**A Hybrid's imputed associations are not exactly a rebuild's.** Its first
+completion moved observed Overflow associations on panel variants into the Dense
+Component after fitting. The extraction leaves them there, so the next fit uses
+them as tags. On OGS-00032, same panel and options, every observed association
+was unchanged, 73% of the imputed Z moved (correlation 0.995 with the live
+ones), and none moved in an LD block where the Analysis has no such tag. On the
+same 1.5 million hidden associations (16 Analyses, 40 blocks) both ways achieve
+the same r2: 0.906 without the tags and 0.907 with them scattered, 0.840 and
+0.840 in contiguous runs. A Dense release has no Overflow and is unaffected.
+
+**Not covered.** A Ragged release is rebuilt. A release changed after its
+completion, by an Increment (ADR 0045), a correction or a rewrite (ADR 0043),
+is refused, because its records hold a history this route would drop.
+
+## Amendment: the observed data may be built again from source in the same private root (opengwas/opengwasdb#367)
+
+**Status: accepted** by the owner on 30 December 2026
+(https://github.com/opengwas/opengwasdb/issues/367#issuecomment-8237043512).
+
+A repair to a source reader changes the observed associations, so the amendment
+for stores#665 cannot stand for it. A forced release can, but it publishes the
+Observed-Only Store before completing it, so readers lose every imputed
+association for as long as completion takes, and what is published is seen only
+afterwards.
+
+1. **`pixi run recomplete <id> --from-source`** runs the recipe's planned build
+   phase in the private root in place of the extraction. The rest is that
+   amendment's: the completion phase, the checks, the swap and the archive.
+   The live completed release serves until the swap.
+2. **`--hold` stops before publishing**, once every record and the new Store's
+   identity have been held to the plan, and prints where the Store is. It can
+   then be compared with the live one. The same command without `--hold`
+   publishes exactly that Store, and is refused if the rows or the recorded
+   corrections have changed since: the build read the old ones.
+3. **Both phases' records are replaced**, the build phase's register record
+   with them, and the replaced ones go to the archive. That register record
+   names no published Store: the Observed-Only one never was. The build
+   manifest and the Admission record move beside the published Store, and the
+   replaced Admission record goes to the archive too. Whatever finishes the
+   publication moves them, so `release --recover-publication` does after a
+   run killed at the swap. A publication of another release leaves a held
+   rebuild's files where they are.
+4. **The `recompletion` block says `rebuilt_from_source: true`**, and its
+   `build_release_id` is its `observed_release_id`.
+5. **A release changed since its completion can be rebuilt**, by an Increment
+   or an effect-scale correction. As for a forced release (ADR 0045 §1), its
+   rows have every published Increment folded in, and the new records start
+   without them. It is refused unless every recorded effect-scale correction
+   is in the rows, and the new Validation Record keeps
+   `effect_scale_corrections`. A correction the rows apply for the first time
+   is recorded in `corrections/built-in.json`, in that list's shape, and the
+   publication adds it. The block's `rebuilt_releases` says how many
+   Increments each rebuilt release holds, which places a later correction
+   among them. A rewritten release is still refused.
+6. **It refuses what else the extraction route refuses**, except a recipe that
+   describes other observed data. It also refuses a build that reads a carried Column Map or recorded
+   regions, which it does not stage, and a recipe with no `release_revision`,
+   or with rows changed since the revision it names was published.

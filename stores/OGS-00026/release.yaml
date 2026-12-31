@@ -154,3 +154,49 @@ notes: |
   The Observed-Only Store, its records and its Validation Record are archived at
   /data/opengwasdb/stores/OGS-00026/replaced/20261126T145230Z/. The Release Status is unchanged at
   validated.
+
+  Staged 0.4.0 Observed-Only recipe (#566, #587, 2026-12-03). This paragraph and the Build Recipe
+  beside it belong to the staged registry checkout used for the 0.4.0 rebuild beside the serving
+  0.3.0 Release (docs/staged-release-cutover.md); the serving bundle, its Store and the
+  catalogue's `current` are not changed by it. It is stage 1 of the owner's order of
+  1 Dec 2026: the build phase only, completion_state observed_only, with no complete block, no
+  HM3 Indexed Variant Subset, no Rho, no Top-Hit step and no Clumps. Reference Completion, the
+  HM3 subset, Rho, Top Hits and Clumps follow on the staged Release once the CPRA completion panels
+  and LD Stores are registered (opengwas/opengwasdb#526, #576).
+  The build pins the GRCh38 Byte Genome
+  /data/opengwasdb/reference/grch38/GRCh38.primary.bytes and the derived dbSNP 157 table
+  /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b. That table supersedes the
+  `cpra-rsids-v4` the ticket names: it holds the same v4
+  data (the lowest rs number names a disputed CPRA, the owner's D3 ruling on opengwas/opengwasdb#367)
+  with opengwas/opengwasdb#536's receipt, decided on #566's run on 2 Dec 2026.
+  Membership is unchanged: analyses.tsv and the sidecars are byte-identical to the serving 0.3.0
+  bundle's, and admit the Analyses the serving Store holds.
+
+  Release Erratum: rebuilt and completed on a Pan-UKB panel (#665, 2026-12-30). The release served
+  since 9 Dec 2026, OGS-00026-completed, was completed on the HGDP+1kGP SAS panel OGL-00010 (672
+  people). On the owner's decision of 30 Dec 2026 (#665) the Store was rebuilt Observed-Only from
+  its sources, as OGS-00026-r2, and completed on OGL-00016
+  (/data/opengwasdb/reference/OGL-00016/panel, ancestry SAS): Pan-UKB LD (8,876 people of the
+  Central and South Asian group) for the autosomes, joined with the X, Y and MT of OGL-00010. No
+  component cap was set, because `complete-ragged` takes none. The rebuild was needed only because
+  `complete-ragged` reads an Observed-Only Store, and the earlier one was not kept (ADR 0037). It
+  was published as OGS-00026-r2-completed on 30 Dec 2026 at 19:38 UTC by engine 0.53.0 (b9302b8b).
+  It keeps its Store id across the panel change (ADR 0004, amended 30 Dec 2026). Membership is
+  unchanged: 971 Analyses, 1,283,165 observed variants, and all 6,391,106 observed associations have
+  the same stored Z as in the release it replaced. The Observed-View Check passed. The variant axis
+  is 3,519,939 (was 2,304,211); 1,721,418 associations are imputed (was 1,355,702). The median
+  in-sample Pearson r per Analysis and LD block (`completion_quality`: fitted against the observed
+  associations the prediction was made from, so not an accuracy estimate) is 0.985 (was 0.965).
+  OGS-00026-completed is archived under replaced/20261230T191831Z and OGS-00026-r2 under
+  replaced/20261230T193830Z; both stay readable by pin.
+
+  Known limits of this completion (opengwas/opengwasdb#602, opengwas/opengwasdb-stores#665, 30 Dec
+  2026). `r2_pred` is overstated below about 0.9. Measured on 358 of its Analyses (499 regions)
+  inside their significant regions, on contiguous holdouts, it predicts 0.61 and achieves 0.35 in
+  the 0.5 to 0.7 band, 0.76 and 0.57 in 0.7 to 0.8, and 0.86 and 0.78 in 0.8 to 0.9; above 0.9 it is
+  about right. An imputed association's `effective_n`, SE and Z are derived from `r2_pred`, so where
+  it is overstated `effective_n` is too large, the SE too small and Z too far from 0. Observed
+  associations are not affected. On the same holdouts, r² of imputed against hidden observed Z is
+  0.864 (0.819 on OGL-00010). That compares the imputed Z before its shrinkage (stored Z divided by
+  the square root of `r2_pred`), over the variants both panels imputed; it does not describe the
+  stored Z as served, nor variants only the new panel covers.

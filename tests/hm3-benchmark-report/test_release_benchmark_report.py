@@ -151,6 +151,24 @@ def _store(store_id: str, layout: str, analysis_id: str | None = "a0") -> Any:
 # --------------------------------------------------------------------------- #
 
 
+class ResolveArtifactRootTest(unittest.TestCase):
+    """`resolve_artifact_root` asks `ogstores.paths.artifact_root()` and spells no root of its own (#602, ADR 0014)."""
+
+    def test_an_explicit_override_wins(self) -> None:
+        with mock.patch("ogstores.paths.artifact_root", side_effect=AssertionError("resolver consulted")):
+            self.assertEqual(report_mod.resolve_artifact_root("/x/root"), Path("/x/root"))
+
+    def test_without_an_override_it_returns_what_the_resolver_returns(self) -> None:
+        with mock.patch("ogstores.paths.artifact_root", return_value=Path("/resolved/root")) as resolver:
+            self.assertEqual(report_mod.resolve_artifact_root(None), Path("/resolved/root"))
+        resolver.assert_called_once()
+
+    def test_a_resolver_error_propagates_rather_than_a_fallback_root(self) -> None:
+        with mock.patch("ogstores.paths.artifact_root", side_effect=RuntimeError("no root")):
+            with self.assertRaisesRegex(RuntimeError, "no root"):
+                report_mod.resolve_artifact_root(None)
+
+
 class CheckoutTest(unittest.TestCase):
     def test_empty_checkout_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -280,7 +280,9 @@ class TestBundleContract(unittest.TestCase):
         12 Nov 2026 (#460) then re-registered the record at opengwasdb 0.9.1,
         the run that lifted the Trait positions into GRCh38, and a forced
         rebuild on 25 Nov 2026 (#524) at opengwasdb 0.20.0 re-registered it at
-        format 0.3.0.
+        format 0.3.0. #566's stage 1 rebuilt it from source at format 0.4.0,
+        Observed-Only, at opengwasdb 0.33.0 in the Artifact Root #602 serves; its
+        record carries the same acceptance.
         """
         loaded = bundle.load("OGS-00027", registry_root=REPO_ROOT / "stores")
         record_check()
@@ -301,17 +303,21 @@ class TestBundleContract(unittest.TestCase):
         # the record's `validator` and its `build_environment`.
         build_environment = loaded.validation["build_environment"]
         record_check()
-        self.assertEqual(build_environment["opengwasdb_version"], "0.20.0")
-        # The Clumps were added in place (#532), so the record's validator is the
-        # 0.23.0 engine's, while `build_environment` still names the build's.
+        # 0.20.0, and a 0.23.0 validator for the Clumps added in place (#532),
+        # until #602. The stage-1 build is 0.33.0's; its Clumps were added in
+        # place at 0.36.1 (#601, 9 Dec 2026), which validated it.
+        self.assertEqual(build_environment["opengwasdb_version"], "0.33.0")
         record_check()
-        self.assertEqual(loaded.validation["validator"]["version"], f"opengwasdb@{self.AT_0_23_0}")
+        self.assertEqual(self.validator_engine_version(loaded.validation), "0.36.1")
         observed = loaded.validation["observed"]
         record_check()
+        # 8,925,496 variants and 127,045,069 associations at 0.3.0.
         self.assertEqual(
             (observed["n_analyses"], observed["n_variants"], observed["n_associations"]),
-            (19250, 8925496, 127045069),
+            (19250, 8924994, 127040133),
         )
+        record_check()
+        self.assertEqual((observed["format_version"], observed["completion_state"]), ("0.4.0", "observed_only"))
         carried = loaded.validation["acceptance"]
         record_check()
         self.assertEqual(carried["commit"], "8dabe6e5c851ba895c3edd7b90e4f2ad6d9a35c9")
@@ -376,42 +382,52 @@ class TestBundleContract(unittest.TestCase):
     #: engine 0.23.0, the lock of #531's and #532's in-place additions.
     AT_0_23_0 = "e97f07b51094e4635db571f72407fcdb7f8d56e7"
     MVP_RECORD_RUNTIME = {
-        # The records of OGS-00012, -13, -14, -15 and -16 are the in-place Rho and
-        # Clumps additions' (#531, #532), validated at engine 0.23.0. Each
-        # Store was converted to format 0.3.0 by `publish-rewrite` first (#525);
-        # validate warns of the one accepted deviation
-        # (side_tables.se_exceptions_rounded).
-        "OGS-00012": AT_0_23_0,
-        "OGS-00013": AT_0_23_0,
-        "OGS-00014": AT_0_23_0,
-        "OGS-00015": AT_0_23_0,
-        "OGS-00016": AT_0_23_0,
+        # The engine version that validated each record, as its own `engines`
+        # list names it (a commit is not restated: the lock is the one place it
+        # is written while it is locked, #253). Until #602 the records were the
+        # in-place Rho and Clumps additions' (#531, #532) at 0.23.0; #566's stage
+        # 1 rebuilt them Observed-Only at 0.33.0; #601 completed OGS-00013 and -15
+        # at 0.36.0 (9 Dec 2026), -14 at 0.36.1 (9 Dec, published 10 Dec), and -12 at 0.39.0 with
+        # fit-200 EUR completion (11 Dec). OGS-00016 stays Observed-Only (owner,
+        # 7 Dec): its Rho, Clumps and hm3 were added in place at 0.36.1 (9 Dec).
+        # #665 rebuilt OGS-00015 and completed it on the Pan-UKB EAS panel
+        # (OGL-00014) at 0.47.0 (29 Dec), and completed OGS-00014 again on the
+        # Pan-UKB AMR panel (OGL-00015) and OGS-00013 on the AFR one (OGL-00013),
+        # both at 0.52.2 (30 Dec), without a rebuild.
+        "OGS-00012": "0.39.0",
+        "OGS-00013": "0.52.2",
+        "OGS-00014": "0.52.2",
+        "OGS-00015": "0.47.0",
+        "OGS-00016": "0.36.1",
     }
 
-    def test_ogs_00011_record_is_the_in_place_recount_rho_and_clumps_at_the_lock(self) -> None:
-        """#532 recounted OGS-00011's top-hit counts and added Rho and Clumps in place at engine 0.26.0."""
-        loaded = bundle.load("OGS-00011", registry_root=REPO_ROOT / "stores")
-        validation = loaded.validation
-        record_check()
-        self.assertEqual(validation["validator"]["version"], f"opengwasdb@{self.AT_0_26_0}")
-        observed = validation["observed"]
-        record_check()
-        self.assertEqual(
-            (observed["n_analyses"], observed["has_rho"], observed["has_clumps"], observed["n_loci_5e8"]),
-            (3245, True, True, 327706),
-        )
-        record_check()
-        self.assertEqual(
-            validation["post_additions"][0]["steps"],
-            ["completion-recount-top-hits", "completion-rho", "completion-clump", "completion-overview"],
-        )
+    @staticmethod
+    def validator_engine_version(validation: dict) -> str:
+        """The version of the engine that validated a record, by the record's own `engines` list."""
+        commit = validation["validator"]["version"].removeprefix("opengwasdb@")
+        versions = {
+            engine["opengwasdb_commit"]: engine["opengwasdb_version"]
+            for engine in validation["build_environment"]["engines"]
+        }
+        return versions[commit]
 
     def test_ogs_00032_record_is_the_forced_rebuild_and_completion_at_the_lock(self) -> None:
-        """#532 rebuilt OGS-00032 without its ten mis-scaled Analyses and completed it, at engine 0.26.0."""
+        """#532 rebuilt OGS-00032 without its ten mis-scaled Analyses; #566 rebuilt that membership at 0.4.0.
+
+        Until #602 the record was #532's completion at engine 0.26.0 (Rho,
+        Clumps, 11,953 loci). #566's stage 1 rebuilt it Observed-Only at 0.33.0,
+        with the same exclusions, and #601 completed it at 0.36.1 (9 Dec 2026,
+        published 10 Dec) against the EAS panel (OGL-00009): Rho, Clumps, 11,963 loci.
+        #628 rebuilt it at 0.42.0 with the N-aware build-hybrid as OGS-00032-r2 and
+        completed it on the Pan-UKB EAS panel (OGL-00014) at 500 components
+        (published 26 Dec 2026): Rho, Clumps, 11,963 loci.
+        """
         loaded = bundle.load("OGS-00032", registry_root=REPO_ROOT / "stores")
         validation = loaded.validation
         record_check()
-        self.assertEqual(validation["validator"]["version"], f"opengwasdb@{self.AT_0_26_0}")
+        self.assertEqual(self.validator_engine_version(validation), "0.42.0")
+        record_check()
+        self.assertEqual(validation["observed"]["release_id"], "OGS-00032-r2-completed")
         observed = validation["observed"]
         record_check()
         self.assertEqual(
@@ -419,7 +435,7 @@ class TestBundleContract(unittest.TestCase):
             (369, "reference_completed", True, True),
         )
         record_check()
-        self.assertEqual(observed["n_loci_5e8"], 11953)
+        self.assertEqual((observed["format_version"], observed["n_loci_5e8"]), ("0.4.0", 11963))
         with (REPO_ROOT / "stores" / "OGS-00032" / "analyses.tsv").open(newline="", encoding="utf-8") as handle:
             excluded = {
                 row["analysis_id"]
@@ -430,11 +446,22 @@ class TestBundleContract(unittest.TestCase):
         self.assertEqual(len(excluded), 10)
 
     def test_ogs_00033_record_is_the_forced_rebuild_and_completion_at_the_lock(self) -> None:
-        """#532 rebuilt OGS-00033 without GCST90278111 and completed it, at engine 0.26.0."""
+        """#532 rebuilt OGS-00033 without GCST90278111; #566 rebuilt that membership at 0.4.0.
+
+        Until #602 the record was #532's completion at engine 0.26.0 (Rho,
+        Clumps, 3,677 loci). #566's stage 1 rebuilt it Observed-Only at 0.33.0,
+        with the same exclusion, and #601 completed it at 0.36.1 (9 Dec 2026,
+        published 10 Dec) against the AFR panel (OGL-00008): Rho, Clumps, 3,680 loci.
+        #628 rebuilt it at 0.42.0 with the N-aware build-hybrid as OGS-00033-r2 and
+        completed it on the Pan-UKB AFR panel (OGL-00013) at 500 components
+        (published 26 Dec 2026): Rho, Clumps, 3,680 loci.
+        """
         loaded = bundle.load("OGS-00033", registry_root=REPO_ROOT / "stores")
         validation = loaded.validation
         record_check()
-        self.assertEqual(validation["validator"]["version"], f"opengwasdb@{self.AT_0_26_0}")
+        self.assertEqual(self.validator_engine_version(validation), "0.42.0")
+        record_check()
+        self.assertEqual(validation["observed"]["release_id"], "OGS-00033-r2-completed")
         observed = validation["observed"]
         record_check()
         self.assertEqual(
@@ -442,7 +469,7 @@ class TestBundleContract(unittest.TestCase):
             (193, "reference_completed", True, True),
         )
         record_check()
-        self.assertEqual(observed["n_loci_5e8"], 3677)
+        self.assertEqual((observed["format_version"], observed["n_loci_5e8"]), ("0.4.0", 3680))
         with (REPO_ROOT / "stores" / "OGS-00033" / "analyses.tsv").open(newline="", encoding="utf-8") as handle:
             excluded = {
                 row["analysis_id"]
@@ -463,17 +490,14 @@ class TestBundleContract(unittest.TestCase):
         loaded = bundle.load(store_id, registry_root=REPO_ROOT / "stores")
         validation = loaded.validation
         record_check()
-        self.assertEqual(
-            validation["status"],
-            "passed_with_warnings" if store_id in {"OGS-00012", "OGS-00013", "OGS-00014", "OGS-00015", "OGS-00016"} else "passed",
-            store_id,
-        )
+        # `passed_with_warnings` at 0.3.0, for the one accepted deviation
+        # (side_tables.se_exceptions_rounded). A 0.4.0 Dense build stores SE
+        # without the float16 rounding (opengwasdb#355), so it passes clean (#566).
+        self.assertEqual(validation["status"], "passed", store_id)
         record_check()
-        self.assertEqual(
-            validation["validator"],
-            {"name": "opengwasdb validate", "version": f"opengwasdb@{self.MVP_RECORD_RUNTIME[store_id]}"},
-            store_id,
-        )
+        self.assertEqual(validation["validator"]["name"], "opengwasdb validate", store_id)
+        record_check()
+        self.assertEqual(self.validator_engine_version(validation), self.MVP_RECORD_RUNTIME[store_id], store_id)
         record_check()
         self.assertEqual(validation["observed"]["n_analyses"], n_analyses, store_id)
         record_check()
@@ -606,59 +630,6 @@ class TestBundleContract(unittest.TestCase):
         self.assertIn("raw core inference", notes)
         record_check()
         self.assertIn("EUR", notes)
-
-    def test_mvp_nworkers_16_is_execution_only_amendment(self) -> None:
-        # Owner-authorized execution-only amendment: n-workers 16 on the four MVP
-        # observed builds. The accepted input manifest and identity are unchanged
-        # (ADR 0004 material choices untouched; core ADR 0024 makes the worker
-        # count a pure runtime knob).
-        import hashlib
-
-        analyses_sha = {
-            "OGS-00012": "21cb48c43686dbc2b222e2a260ff8fa920d4367790111c3c0ebf3e3386625696",
-            "OGS-00013": "2748ded2d45aceba88519e3d5736ee3c0ebf593373ec90ec5fadafe704d6d6c1",
-            "OGS-00014": "ee22eb1f3a8cca2f0c11f71a5024388ef089fdc20524055751bee92a88f3a89d",
-            "OGS-00016": "d1f40e98d6e28094dc4050628f54fa0532ce5b7087d4edbdf6e9027a068bdccf",
-        }
-        for store_id, digest in analyses_sha.items():
-            build = yaml.safe_load(
-                (REPO_ROOT / "stores" / store_id / "build.yaml").read_text(encoding="utf-8")
-            )
-            record_check()
-            self.assertEqual(build["build"]["options"]["n-workers"], 16, store_id)
-            loaded = bundle.load(store_id, registry_root=REPO_ROOT / "stores")
-            argv = next(step for step in plan(loaded) if step.name == "build").argv
-            record_check()
-            self.assertEqual(argv[argv.index("--n-workers") + 1], "16", store_id)
-            record_check()
-            self.assertEqual(
-                hashlib.sha256(
-                    (REPO_ROOT / "stores" / store_id / "analyses.tsv").read_bytes()
-                ).hexdigest(),
-                digest,
-                store_id,
-            )
-            record_check()
-            self.assertEqual(loaded.status, self.MVP_STATUS, store_id)
-            record_check()
-            self.assertTrue(loaded.release.get("accepted_at"), store_id)
-        # EAS and FinnGen recipes are untouched by the amendment.
-        eas = yaml.safe_load((REPO_ROOT / "stores" / "OGS-00015" / "build.yaml").read_text())
-        record_check()
-        self.assertNotIn("n-workers", eas["build"]["options"])
-        finngen = yaml.safe_load((REPO_ROOT / "stores" / "OGS-00017" / "build.yaml").read_text())
-        record_check()
-        self.assertEqual(finngen["build"]["options"]["n-workers"], 32)
-        # The amendment is recorded and cites the governing ADRs.
-        doc = (REPO_ROOT / "docs" / "ogs-00012-16-nworkers-16-amendment.md").read_text(
-            encoding="utf-8"
-        )
-        record_check()
-        self.assertIn("execution-only", doc.lower())
-        record_check()
-        self.assertIn("adr/0004-store-release-identity.md", doc)
-        record_check()
-        self.assertIn("0024-parallel-dense-vcf-build-disk-spill", doc)
 
     def test_ogs_00007_trait_ontology_is_source_provided_not_a_gene(self) -> None:
         """Issue #141: the Trait columns carry the source EFO term and label.
@@ -863,7 +834,8 @@ class TestBundleContract(unittest.TestCase):
         """opengwasdb#370: GCST90446466's `p_value` holds 1 - p/2.
 
         Read through the dedicated reader, the effect-consistency check refuses
-        it on that column, so it is excluded as `resolution_failed`. #487 read
+        it on that column, so it is excluded, as `effect_consistency_refused`
+        since #563 relabelled such refusals (`resolution_failed` before). #487 read
         it through a map without its p column instead; through that map it
         resolves but fails the ancestry gate (residual), so it is excluded
         either way, and #478's re-emit carries no map: every Analysis reads
@@ -879,7 +851,7 @@ class TestBundleContract(unittest.TestCase):
         exclusions = registry / "OGS-00011" / "sidecars" / "exclusions.tsv"
         with open(exclusions, newline="", encoding="utf-8") as handle:
             excluded = {row["analysis_id"]: row for row in csv.DictReader(handle, delimiter="\t")}
-        self.assertEqual(excluded["GCST90446466"]["reason"], "resolution_failed")
+        self.assertEqual(excluded["GCST90446466"]["reason"], "effect_consistency_refused")
         self.assertIn("deflated against the source's own p-value", excluded["GCST90446466"]["detail"])
         self.assertEqual(excluded["GCST90446466"]["exclude_from_build"], "true")
         record_check()
@@ -2188,6 +2160,17 @@ class TestAnalysisIdRule(unittest.TestCase):
             with self.subTest(analysis_id=analysis_id):
                 self.assertEqual(self.check_id(analysis_id), [])
 
+    def test_an_analysis_id_on_two_rows_is_refused_and_names_both(self) -> None:
+        """A Store holds an Analysis once, so the Release Manifest lists it once (#643)."""
+        base = self.make_bundle()
+        header, row = (base.root / "analyses.tsv").read_text().strip().split("\n")
+        excluded = row.replace("FIXTURE_1", "FIXTURE_2")
+        checked = self.make_bundle(analyses="\n".join([header, row, excluded, row]) + "\n")
+        record_check()
+        errors = bundle.check(checked, registry_root=self.tmp_dir)
+        self.assertIn("analysis_id 'FIXTURE_1' is on analyses.tsv rows 1 and 3; a Release Manifest "
+                      "lists each Analysis once", errors)
+
     def test_the_two_legacy_releases_tolerate_their_namespaced_ids(self) -> None:
         """Only OGS-00001 and OGS-00002 are exempt, and only as a disclosed gap."""
         self.assertEqual(
@@ -3031,6 +3014,11 @@ class TestArtifactRootResolution(unittest.TestCase):
         """The committed ogstores.yaml supplies the default production artifact root."""
         record_check()
         self.assertTrue(paths.repo_config_path(REPO_ROOT).is_file())
+        # The tracked file must name the root itself (ADR 0014): without the key,
+        # resolution would fall back to the default and still compare equal (#602).
+        tracked = yaml.safe_load(paths.repo_config_path(REPO_ROOT).read_text(encoding="utf-8"))
+        record_check()
+        self.assertEqual(Path(tracked["artifact_root"]), paths.DEFAULT_ARTIFACT_ROOT)
         self.assertEqual(paths.artifact_root(env={}), paths.DEFAULT_ARTIFACT_ROOT)
 
     def test_config_file_without_key_falls_back_to_default(self) -> None:
@@ -3065,6 +3053,74 @@ class TestImportCost(unittest.TestCase):
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "[]")
+        record_check()
+
+
+class TestBundleYamlLoader(unittest.TestCase):
+    """A bundle's YAML is parsed by libyaml where PyYAML has it, with the result PyYAML's pure-Python parser gives (#643).
+
+    OGS-00009's Validation Record is 3.3 MB, which made `bundle-check` 2.5 times slower.
+    """
+
+    DOCUMENT = (
+        "status: passed\n"
+        "validated_at: '2026-12-27T22:17:37.098143Z'\n"
+        "at: 2026-12-27\n"
+        "stamp: 2026-12-27 22:17:37\n"
+        "small: 5e-8\n"
+        "float: 1.0e-08\n"
+        "octal: 0o17\n"
+        "sexagesimal: 1:20\n"
+        "flags: [yes, no, on, off, ~, null]\n"
+        "reason: \"Put OGS-00009's scales right (#643; ADR 0046 \\xA710)\\n\\\n"
+        "  second line\"\n"
+        "folded: >-\n"
+        "  one\n"
+        "  two\n"
+        "base: &base {a: 1, b: [1, 2]}\n"
+        "merged:\n"
+        "  <<: *base\n"
+        "  b: 3\n"
+    )
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
+        self.addCleanup(temporary.cleanup)
+        self.path = Path(temporary.name) / "validation.yaml"
+
+    def test_libyaml_reads_a_bundle_document_where_pyyaml_has_it(self) -> None:
+        self.assertTrue(yaml.__with_libyaml__, "this environment's PyYAML is built with libyaml")
+        self.assertTrue(issubclass(bundle.BUNDLE_YAML_LOADER, yaml.CSafeLoader))
+        self.path.write_text(self.DOCUMENT, encoding="utf-8")
+        with mock.patch.object(yaml, "load", wraps=yaml.load) as load:
+            bundle._read_yaml(self.path)
+        self.assertIs(load.call_args.kwargs["Loader"], bundle.BUNDLE_YAML_LOADER)
+        record_check()
+
+    def test_it_reads_what_the_pure_python_parser_reads(self) -> None:
+        self.path.write_text(self.DOCUMENT, encoding="utf-8")
+        expected = yaml.load(self.DOCUMENT, Loader=yaml.SafeLoader)
+        self.assertEqual(bundle._read_yaml(self.path), expected)
+        self.assertEqual(expected["merged"], {"a": 1, "b": 3})
+        record_check()
+
+    def test_a_malformed_document_is_reported_as_the_pure_python_parser_reports_it(self) -> None:
+        for text in ("a: [1, 2\nb: 3\n", "a: 1\n a: 2\n", "a: \"\\q\"\n", "- a\nb: 1\n", "a: \x07\n"):
+            with self.subTest(text=text):
+                self.path.write_text(text, encoding="utf-8")
+                try:
+                    with self.path.open("r", encoding="utf-8") as handle:  # the stream's name is in the message
+                        yaml.load(handle, Loader=yaml.SafeLoader)
+                except yaml.YAMLError as exc:
+                    expected = {"__yaml_error__": str(exc)}
+                self.assertEqual(bundle._read_yaml(self.path), expected)
+        record_check()
+
+    def test_a_non_mapping_or_empty_document_reads_as_before(self) -> None:
+        for text, expected in (("", {}), ("- 1\n", {"__document_error__": "expected a YAML mapping, got list"})):
+            with self.subTest(text=text):
+                self.path.write_text(text, encoding="utf-8")
+                self.assertEqual(bundle._read_yaml(self.path), expected)
         record_check()
 
 

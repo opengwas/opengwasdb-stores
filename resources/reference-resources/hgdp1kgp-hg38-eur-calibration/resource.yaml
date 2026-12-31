@@ -30,9 +30,10 @@ source:
     then the higher call rate, then the earlier input record
   generator: tools/ld-panel/run_panels.py
 ld_ids:
-  EUR: OGL-00018
+  EUR: OGL-00012
 used_for: "calibration control; not used for completion"
 licence: to confirm
+access_posture: public
 index_notes: "calibration control for the AFR/EAS/SAS release gate; MAC >= 50"
 status: available
 description: >

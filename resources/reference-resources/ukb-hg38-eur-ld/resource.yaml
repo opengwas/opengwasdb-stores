@@ -35,8 +35,11 @@ description: >
   (`values`, `vectors`), which is what completion consumes, beside a `.afreq`,
   an `.ldeig.rds` and optional `.unphased.vcor1.gz` LD matrices it does not
   read.
-ld_ids:
-  EUR: OGL-00013
+unlisted: >-
+  Sorted form (ALID-keyed), which a 0.4.0 Store Release cannot be completed against. It left the LD
+  Store Registry on 8 December 2026, when the CPRA references took ids from OGL-00001 (stores#576);
+  it held OGL-00013. The 0.3.0 Build Recipes still name this declaration, and its files are kept in
+  reserve until the 0.4.0 cutover (stores#600).
 used_for: reference completion (opengwasdb complete-dense)
 licence: "restricted: UK Biobank"
 index_notes: "production EUR completion panel (stores#219, #312); MAF >= 0.005; variants and bytes are not declared: the directory is not read by the registry"

@@ -309,6 +309,18 @@ class TestMaterialiseBuildManifest(unittest.TestCase):
         self.assertEqual(rows[0]["exclude_from_build"], "")
         self.assertEqual(rows[1]["exclude_from_build"], "FALSE")
 
+    def test_sample_size_column_exclusion_reason_reaches_the_build_manifest(self) -> None:
+        """The N-aware builders read the opt-out from the build manifest (ADR 0117, decision 6)."""
+        column = "sample_size_column_exclusion_reason"
+        reason = "n column holds values from 0 to 1, not a sample size (ADR 0117 survey)"
+        rows = [{**row, column: reason if row["analysis_id"] == "KEPT_B" else ""} for row in base_rows()]
+        self.materialise(BASE_COLUMNS + [column], rows)
+
+        columns, kept = read_tsv(self.dest)
+        self.assertIn(column, columns)
+        self.assertEqual({r["analysis_id"]: r[column] for r in kept},
+                         {"KEPT_A": "", "KEPT_B": reason, "KEPT_C": ""})
+
     def test_exclusion_decisions_are_not_written_into_other_columns(self) -> None:
         """inclusion_reason and other columns are never rewritten with an exclusion decision."""
         result = self.materialise(BASE_COLUMNS, base_rows())

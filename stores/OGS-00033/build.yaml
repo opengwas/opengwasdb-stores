@@ -1,33 +1,48 @@
 store_id: OGS-00033
 layout: hybrid
 completion_state: reference_completed
+release_revision: 2
 build:
   command: build-hybrid
   options:
-    variant-reference: /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/AFR-variants.txt.gz
+    variant-reference: /data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/AFR-variants.cpra.txt.gz
     n-workers: 24
     checkpoint: true
-    on-rsid-conflict: drop
     source-reader-capability: opengwasdb.gwas-ssf
     source-assembly: hg38
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 complete:
   command: complete-hybrid
   options:
-    ld-panel: /data/opengwasdb/reference/hgdp1kgp-hg38/panel
+    ld-panel: /data/opengwasdb/reference/OGL-00013/panel
+    ld-panel-id: OGL-00013
     ancestry: AFR
+    # 500 keeps nearly all the uncapped accuracy (r2 0.829 against 0.835 on held-out
+    # associations; 0.759 at 200) for about four fifths of its CPU time (owner, 25 Dec 2026, #628).
+    max-components: 500
     n-workers: 24
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 post:
   top_hits: false
   overview: true
   rho: true
   clumps: true
   ld_stores:
-    AFR: /data/opengwasdb/ld-stores/hgdp1kgp-v2-AFR/hgdp1kgp-v2-AFR-k10.store
+    AFR: /data/opengwasdb/ld-stores/OGL-00002/hgdp1kgp-v2-AFR-k10.store
+    AMR: /data/opengwasdb/ld-stores/OGL-00003/hgdp1kgp-v2-AMR-k10.store
+    EUR: /data/opengwasdb/ld-stores/OGL-00006/panukb-EUR-X-k15-cpra.store
+  ld_stores_y:
+    EUR: /data/opengwasdb/ld-stores/OGL-00001/hgdp1kgp-v2-EUR-k10.store
+  ld_stores_mt:
+    EUR: /data/opengwasdb/ld-stores/OGL-00001/hgdp1kgp-v2-EUR-k10.store
+  unassigned_ancestry: EUR
 indexed_subsets:
 - name: hm3
   resource_id: hapmap3-hg38
-  variant_list: /data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt
+  variant_list: /data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.cpra.txt
   reference_assembly: GRCh38
-  checksum: 4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398
+  checksum: 16fea6269868f865ef6e610cde9cabdabdc2d8fc03aa354dde4df58b5c2eebba
   options:
     overflow-only: skip

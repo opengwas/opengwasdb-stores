@@ -15,6 +15,12 @@ Resource declaration under
 the large variant list, a Store, or an association body, so it is cheap and
 safe to run in CI where the reference root is absent.
 
+Only a recipe that builds format 0.4.0 -- its ``build.options`` declare the
+``byte-genome`` and ``dbsnp`` CPRA references -- is compared with the maintained
+resource, whose list is CPRAs (stores #607). A pre-0.4.0 recipe's ``hm3`` entry
+names the 0.3.0 ALID list its Store was built against; it is reported as
+``declared-pre-0.4.0``, never as a mismatch with the CPRA list.
+
 An intentional opt-out is a present, empty ``indexed_subsets: []`` -- a
 reviewable statement in the bundle that distinguishes "declared none" from "not
 migrated". An absent key on a Dense-component bundle is a loud miss. stores#210
@@ -50,10 +56,12 @@ INDEXED_SUBSETS_KEY = "indexed_subsets"
 DENSE_COMPONENT_LAYOUTS: frozenset[str] = frozenset({"dense", "hybrid"})
 RAGGED_LAYOUT: str = "ragged"
 DEFAULT_SUBSET_NAME: str = "hm3"
+#: The build options that make a recipe a format 0.4.0 (CPRA) build (#566).
+CPRA_BUILD_OPTIONS: tuple[str, ...] = ("byte-genome", "dbsnp")
 
 # Outcomes that pass.
 _OK_OUTCOMES: frozenset[str] = frozenset(
-    {"declared", "opt-out", "ragged-clean"}
+    {"declared", "declared-pre-0.4.0", "opt-out", "ragged-clean"}
 )
 # Outcomes that are a hard audit failure.
 _FAIL_OUTCOMES: frozenset[str] = frozenset(
@@ -193,7 +201,7 @@ def _resource_errors(
             f"{resource_id!r} location {document.get('location')!r}"
         )
     checksums = document.get("checksums")
-    expected = checksums.get("alid_sha256") if isinstance(checksums, dict) else None
+    expected = checksums.get("cpra_sha256") if isinstance(checksums, dict) else None
     if checksum is not None and (
         not isinstance(checksum, str)
         or not isinstance(expected, str)
@@ -201,9 +209,29 @@ def _resource_errors(
     ):
         errors.append(
             f"{store_id}: declaration checksum {checksum!r} differs from "
-            f"{resource_id!r} checksums.alid_sha256 {expected!r}"
+            f"{resource_id!r} checksums.cpra_sha256 {expected!r}"
         )
     return errors
+
+
+def builds_cpra(build: dict[str, Any]) -> bool:
+    """Whether a recipe builds format 0.4.0: its build options name both CPRA references."""
+    section = build.get("build")
+    options = section.get("options") if isinstance(section, dict) else None
+    return isinstance(options, dict) and all(
+        isinstance(options.get(name), str) and options[name].strip() for name in CPRA_BUILD_OPTIONS
+    )
+
+
+def _pre_cpra_errors(declaration: Any, store_id: str) -> list[str]:
+    """A pre-0.4.0 entry's own shape; its list is not the maintained CPRA list."""
+    if not isinstance(declaration, dict):
+        return [f"{store_id}: indexed_subsets entry is not a mapping"]
+    return [
+        f"{store_id}: indexed_subsets entry requires string {key!r}"
+        for key in ("resource_id", "variant_list", "reference_assembly")
+        if not isinstance(declaration.get(key), str) or not declaration[key].strip()
+    ]
 
 
 def audit_bundle(store_id: str, registry_root: Path, repo_root: Path) -> BundleAudit:
@@ -241,7 +269,12 @@ def audit_bundle(store_id: str, registry_root: Path, repo_root: Path) -> BundleA
                 ),
                 None,
             )
-            errors = _resource_errors(declared_entry, repo_root, store_id)
+            cpra = builds_cpra(build)
+            errors = (
+                _resource_errors(declared_entry, repo_root, store_id)
+                if cpra
+                else _pre_cpra_errors(declared_entry, store_id)
+            )
             if errors:
                 return BundleAudit(
                     store_id=store_id,
@@ -258,8 +291,13 @@ def audit_bundle(store_id: str, registry_root: Path, repo_root: Path) -> BundleA
                 status=status,
                 dense_component=True,
                 declared=declared,
-                outcome="declared",
-                detail=DEFAULT_SUBSET_NAME,
+                outcome="declared" if cpra else "declared-pre-0.4.0",
+                detail=(
+                    DEFAULT_SUBSET_NAME
+                    if cpra
+                    else f"{DEFAULT_SUBSET_NAME} (pre-0.4.0 recipe: "
+                    f"{declared_entry['variant_list']}, not compared with the CPRA resource)"
+                ),
             )
         if raw == []:
             return BundleAudit(
@@ -335,6 +373,7 @@ def audit_registry(registry_root: Path | str, repo_root: Path | str) -> AuditRep
 
 _LABELS = {
     "declared": "HM3",
+    "declared-pre-0.4.0": "HM3-ALID",
     "opt-out": "OPT-OUT",
     "ragged-clean": "clean",
     "miss": "MISS",
@@ -355,7 +394,7 @@ def render_report(report: AuditReport, repo_root: Path | str) -> str:
     ]
     for bundle in report.bundles:
         detail = bundle.detail
-        if bundle.outcome == "declared":
+        if bundle.outcome == "declared":  # a pre-0.4.0 row's detail names its list
             extra = [name for name in bundle.declared if name != DEFAULT_SUBSET_NAME]
             if extra:
                 detail = f"{DEFAULT_SUBSET_NAME} (+{', '.join(extra)})"
@@ -364,13 +403,16 @@ def render_report(report: AuditReport, repo_root: Path | str) -> str:
             f"{bundle.store_id:<10} {bundle.layout:<7} {bundle.status:<20} {detail}"
         )
 
-    declared = [b for b in report.in_scope if b.outcome == "declared"]
+    declared = [b for b in report.in_scope if b.outcome in ("declared", "declared-pre-0.4.0")]
+    pre_cpra = [b for b in declared if b.outcome == "declared-pre-0.4.0"]
     opted_out = [b for b in report.in_scope if b.outcome == "opt-out"]
     ragged_clean = [b for b in report.ragged if b.outcome == "ragged-clean"]
     lines += [
         "",
         f"{len(declared)}/{len(report.in_scope)} Dense-component bundles declare "
         f"{DEFAULT_SUBSET_NAME}; {len(opted_out)} explicitly opted out.",
+        f"{len(pre_cpra)} of those are pre-0.4.0 recipes, not compared with the CPRA "
+        "resource.",
         f"{len(ragged_clean)}/{len(report.ragged)} Ragged-only bundles declare none.",
         f"Audited {len(report.bundles)} registered bundles under "
         f"{report.registry_root.relative_to(repo) if report.registry_root.is_relative_to(repo) else report.registry_root}.",

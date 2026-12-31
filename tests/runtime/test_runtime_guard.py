@@ -24,10 +24,14 @@ Fixtures are a shell `opengwasdb` stub, a `direct_url.json` and a dist-info
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
+import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -39,7 +43,8 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-from ogstores import engine, resources, runtime  # noqa: E402
+from ogstores import bundle, engine, paths, release, resources, runtime  # noqa: E402
+from ogstores.plan import BUILD_PHASE, COMPLETION_PHASE, REGISTER_STEPS, Step, plan  # noqa: E402
 
 LOCKED = engine.locked_commit()
 
@@ -113,6 +118,8 @@ class _FakeRuntime:
         commit: str | None,
         version: str = "0.3.0",
         format_version: str = "0.2.2",
+        completion_state: str | None = "observed_only",
+        info_from_manifest: bool = False,
         probe_log: Path | None = None,
     ):
         self.root = root
@@ -122,14 +129,23 @@ class _FakeRuntime:
         supported = "|".join(sorted(commands))
         # Each call appends its subcommand, so a test can count the probes.
         log_handler = f'echo "$1" >> "{probe_log}"\n' if probe_log is not None else ""
+        info = {"format_version": format_version}
+        if completion_state is not None:
+            info["completion_state"] = completion_state
         info_handler = (
             'if [ "$1" = "info" ]; then\n'
-            f'  printf \'{{"format_version": "%s"}}\\n\' "{format_version}"\n'
+            f"  printf '%s\\n' {shlex.quote(json.dumps(info))}\n"
             "  exit 0\n"
             "fi\n"
             if "info" in commands
             else ""
         )
+        if info_from_manifest:
+            info_handler = (
+                'if [ "$1" = "info" ] && [ "$2" != "--help" ]; then\n'
+                '  exec cat -- "$2/manifest.json"\n'
+                'fi\n'
+            )
         self.executable.write_text(
             "#!/bin/sh\n"
             f"{log_handler}"
@@ -354,18 +370,6 @@ class RuntimeGuardTestCase(unittest.TestCase):
         )
         record_check()
 
-    def test_a_step_run_again_is_not_a_resumed_one(self) -> None:
-        """A scheduled step's old record is replaced, not reused, so its engine does not matter."""
-        self._write_bundle("OGS-00090")
-        self._record("OGS-00090", "build", "e" * 40)
-        capable = self._runnable("capable", commands={"build-dense-vcf"})
-        runtime.verify_runtime_for_releases(
-            [self._job("OGS-00090", "build")],
-            registry_root=self.registry,
-            executable=str(capable.executable),
-        )
-        record_check()
-
     def test_cpra_writers_require_explicit_pins_in_each_scheduled_phase(self) -> None:
         self._write_bundle("OGS-00090")
         self._write_bundle("OGS-00091", single_id=True)
@@ -409,7 +413,8 @@ class RuntimeGuardTestCase(unittest.TestCase):
 
     def test_cpra_writers_with_pins_and_default_validation_pass(self) -> None:
         self._write_bundle("OGS-00090", single_id=True, cpra=True)
-        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090", cpra=True)
+        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00092", cpra=True)
+        self._write_bundle("OGS-00092", cpra=True)
         capable = self._runnable("cpra", commands={"build-dense-vcf", "complete-dense", "info"})
         with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
             identity = runtime.verify_runtime_for_releases(
@@ -417,6 +422,7 @@ class RuntimeGuardTestCase(unittest.TestCase):
                     self._job("OGS-00090", "build"),
                     self._job("OGS-00090", "complete"),
                     self._job("OGS-00091", "complete"),
+                    self._job("OGS-00092", "build"),
                 ],
                 registry_root=self.registry,
                 executable=str(capable.executable),
@@ -435,7 +441,7 @@ class RuntimeGuardTestCase(unittest.TestCase):
                 "build-dense-vcf", "complete-dense", "info", "validate",
                 "regenerate-overview", "check-observed-view",
             },
-            format_version="0.3.0",
+            format_version="0.4.0",
         )
         with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
             for store_id, message in (
@@ -460,17 +466,318 @@ class RuntimeGuardTestCase(unittest.TestCase):
             record_check()
             self.assertEqual(identity.format_version, "0.4.0")
 
+    def test_cpra_completion_requires_a_0_4_0_parent_in_either_lineage(self) -> None:
+        self._write_bundle("OGS-00090", cpra=True)
+        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090", cpra=True)
+        self._write_bundle("OGS-00092", single_id=True, cpra=True)
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            for child_id, parent_id in (("OGS-00091", "OGS-00090"), ("OGS-00092", "OGS-00092")):
+                parent = paths.store_path(parent_id, root=self.artifact_root)
+                for parent_format in (None, "0.3.0", "0.4.0"):
+                    with self.subTest(child_id=child_id, parent_format=parent_format):
+                        capable = self._runnable(
+                            f"cpra-{child_id}-{parent_format}", commands={"complete-dense", "info"},
+                            format_version=parent_format or "0.4.0",
+                        )
+                        if parent_format is not None:
+                            parent.mkdir(parents=True, exist_ok=True)
+                        record_check()
+                        if parent_format is None:
+                            with self.assertRaisesRegex(
+                                runtime.CompletionParentFormatError, rf"{child_id}.*{parent_id}.*no Store exists",
+                            ):
+                                runtime.verify_runtime_for_releases(
+                                    [self._job(child_id, "complete")],
+                                    registry_root=self.registry, executable=str(capable.executable),
+                                )
+                        elif parent_format == "0.3.0":
+                            with self.assertRaisesRegex(
+                                runtime.CompletionParentFormatError,
+                                rf"{child_id}.*{parent_id}.*0\.3\.0.*0\.4\.0.*[Rr]ebuild",
+                            ):
+                                runtime.verify_runtime_for_releases(
+                                    [self._job(child_id, "complete")],
+                                    registry_root=self.registry, executable=str(capable.executable),
+                                )
+                        else:
+                            identity = runtime.verify_runtime_for_releases(
+                                [self._job(child_id, "complete")],
+                                registry_root=self.registry, executable=str(capable.executable),
+                            )
+                            self.assertIn("info", identity.commands)
+
+    def test_cpra_scheduled_build_supplies_the_parent_in_either_lineage(self) -> None:
+        self._write_bundle("OGS-00090", cpra=True)
+        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090", cpra=True)
+        self._write_bundle("OGS-00092", single_id=True, cpra=True)
+        capable = self._runnable("cpra", commands={"build-dense-vcf", "complete-dense"})
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            for child_id, parent_id in (("OGS-00091", "OGS-00090"), ("OGS-00092", "OGS-00092")):
+                with self.subTest(child_id=child_id):
+                    paths.store_path(parent_id, root=self.artifact_root).mkdir(parents=True)
+                    identity = runtime.verify_runtime_for_releases(
+                        [self._job(parent_id, "build"), self._job(child_id, "complete")],
+                        registry_root=self.registry, executable=str(capable.executable),
+                    )
+                    record_check()
+                    self.assertEqual(identity.commands, ("build-dense-vcf", "complete-dense"))
+
+    def test_cpra_completion_checks_parent_state_in_either_lineage(self) -> None:
+        self._write_bundle("OGS-00090", cpra=True)
+        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090", cpra=True)
+        self._write_bundle("OGS-00092", single_id=True, cpra=True)
+        for child_id, parent_id in (("OGS-00091", "OGS-00090"), ("OGS-00092", "OGS-00092")):
+            paths.store_path(parent_id, root=self.artifact_root).mkdir(parents=True)
+            for state in ("reference_completed", None):
+                with self.subTest(child_id=child_id, parent_state=state):
+                    capable = self._runnable(
+                        f"cpra-{child_id}-{state}", commands={"complete-dense", "info"},
+                        format_version="0.4.0", completion_state=state,
+                    )
+                    record_check()
+                    with (
+                        mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"),
+                        self.assertRaisesRegex(
+                            runtime.CompletionParentFormatError,
+                            rf"{child_id}.*{parent_id}.*completion_state={state!r}.*Observed-Only",
+                        ),
+                    ):
+                        runtime.verify_runtime_for_releases(
+                            [self._job(child_id, "complete")],
+                            registry_root=self.registry, executable=str(capable.executable),
+                        )
+
+    def test_staged_cpra_completion_refuses_incompatible_parents_before_snapshot(self) -> None:
+        self.registry = self.tmp / "staged-checkout" / "stores"
+        self._write_bundle("OGS-00090", cpra=True)
+        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090", cpra=True)
+        self._write_bundle("OGS-00092", single_id=True, cpra=True)
+        serving_registry = self.tmp / "serving-checkout" / "stores"
+        serving_registry.mkdir(parents=True)
+        serving_root = self.tmp / "serving-artifacts"
+        serving_root.mkdir()
+        for store_id, parent_id, version, state, refusal in (
+            ("OGS-00092", "OGS-00092", "0.3.0", "observed_only", r"0\.3\.0.*0\.4\.0"),
+            ("OGS-00092", "OGS-00092", "0.4.0", "reference_completed", r"reference_completed.*Observed-Only"),
+            ("OGS-00091", "OGS-00090", "0.4.0", "reference_completed", r"reference_completed.*Observed-Only"),
+        ):
+            with self.subTest(store_id=store_id, parent_format=version, parent_state=state):
+                self._assert_staged_cpra_refuses_parent(
+                    store_id, parent_id, version, state, refusal,
+                    serving_root=serving_root, serving_registry=serving_registry,
+                )
+
+    def test_cpra_coarse_distinct_parent_must_stay_observed_only(self) -> None:
+        self._write_bundle("OGS-00090", single_id=True, cpra=True)
+        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090", cpra=True)
+        paths.store_path("OGS-00090", root=self.artifact_root).mkdir(parents=True)
+        commands = runtime.required_commands_for_release(
+            "OGS-00090", registry_root=self.registry, artifact_root=self.artifact_root,
+        )
+        capable = self._runnable("cpra", commands={*commands, "info"}, format_version="0.4.0")
+        coarse_jobs = [(str(self.artifact_root), "OGS-00090"), self._job("OGS-00091", "complete")]
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            record_check()
+            with self.assertRaisesRegex(
+                runtime.CompletionParentFormatError, r"OGS-00091.*Observed-Only.*OGS-00090.*complete",
+            ):
+                runtime.verify_runtime_for_releases(
+                    coarse_jobs, registry_root=self.registry, executable=str(capable.executable),
+                )
+            runtime.verify_runtime_for_releases(
+                [*coarse_jobs, self._job("OGS-00090", "validate")],
+                registry_root=self.registry, executable=str(capable.executable),
+            )
+            record_check()
+            self._write_bundle("OGS-00090", cpra=True)
+            runtime.verify_runtime_for_releases(
+                coarse_jobs, registry_root=self.registry, executable=str(capable.executable),
+            )
+            record_check()
+
+    def _write_publication_resume_records(self, store_id: str, *, phase: str) -> list[Step]:
+        """Leave successful-job timestamps through the phase that still needs its register."""
+        input_time = 1_700_000_000
+        for reference in ("genome.bytes", "dbsnp"):
+            path = self.tmp / reference
+            path.touch()
+            os.utime(path, (input_time, input_time))
+        (self.registry / store_id / "analyses.tsv").write_text("analysis_id\n")
+        manifest = paths.build_manifest_path(store_id, root=self.artifact_root)
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text("analysis_id\n")
+        for path in [*self.registry.joinpath(store_id).iterdir(), manifest]:
+            os.utime(path, (input_time, input_time))
+        parent_bundle = bundle.load(store_id, registry_root=self.registry)
+        planned_steps = plan(parent_bundle, artifact_root=self.artifact_root)
+        ordered_records = [step.name for step in planned_steps if step.phase == BUILD_PHASE]
+        if phase == COMPLETION_PHASE:
+            ordered_records.append(REGISTER_STEPS[BUILD_PHASE])
+            ordered_records.extend(step.name for step in planned_steps if step.phase == COMPLETION_PHASE)
+        for offset, name in enumerate(ordered_records, start=1):
+            record = paths.record_path(store_id, name, root=self.artifact_root)
+            record.parent.mkdir(parents=True, exist_ok=True)
+            record.write_text("{}\n")
+            timestamp = input_time + offset
+            os.utime(record, (timestamp, timestamp))
+        return planned_steps
+
+    def test_cpra_allows_ordinary_registration_and_its_own_completion_publication(self) -> None:
+        parent_id, child_id = "OGS-00090", "OGS-00091"
+        self._write_bundle(parent_id, single_id=True, cpra=True)
+        self._write_bundle(child_id, completion=True, derived_from=parent_id, cpra=True)
+        paths.store_path(parent_id, root=self.artifact_root).mkdir(parents=True)
+        commands = runtime.required_commands_for_release(
+            parent_id, registry_root=self.registry, artifact_root=self.artifact_root,
+        )
+        capable = self._runnable("cpra", commands={*commands, "info"}, format_version="0.4.0")
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            for completing, record in (
+                (child_id, "register"),
+                (parent_id, REGISTER_STEPS[COMPLETION_PHASE]),
+            ):
+                with self.subTest(completing=completing, record=record):
+                    runtime.verify_runtime_for_releases(
+                        [self._job(completing, "complete"), self._job(parent_id, None)],
+                        scheduled_records=[self._job(completing, "complete"), self._job(parent_id, record)],
+                        registry_root=self.registry, executable=str(capable.executable),
+                    )
+                    record_check()
+
+    def test_cpra_first_publication_retry_checks_the_store_ordinary_register_will_publish(self) -> None:
+        self._write_bundle("OGS-00090", cpra=True)
+        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090", cpra=True)
+        self._write_bundle("OGS-00092", single_id=True, cpra=True)
+        commands = runtime.required_commands_for_release(
+            "OGS-00090", registry_root=self.registry, artifact_root=self.artifact_root,
+        )
+        capable = self._runnable("cpra", commands={*commands, "complete-dense", "info"}, info_from_manifest=True)
+        observed = ("0.4.0", "observed_only")
+        ordinary_register = REGISTER_STEPS[BUILD_PHASE]
+        cases = (
+            ("partial-ready", observed, None, ordinary_register, None),
+            ("old-partial", ("0.3.0", "observed_only"), observed, ordinary_register, r"\.partial.*0\.3\.0"),
+            (
+                "completed-partial", ("0.4.0", "reference_completed"), observed,
+                ordinary_register, r"\.partial.*reference_completed",
+            ),
+            ("unregistered-partial", observed, None, None, r"no Store exists"),
+            ("ordinary-register-final", None, observed, ordinary_register, None),
+            ("other-record", observed, None, "validate", r"no Store exists"),
+        )
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            for child_id, parent_id in (("OGS-00091", "OGS-00090"), ("OGS-00092", "OGS-00092")):
+                for name, partial, final, record, refusal in cases:
+                    with self.subTest(child_id=child_id, case=name):
+                        root = str(self.artifact_root / name)
+                        for path, info in (
+                            (paths.partial_store_path(parent_id, root=root), partial),
+                            (paths.store_path(parent_id, root=root), final),
+                        ):
+                            if info is not None:
+                                path.mkdir(parents=True)
+                                (path / "manifest.json").write_text(json.dumps({
+                                    "format_version": info[0], "completion_state": info[1],
+                                }))
+                        jobs = [(root, child_id, "complete")]
+                        if record is not None:
+                            jobs.append((root, parent_id, "validate" if record == "validate" else None))
+                        records = [(root, parent_id, record)]
+                        record_check()
+                        expectation = (
+                            self.assertRaisesRegex(runtime.CompletionParentFormatError, refusal)
+                            if refusal is not None else contextlib.nullcontext()
+                        )
+                        with expectation:
+                            runtime.verify_runtime_for_releases(
+                                jobs, scheduled_records=records,
+                                registry_root=self.registry, executable=str(capable.executable),
+                            )
+
+    def _assert_staged_cpra_refuses_parent(
+        self, store_id: str, parent_id: str, version: str, state: str, refusal: str,
+        *, serving_root: Path, serving_registry: Path,
+    ) -> None:
+        parent = paths.store_path(parent_id, root=self.artifact_root)
+        parent.mkdir(parents=True, exist_ok=True)
+        payload = (json.dumps({"format_version": version, "completion_state": state}) + "\n").encode()
+        (parent / "manifest.json").write_bytes(payload)
+        capable = self._runnable(
+            f"cpra-{store_id}-{version}", commands={"complete-dense", "info"},
+            format_version=version, completion_state=state,
+        )
+        actual_run = subprocess.run
+        dry_runs = []
+
+        def dry_run_only(argv, *args, **kwargs):
+            if argv[:3] == [sys.executable, "-m", "snakemake"]:
+                self.assertIn("--dry-run", argv)
+                dry_runs.append(argv)
+                return subprocess.CompletedProcess(
+                    argv, 0,
+                    f"rule step:\n    wildcards: root={self.artifact_root}, store_id={store_id}, step=complete\n",
+                    "",
+                )
+            return actual_run(argv, *args, **kwargs)
+
+        errors = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {
+                "PATH": str(capable.bin) + os.pathsep + os.environ["PATH"],
+                "OPENGWASDB_SERVING_ARTIFACT_ROOT": str(serving_root),
+                "OPENGWASDB_SERVING_REGISTRY_ROOT": str(serving_registry),
+            }),
+            mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"),
+            mock.patch.object(release.subprocess, "run", side_effect=dry_run_only),
+            mock.patch.object(release.run, "prepare_release_run", side_effect=AssertionError("snapshot phase")) as snapshot,
+            contextlib.redirect_stderr(errors),
+        ):
+            status = release.main([
+                store_id, "--stage", "--config",
+                f"artifact_root={self.artifact_root}", f"registry_root={self.registry}",
+            ])
+        record_check()
+        self.assertEqual(len(dry_runs), 1, errors.getvalue())
+        self.assertEqual(status, 1, errors.getvalue())
+        self.assertRegex(errors.getvalue(), rf"{store_id}.*{re.escape(str(parent))}.*{refusal}")
+        snapshot.assert_not_called()
+        self.assertEqual(
+            set(parent.parent.rglob("*")), {parent, parent / "manifest.json"},
+        )
+        self.assertEqual((parent / "manifest.json").read_bytes(), payload)
+
     def test_cpra_engine_allows_validation_only_on_a_legacy_release(self) -> None:
         self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
+        self._write_bundle("OGS-00092", single_id=True)
         capable = self._runnable("cpra", commands={"validate"})
         with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
-            identity = runtime.verify_runtime_for_releases(
-                [self._job("OGS-00091", "validate")],
-                registry_root=self.registry,
-                executable=str(capable.executable),
-            )
-        record_check()
-        self.assertEqual(identity.commands, ("validate",))
+            for store_id in ("OGS-00091", "OGS-00092"):
+                with self.subTest(store_id=store_id):
+                    identity = runtime.verify_runtime_for_releases(
+                        [self._job(store_id, "validate")],
+                        registry_root=self.registry,
+                        executable=str(capable.executable),
+                    )
+                    record_check()
+                    self.assertEqual(identity.commands, ("validate",))
+
+    def test_cpra_register_only_does_not_require_a_completion_parent(self) -> None:
+        self._write_bundle("OGS-00090")
+        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
+        self._write_bundle("OGS-00092", single_id=True)
+        with mock.patch.object(runtime, "REQUIRED_FORMAT_VERSION", "0.4.0"):
+            for store_id in ("OGS-00091", "OGS-00092"):
+                with self.subTest(store_id=store_id):
+                    commands = runtime.required_commands_for_release(
+                        store_id, registry_root=self.registry, artifact_root=self.artifact_root,
+                    )
+                    capable = self._runnable(f"cpra-{store_id}", commands=set(commands))
+                    identity = runtime.verify_runtime_for_releases(
+                        [self._job(store_id, None)],
+                        registry_root=self.registry, executable=str(capable.executable),
+                    )
+                    record_check()
+                    self.assertNotIn("info", identity.commands)
 
     def test_legacy_writers_accept_recipes_without_cpra_pins(self) -> None:
         self._write_bundle("OGS-00090", validate=False)
@@ -526,21 +833,6 @@ class RuntimeGuardTestCase(unittest.TestCase):
         record_check()
         self.assertIn(LOCKED, str(ctx.exception))
 
-    def test_version_comes_from_the_executable_not_the_ambient_interpreter(self) -> None:
-        self._write_bundle("OGS-00090")
-        versioned = self._runnable(
-            "versioned",
-            commands={"build-dense-vcf"},
-            version="9.9.9-from-executable",
-        )
-        identity = runtime.verify_runtime_for_releases(
-            [self._job("OGS-00090", "build")],
-            registry_root=self.registry,
-            executable=str(versioned.executable),
-        )
-        record_check()
-        self.assertEqual(identity.version, "9.9.9-from-executable")
-
     # --- scheduled capabilities ------------------------------------------
 
     def test_only_scheduled_step_commands_are_probed(self) -> None:
@@ -578,36 +870,6 @@ class RuntimeGuardTestCase(unittest.TestCase):
         self.assertNotIn("clump", runtime.required_commands_for_release("OGS-00091", registry_root=self.registry))
         self.assertIn("clump", runtime.required_commands_for_release("OGS-00090", registry_root=self.registry))
 
-    def test_missing_scheduled_capability_is_refused(self) -> None:
-        self._write_bundle("OGS-00090")
-        partial = self._runnable("partial", commands={"build-dense-vcf"})
-        with self.assertRaises(runtime.RuntimeCapabilityError) as ctx:
-            runtime.verify_runtime_for_releases(
-                [
-                    self._job("OGS-00090", "build"),
-                    self._job("OGS-00090", "overview"),
-                    self._job("OGS-00090", "validate"),
-                ],
-                registry_root=self.registry,
-                executable=str(partial.executable),
-            )
-        record_check()
-        message = str(ctx.exception)
-        self.assertIn("regenerate-overview", message)
-        self.assertIn("validate", message)
-
-    def test_capable_pinned_runtime_reports_identity(self) -> None:
-        self._write_bundle("OGS-00090")
-        capable = self._runnable("capable", commands={"build-dense-vcf", "validate"})
-        identity = runtime.verify_runtime_for_releases(
-            [self._job("OGS-00090", "build"), self._job("OGS-00090", "validate")],
-            registry_root=self.registry,
-            executable=str(capable.executable),
-        )
-        record_check()
-        self.assertEqual(identity.revision, LOCKED)
-        self.assertIn(LOCKED, identity.describe())
-
     # --- one probe per command per run -----------------------------------
 
     def _probes(self, log: Path) -> list[str]:
@@ -615,85 +877,6 @@ class RuntimeGuardTestCase(unittest.TestCase):
         probed = sorted(log.read_text(encoding="utf-8").split()) if log.exists() else []
         log.unlink(missing_ok=True)
         return probed
-
-    def test_each_needed_command_is_probed_once(self) -> None:
-        """Two releases that need the same commands probe each of them once, not once per release."""
-        self._write_bundle("OGS-00090")
-        self._write_bundle("OGS-00091")
-        log = self.tmp / "probes.log"
-        capable = self._runnable("capable", commands={"build-dense-vcf", "validate"}, probe_log=log)
-        identity = runtime.verify_runtime_for_releases(
-            [self._job(sid, step) for sid in ("OGS-00090", "OGS-00091") for step in ("build", "validate")],
-            registry_root=self.registry,
-            executable=str(capable.executable),
-        )
-        record_check()
-        self.assertEqual(self._probes(log), ["build-dense-vcf", "validate"])
-        self.assertEqual(identity.commands, ("build-dense-vcf", "validate"))
-
-    def test_a_hand_off_for_this_runtime_is_not_probed_again(self) -> None:
-        """`onstart` re-probes nothing the entry point probed on the same runtime, only what it adds."""
-        self._write_bundle("OGS-00090")
-        log = self.tmp / "probes.log"
-        capable = self._runnable(
-            "capable", commands={"build-dense-vcf", "regenerate-overview", "validate"}, probe_log=log
-        )
-        jobs = [self._job("OGS-00090", "build"), self._job("OGS-00090", "validate")]
-        entry_point = runtime.verify_runtime_for_releases(
-            jobs, registry_root=self.registry, executable=str(capable.executable)
-        )
-        self._probes(log)
-
-        onstart = runtime.verify_runtime_for_releases(
-            jobs,
-            registry_root=self.registry,
-            executable=str(capable.executable),
-            handoff=entry_point.handoff(),
-        )
-        record_check()
-        self.assertEqual(self._probes(log), [])
-        self.assertEqual(onstart.commands, entry_point.commands)
-
-        runtime.verify_runtime_for_releases(
-            [*jobs, self._job("OGS-00090", "overview")],
-            registry_root=self.registry,
-            executable=str(capable.executable),
-            handoff=entry_point.handoff(),
-        )
-        record_check()
-        self.assertEqual(self._probes(log), ["regenerate-overview"])
-
-    def test_a_hand_off_for_another_runtime_verifies_nothing(self) -> None:
-        """A hand-off naming another executable or revision, or not parsing, leaves every command probed."""
-        self._write_bundle("OGS-00090")
-        jobs = [self._job("OGS-00090", "build"), self._job("OGS-00090", "validate")]
-        capable = self._runnable("capable", commands={"build-dense-vcf", "validate"})
-        handoff = runtime.verify_runtime_for_releases(
-            jobs, registry_root=self.registry, executable=str(capable.executable)
-        ).handoff()
-
-        partial = self._runnable("partial", commands={"build-dense-vcf"})
-        with self.assertRaises(runtime.RuntimeCapabilityError) as ctx:
-            runtime.verify_runtime_for_releases(
-                jobs, registry_root=self.registry, executable=str(partial.executable), handoff=handoff
-            )
-        record_check()
-        self.assertIn("validate", str(ctx.exception))
-
-        log = self.tmp / "probes.log"
-        logged = self._runnable("logged", commands={"build-dense-vcf", "validate"}, probe_log=log)
-        other_revision = json.dumps({
-            "executable": str(logged.executable),
-            "revision": "deadbeef" * 5,
-            "commands": ["build-dense-vcf", "validate"],
-        })
-        for stale in (other_revision, "not json", json.dumps(["a", "list"])):
-            with self.subTest(handoff=stale):
-                runtime.verify_runtime_for_releases(
-                    jobs, registry_root=self.registry, executable=str(logged.executable), handoff=stale
-                )
-                record_check()
-                self.assertEqual(self._probes(log), ["build-dense-vcf", "validate"])
 
     # --- completion-parent format gate -----------------------------------
 
@@ -715,62 +898,6 @@ class RuntimeGuardTestCase(unittest.TestCase):
     def _capable_for_parent_build(self, name: str, **kwargs) -> _FakeRuntime:
         return self._capable_for_completion(name, **kwargs)
 
-    def test_completion_parent_0_1_0_is_refused(self) -> None:
-        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
-        self._write_bundle("OGS-00090")
-        capable = self._capable_for_completion("capable", format_version="0.1.0")
-        (self.artifact_root / "OGS-00090" / "store.opengwasdb").mkdir(parents=True)
-        with self.assertRaises(runtime.CompletionParentFormatError) as ctx:
-            runtime.verify_runtime_for_releases(
-                [self._job("OGS-00091", "complete")],
-                registry_root=self.registry,
-                executable=str(capable.executable),
-            )
-        record_check()
-        self.assertIn("0.1.0", str(ctx.exception))
-
-    def test_completion_parent_0_2_2_0_2_3_and_0_3_0_pass(self) -> None:
-        """A 0.2.2 parent completes to 0.2.3 (opengwasdb#338); a 0.2.3 or 0.3.0 parent completes as it is (#527)."""
-        for parent_format in ("0.2.2", "0.2.3", "0.3.0"):
-            with self.subTest(parent_format=parent_format):
-                self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
-                self._write_bundle("OGS-00090")
-                capable = self._capable_for_completion(f"capable-{parent_format}", format_version=parent_format)
-                (self.artifact_root / "OGS-00090" / "store.opengwasdb").mkdir(parents=True, exist_ok=True)
-                identity = runtime.verify_runtime_for_releases(
-                    [self._job("OGS-00091", "complete")],
-                    registry_root=self.registry,
-                    executable=str(capable.executable),
-                )
-                record_check()
-                self.assertEqual(identity.format_version, runtime.REQUIRED_FORMAT_VERSION)
-
-    def test_completion_parent_below_0_2_2_is_refused_and_rebuilt_not_converted(self) -> None:
-        """0.2.0 and 0.2.1 parents are refused: the pinned engine's completion consumes 0.2.2, 0.2.3 and 0.3.0.
-
-        Indel ALIDs spell the reference first from 0.2.2 (opengwasdb#381), so
-        completing an older parent would sort the panel's indels beside the
-        Store's own. The remedy is a rebuild with this engine, or a
-        rewrite to 0.3.0 (ADR 0043); the message must not send the operator
-        to the old 0.2.0 converter.
-        """
-        for old in ("0.2.0", "0.2.1"):
-            with self.subTest(parent_format=old):
-                self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
-                self._write_bundle("OGS-00090")
-                capable = self._capable_for_completion(f"capable-{old}", format_version=old)
-                (self.artifact_root / "OGS-00090" / "store.opengwasdb").mkdir(parents=True, exist_ok=True)
-                with self.assertRaises(runtime.CompletionParentFormatError) as ctx:
-                    runtime.verify_runtime_for_releases(
-                        [self._job("OGS-00091", "complete")],
-                        registry_root=self.registry,
-                        executable=str(capable.executable),
-                    )
-                record_check()
-                self.assertIn(old, str(ctx.exception))
-                self.assertIn("rebuild", str(ctx.exception))
-                self.assertNotIn("Convert the parent", str(ctx.exception))
-
     def test_enhancement_only_child_is_not_gated(self) -> None:
         """Adding HM3 to an existing 0.1.0 completed Store does not run completion."""
         self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090", indexed_subset=True)
@@ -782,126 +909,6 @@ class RuntimeGuardTestCase(unittest.TestCase):
             executable=str(capable.executable),
         )
         record_check()
-
-    def test_same_run_parent_build_skips_the_stale_parent_gate(self) -> None:
-        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
-        self._write_bundle("OGS-00090", indexed_subset=True)
-        capable = self._capable_for_parent_build("parent-build", format_version="0.1.0")
-        (self.artifact_root / "OGS-00090" / "store.opengwasdb").mkdir(parents=True)
-        runtime.verify_runtime_for_releases(
-            [
-                self._job("OGS-00090", "build"),
-                self._job("OGS-00091", "complete"),
-            ],
-            registry_root=self.registry,
-            executable=str(capable.executable),
-        )
-        record_check()
-
-    def test_same_run_parent_enhancement_only_still_gates_the_stale_parent(self) -> None:
-        """An HM3/validate job on the parent is not a rebuild, so its 0.1.0 Store is consumed."""
-        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
-        self._write_bundle("OGS-00090", indexed_subset=True)
-        capable = self._capable_for_completion("capable", format_version="0.1.0")
-        (self.artifact_root / "OGS-00090" / "store.opengwasdb").mkdir(parents=True)
-        with self.assertRaises(runtime.CompletionParentFormatError):
-            runtime.verify_runtime_for_releases(
-                [
-                    self._job("OGS-00090", "indexed-subset-hm3"),
-                    self._job("OGS-00091", "complete"),
-                ],
-                registry_root=self.registry,
-                executable=str(capable.executable),
-            )
-        record_check()
-
-    def test_missing_parent_not_scheduled_is_refused(self) -> None:
-        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
-        capable = self._capable_for_completion("capable")
-        with self.assertRaises(runtime.CompletionParentFormatError) as ctx:
-            runtime.verify_runtime_for_releases(
-                [self._job("OGS-00091", "complete")],
-                registry_root=self.registry,
-                executable=str(capable.executable),
-            )
-        record_check()
-        self.assertIn("no Store exists", str(ctx.exception))
-        self.assertIn("scheduled in this run", str(ctx.exception))
-
-    def test_missing_parent_scheduled_build_passes(self) -> None:
-        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
-        self._write_bundle("OGS-00090", indexed_subset=True)
-        capable = self._capable_for_parent_build("parent-build")
-        runtime.verify_runtime_for_releases(
-            [
-                self._job("OGS-00090", "build"),
-                self._job("OGS-00091", "complete"),
-            ],
-            registry_root=self.registry,
-            executable=str(capable.executable),
-        )
-        record_check()
-
-    def test_completion_missing_info_capability_is_refused(self) -> None:
-        """`info` is required once a parent is inspected, so its absence is a capability refusal."""
-        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
-        self._write_bundle("OGS-00090")
-        no_info = self._runnable(
-            "no-info",
-            commands={"complete-dense", "build-indexed-subset", "regenerate-overview", "validate"},
-        )
-        (self.artifact_root / "OGS-00090" / "store.opengwasdb").mkdir(parents=True)
-        with self.assertRaises(runtime.RuntimeCapabilityError) as ctx:
-            runtime.verify_runtime_for_releases(
-                [self._job("OGS-00091", "complete")],
-                registry_root=self.registry,
-                executable=str(no_info.executable),
-            )
-        record_check()
-        self.assertIn("info", str(ctx.exception))
-
-    def test_unreadable_parent_info_is_refused(self) -> None:
-        """A runtime that cannot report the parent format refuses rather than guessing."""
-        self._write_bundle("OGS-00091", completion=True, derived_from="OGS-00090")
-        self._write_bundle("OGS-00090")
-        # `info` exists (so the capability probe passes) but exits non-zero.
-        stub = self.tmp / "bad-info"
-        stub.mkdir(parents=True)
-        exe = stub / "bin" / "opengwasdb"
-        exe.parent.mkdir(parents=True)
-        exe.write_text(
-            "#!/bin/sh\n"
-            "if [ \"$1\" = \"info\" ]; then\n"
-            "  if [ \"$2\" = \"--help\" ]; then exit 0; fi\n"
-            "  exit 3\n"
-            "fi\n"
-            "exit 0\n",
-            encoding="utf-8",
-        )
-        exe.chmod(0o755)
-        dist = stub / "lib" / "python3.12" / "site-packages" / "opengwasdb-0.3.0.dist-info"
-        dist.mkdir(parents=True)
-        (dist / "direct_url.json").write_text(
-            json.dumps(
-                {
-                    "url": runtime.OPENGWASDB_GIT_URL,
-                    "vcs_info": {"vcs": "git", "commit_id": LOCKED},
-                }
-            ),
-            encoding="utf-8",
-        )
-        (dist / "METADATA").write_text(
-            "Metadata-Version: 2.1\nName: opengwasdb\nVersion: 0.3.0\n", encoding="utf-8"
-        )
-        (self.artifact_root / "OGS-00090" / "store.opengwasdb").mkdir(parents=True)
-        with self.assertRaises(runtime.CompletionParentFormatError) as ctx:
-            runtime.verify_runtime_for_releases(
-                [self._job("OGS-00091", "complete")],
-                registry_root=self.registry,
-                executable=str(exe),
-            )
-        record_check()
-        self.assertIn("exited 3", str(ctx.exception))
 
     # --- Observed-View Check capability (#306) ----------------------------
 

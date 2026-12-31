@@ -4,9 +4,9 @@
     "argv": [
       "opengwasdb",
       "build-ragged-ssf",
-      "/data/opengwasdb/stores/OGS-00007/work/analyses.tsv",
-      "/data/opengwasdb/stores/OGS-00007/source",
-      "/data/opengwasdb/stores/OGS-00007/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/work/analyses.tsv",
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/source",
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/store.opengwasdb",
       "--store-id",
       "OGS-00007",
       "--release-id",
@@ -14,16 +14,16 @@
       "--association-coverage",
       "cis_and_signals",
       "--admission-record",
-      "/data/opengwasdb/stores/OGS-00007/store.opengwasdb.admission",
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/store.opengwasdb.admission",
       "--regions",
-      "/data/opengwasdb/stores/OGS-00007/work/sparse_regions.tsv"
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/work/sparse_regions.tsv"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00007/work/analyses.tsv",
-      "/data/opengwasdb/stores/OGS-00007/work/sparse_regions.tsv"
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/work/analyses.tsv",
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/work/sparse_regions.tsv"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00007/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/store.opengwasdb"
     ]
   },
   {
@@ -31,13 +31,13 @@
     "argv": [
       "opengwasdb",
       "build-ragged-top-hits",
-      "/data/opengwasdb/stores/OGS-00007/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/store.opengwasdb"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00007/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/store.opengwasdb"
     ],
     "outputs": [
-      "/data/opengwasdb/stores/OGS-00007/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/store.opengwasdb"
     ]
   },
   {
@@ -45,12 +45,12 @@
     "argv": [
       "opengwasdb",
       "validate",
-      "/data/opengwasdb/stores/OGS-00007/store.opengwasdb",
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/store.opengwasdb",
       "--format",
       "json"
     ],
     "inputs": [
-      "/data/opengwasdb/stores/OGS-00007/store.opengwasdb"
+      "/data/opengwasdb/stores-0.4.0/OGS-00007/store.opengwasdb"
     ],
     "outputs": []
   }

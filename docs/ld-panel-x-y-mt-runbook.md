@@ -12,7 +12,7 @@ OGL ids are for the Genotype Stores of R2 (`docs/ld-stores-x-y-mt-runbook.md`), 
 
 **Autosomes remain the default** for LD acquisition, materialisation and AMR builds. Name X, Y or MT explicitly where
 supported. Acquisition takes X and Y from the per-chromosome VCFs and writes the sexed cohort table when either is named.
-AMR builds now require an explicit `--out` outside OGL-00017. The published panels continue to use their original regions
+AMR builds now require an explicit `--out` outside the former OGL-00017 (`hgdp1kgp-hg38-amr-ld`). The published panels continue to use their original regions
 files. Step 3 adds the 104 X, Y and MT rows per ancestry to a separate copy of the regions table.
 
 ## Step 0 · Prepare the dense chrM VCF and take the reference snapshot
@@ -246,7 +246,7 @@ minutes). Budget about 47 minutes for both snapshots. The exit trap also runs af
    Y and MT use plain `.pvar` files, hence the second glob. Allow minutes.
 6. **Measurement.** Run `ld_panel measure_panel "$REF/panel-unrelated/"{AFR,EAS,EUR,SAS}` for each ancestry's
    `n_variants`, `n_blocks` and `bytes`. Allow seconds to minutes.
-7. **AMR** (`build_amr_panel.py`), X, Y and MT only, to a **new** `--out`. Supply `--out` on every invocation. The tool refuses any output at or inside the published OGL-00017 directory. It builds X, Y and MT through the same engine conversion from its frozen `AMR.keep` (it needs
+7. **AMR** (`build_amr_panel.py`), X, Y and MT only, to a **new** `--out`. Supply `--out` on every invocation. The tool refuses any output at or inside the published AMR panel's directory (formerly OGL-00017). It builds X, Y and MT through the same engine conversion from its frozen `AMR.keep` (it needs
    `source/cohort_populations.sexed.tsv`, written in step 1, and the dense chrM VCF), reading the X, Y and MT rows from
    `ld_regions_non_autosomal_hg38.tsv` (`--non-autosomal`):
    ```
@@ -256,9 +256,9 @@ minutes). Budget about 47 minutes for both snapshots. The exit trap also runs af
    ```
    Its preflight refuses a missing `AMR.sex` or `AMR.males.keep`, or a missing dense VCF, before any conversion. It writes
    only under its own `--out`, a sibling of `$REF` that the check does not cover. Its `summary.json` declares the 1,357
-   autosomal blocks too and reports them not built: they are OGL-00017's, which stays the AMR autosomal panel. The pilot's
+   autosomal blocks too and reports them not built: they are the former OGL-00017's, which stays the AMR autosomal panel. The pilot's
    calibration blocks are all autosomal, so no held-out calibration runs for these chromosomes. A complete new AMR panel
-   (`--chromosomes` naming 1-22 as well) is a rebuild of OGL-00017's 22 GB and about 5 hours (its first run ran from
+   (`--chromosomes` naming 1-22 as well) is a rebuild of the former OGL-00017's 22 GB and about 5 hours (its first run ran from
    18:32 to 23:16 UTC on 22 Oct 2026): not part of this regeneration.
 
 ## Resuming after a stop

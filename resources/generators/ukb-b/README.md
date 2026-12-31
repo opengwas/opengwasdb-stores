@@ -121,6 +121,48 @@ changed connector, a changed Selection or a new freeze is a **new snapshot id**;
 a frozen snapshot is never overwritten. `ukb-b-restored-2026-10-11.*` stays
 untouched: it is OGS-00009's accepted record, in the retired local format.
 
+## The splice: four more data sets for OGS-00009 (#647)
+
+`splice-0001/analyses.tsv` is the reviewed table of the 1,126 studies the owner
+admitted to OGS-00009 (ADR 0046, amendment of 29 December 2026), one row a
+study: 123 legacy ukb-a and 650 ukb-d studies by the Neale Lab (four of them its v2
+reruns), 104 from Mbatchou 2021 and 249 from Zoodsma 2025.
+
+- **Everything is on GRCh38.** The build drops a variant declared under two
+  assemblies, so the GRCh37 files are lifted first (`gwas-vcf-to-ssf`).
+- **687 case-control studies were linear models on 0/1.** `repairs.tsv` is the
+  table `repair-source` reads to make their log-odds copies.
+- **A study with cases has a frequency floor** of 25 expected minor alleles in
+  its smaller group (owner, 30 December 2026).
+- **Case counts are those analysed.** Where Neale's phenotype table and result
+  file disagree, the count is read from the result file's own case dosages. The
+  Mbatchou files report none, so theirs come from the paper's case-control
+  ratios and the standard errors, and are approximate.
+- **27 repeats are left out** (owner, 30 December 2026), in `repeats.tsv`: 24 ukb-d studies with exactly
+  the results of another, and three second REGENIE runs of one trait.
+- **The Mbatchou files report no frequencies.** Theirs are ukb-b's, and ukb-d's
+  where ukb-b has none, so their `eaf_source` is `reference_panel`.
+  Borrowed frequencies cannot show an effect allele turned round, so
+  `direction-checks.tsv` holds each file's comparison with a published ukb-b
+  study, or a legacy ukb-d one, of the same trait (86) or a related one (18). A
+  study with no check of the file read is refused. A row with neither frequency
+  is dropped (ADR 0046 §8): by the floor in the 54 case-control studies, and from
+  the prepared file in the 50 quantitative ones, which have no floor.
+- **383 studies are declared per SD**, and `scale-checks.tsv` holds the SD each
+  file's own standard errors imply. It is 0.60 to 1.00. The low ones are traits that
+  sex or age explains (testosterone 0.60 in Neale's file and 0.61 in Mbatchou's):
+  covariates shrink the standard errors, not the unit of the effect.
+- **Licences** are those of `resources/annotations/licences/gwas-catalog-ssf.tsv`.
+
+```sh
+pixi run repair-source resources/generators/ukb-b/splice-0001/repairs.tsv --out-dir <dir>
+python3 -m manifest_generation.providers.ukb_b.increment \
+  --table resources/generators/ukb-b/splice-0001/analyses.tsv \
+  --work-dir <dir> --out <dir>/rendered --resolver <engine>/bin/opengwasdb --reason "<why>"
+python3 -m manifest_generation.emit OGS-00009 --increment --from <dir>/rendered \
+  --selection <dir>/roster.tsv --command "<the command above>"
+```
+
 ## Ancestry, SD and the accepted bundle
 
 - **Ancestry** is measured by the shared resolver, not taken from the label.

@@ -1,0 +1,69 @@
+snapshot_id: gwas-catalog-ssf-eur-hybrid-2026-12-04
+source_collection_id: gwas-catalog-ssf
+frozen_at: '2026-12-04T20:52:39Z'
+frozen_by: manifest_generation.freeze
+selection:
+  where:
+    store_key: hybrid__European
+rows: 6308
+readiness_counts:
+  already_present: 214
+  data_absent_upstream: 49
+  header_rejected: 98
+  metadata_rejected: 1
+  missing_remote_harmonised_yaml: 1198
+  ok: 4748
+ready_rows: 4962
+ready_bytes: 1971074949167
+study_design_counts:
+  case-control: 1693
+  quantitative: 4615
+ready_study_design_counts:
+  case-control: 1180
+  quantitative: 3782
+duplicate_content_groups:
+- sha256: cd25e71f21e7072bf6d1446b60c293df8eec6cff4c1f40161901c0ca04ae45d4
+  analysis_ids:
+  - GCST90565871
+  - GCST90565872
+  data_bytes: 329444995
+- sha256: 9d21dc27c45ae82cc497c7b8ca013807265caa5c80f977a77e4748e6a17f06b3
+  analysis_ids:
+  - GCST90624704
+  - GCST90624705
+  data_bytes: 388828307
+inventory_tsv_sha256: 120bbbc61e8992f96d22d1520c06f297e9b2442f49489a77fc7a2d932c06b743
+source_metadata_table:
+  frozen:
+    path: gwas-catalog-ssf-eur-hybrid-2026-12-04.source-metadata.tsv
+    sha256: a332699db58f22d0fc926ab0dd918f745dada716b8d4cb3a87c53bc42c5b1ac6
+    bytes: 1462107
+    rows: 6308
+  original:
+    path: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-04/gwas-catalog-ssf.source-metadata.tsv
+    sha256: b436609cc92a6560f21d0c3920e6131b4fd9df6948386c375ab301b7de6b9abf
+    bytes: 45503025
+    rows: 196925
+acquisition_manifest:
+  frozen:
+    path: gwas-catalog-ssf-eur-hybrid-2026-12-04.acquisition-manifest.tsv
+    sha256: 3d61212c40d34682f2dd07166c0395c177d49b917f05a5759c5c12b5463e99cb
+    bytes: 3220158
+    rows: 6308
+  original:
+    path: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-04/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv
+    sha256: 3d61212c40d34682f2dd07166c0395c177d49b917f05a5759c5c12b5463e99cb
+    bytes: 3220158
+    rows: 6308
+    readiness_counts:
+      already_present: 214
+      data_absent_upstream: 49
+      header_rejected: 98
+      metadata_rejected: 1
+      missing_remote_harmonised_yaml: 1198
+      ok: 4748
+    pass_lineage:
+      path: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-12-04/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.meta.yaml
+      sha256: 83886a694adfe031528d4d860e1ee52b98ad225e20d85e70ddcc20b782634eef
+  unselected_entries: 0
+lineage: []

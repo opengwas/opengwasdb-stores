@@ -66,7 +66,11 @@ if sys.argv[2:] == ["--help"]:
     sys.exit(0 if command in ("info", "validate") else 2)
 store = Path(sys.argv[2])
 if command == "info":
-    print((store / "stub-info.json").read_text().strip())
+    info = json.loads((store / "stub-info.json").read_text())
+    if "--fingerprint" in sys.argv:  # the engine's: file sizes and metadata, not bytes (#627)
+        info["fingerprint"] = {{"algorithm": "stub", "sha256": str(sorted(
+            (str(p.relative_to(store)), p.stat().st_size) for p in store.rglob("*") if p.is_file()))}}
+    print(json.dumps(info))
     sys.exit(0)
 if command == "validate":
     payload = (store / "stub-validate.json").read_text().strip()
@@ -323,6 +327,24 @@ class TestPublishing(PublishRewriteCase):
         self.assertEqual(written["status"], "passed_with_warnings")
         self.assertEqual(written["checks"], {"store": "passed_with_warnings"}, "validate's own verdict: the deviation")
 
+    def test_a_legacy_rewrite_can_publish_under_a_cpra_build_guard(self) -> None:
+        fx = self.fx
+        fx.stage(INDEL_WARNING)
+        code = (
+            "from pathlib import Path; from ogstores import runtime; "
+            "runtime.REQUIRED_FORMAT_VERSION = '0.4.0'; "
+            "from ogstores.publish_rewrite import publish_rewrite; "
+            f"record = publish_rewrite({STORE_ID!r}, Path({str(fx.staged)!r}), "
+            f"Path({str(fx.evidence)!r}), registry_root={str(fx.registry)!r}, "
+            f"artifact_root={str(fx.root)!r}, lock=Path({str(fx.lock)!r})); "
+            "assert record['observed']['format_version'] == '0.3.0'"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code], env=fx.env(), capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(fx.staged.exists())
+
     def test_one_call_publishes_and_archives_the_replaced_release(self) -> None:
         fx = self.fx
         fx.stage(INDEL_WARNING, SKIP)
@@ -490,6 +512,20 @@ class TestRefusals(PublishRewriteCase):
         fx.write_info(fx.staged, {**info(NEW_RELEASE, "0.3.0"), "completion_state": "observed_only"})
 
         self.assertRefusedUnchanged("'reference_completed'", "'observed_only'")
+
+    def test_a_release_id_an_archived_release_served_is_refused(self) -> None:
+        """A rewrite takes a release_id the Store never served, archived ones included (#627)."""
+        fx = self.fx
+        fx.stage(INDEL_WARNING)
+        archived = paths.replaced_dir(STORE_ID, "20261201T000000Z", root=fx.root)
+        archived.mkdir(parents=True)
+        (archived / "validation.yaml").write_text(yaml.safe_dump(
+            {"status": "passed", "observed": {"release_id": NEW_RELEASE}}))
+        before = fx.snapshot()
+        with self.assertRaisesRegex(RewritePublicationRefused, f"as release {NEW_RELEASE}: .*already served"):
+            fx.publish()
+        self.assertEqual(fx.snapshot(), before)
+        self.assertFalse(paths.publication_marker(STORE_ID, root=fx.root).exists())
 
     def test_a_staged_release_that_is_not_0_3_0_is_refused(self) -> None:
         self.fx.stage(format_version="0.2.3")
@@ -731,28 +767,13 @@ class TestRefusals(PublishRewriteCase):
         self.assertRefusedUnchanged(str(checkpoint), "unfinished completion")
         self.assertTrue((checkpoint / "state.json").is_file())
 
-    def test_a_start_record_with_its_checkpoint_is_an_unfinished_completion(self) -> None:
-        fx = self.fx
-        fx.stage(INDEL_WARNING)
-        checkpoint = paths.completion_checkpoint_path(STORE_ID, root=fx.root)
-        checkpoint.mkdir()
-        started = paths.completion_start_path(STORE_ID, root=fx.root)
-        started.parent.mkdir(parents=True, exist_ok=True)
-        started.write_text("{}")
-        self.assertRefusedUnchanged(str(checkpoint), "unfinished completion")
-        self.assertTrue(started.is_file())
-
-    def test_a_start_record_with_no_checkpoint_is_nothing_to_resume(self) -> None:
-        """A completion that failed or was killed before claiming a checkpoint, or a 0.3.x Hybrid, leaves only this (#599)."""
+    def test_an_unfinished_completion_start_record_is_not_discarded(self) -> None:
         fx = self.fx
         fx.stage(INDEL_WARNING)
         started = paths.completion_start_path(STORE_ID, root=fx.root)
         started.parent.mkdir(parents=True, exist_ok=True)
         started.write_text("{}")
-
-        staged_publication.refuse_leftovers(
-            STORE_ID, fx.root, RewritePublicationRefused, staged=fx.staged,
-        )
+        self.assertRefusedUnchanged(str(started), "unfinished completion")
 
     def test_a_refusal_before_validation_keeps_no_verdict(self) -> None:
         """Only a validation this call ran is kept: the published release's own record is not one."""

@@ -3,7 +3,8 @@
 The index reads the records alone, never a Store. A record that breaks the
 spec stops it before anything is written, naming the record and the field; so
 does a link whose target no live record holds (`link_errors`), reported beside
-any record's errors. A link is checked against the valid records alone.
+any record's errors, and a CPRA-native panel whose sources are not the records it
+names (`panels.lineage_errors`). A link is checked against the valid records alone.
 `workflow/Snakefile`'s `index` rule calls `generate_ld_index`, then hands the
 section it returns to `ogstores.index.generate_index`, which writes `STORES.md`:
 each file has one writer.
@@ -17,7 +18,7 @@ from typing import Any
 
 from ogstores.resources import REFERENCE_RESOURCES_DIR
 
-from ld_registry.panels import panel_rows
+from ld_registry.panels import PanelError, lineage_errors, panel_rows
 from ld_registry.record import InvalidRecords, valid_records
 from ld_registry.rows import Value, merged_values, render_md_section, render_tsv
 
@@ -45,6 +46,10 @@ def _sources(ld_root: Path | str, resources_root: Path | str) -> tuple[list[dict
     clashes = [f"{row['ld_id']} is a record's and the panel {row['label']}'s" for row in panels if row["ld_id"] in record_ids]
     if clashes:
         raise IdCollision("an LD id is assigned once:\n" + "\n".join(f"  {c}" for c in clashes))
+    problems = lineage_errors(resources_root, records)
+    if problems:
+        raise PanelError("a CPRA-native panel's sources are not the records it names:\n"
+                         + "\n".join(f"  {p}" for p in problems))
     return records, panels
 
 

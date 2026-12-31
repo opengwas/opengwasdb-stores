@@ -1,0 +1,2 @@
+analysis_id	source_sha256	source	reason
+ieu-a-986	c4090bb210cc66d39b8b5889ca271a873d1ba223c7796b3f49b6d936eeeaa36f	opengwasdb-stores#647, check of n on every row, 28 December 2026	n peaks at 8,553 against 2,303 cases and 6,995 controls, 9,298 in all; a log odds study, so no effect is scaled by the total, and its standard errors fit the recorded counts

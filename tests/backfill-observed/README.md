@@ -21,5 +21,15 @@ known file sizes under a temporary Artifact Root, so nothing is built.
 7. A record holding a key twice, a Store fact carrying a comment, and an edit
    that would change another key (a column-0 comment inside `observed`) are
    refused: exit 1, and the file keeps every byte.
+8. `ogstores.release_facts.measure` (#643) reads a release's variant axis from
+   its position sidecar's header, sees the HM3 subset, Rho Matrix and Clumps by
+   `stat` (a Hybrid's under `dense/data.zarr`), and totals the Clump counts of
+   its `analyses.tsv` as the engine does: null, never 0, when none is clumped.
+   What the tree cannot say is left out; a malformed axis or count is refused;
+   only the axis header and the table are opened.
+9. `--release-facts <id>` writes those six facts, and nothing else, into the
+   named Store's record when its served release is the one the record names;
+   refuses another release, a record naming none, an unknown id and a malformed
+   release, keeping the file; and a second run, or `--dry-run`, writes nothing.
 
     pixi run -e dev python3 tests/backfill-observed/test_backfill_observed.py

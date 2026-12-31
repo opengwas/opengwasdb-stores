@@ -327,6 +327,61 @@ ukb-b-10001         Operative procedures - secondary …     ukb-b-10001        
 ukb-b-10787         Standing height                        ukb-b-10787         European               EUR                     quantitative    461950
 ```
 
+### The legacy OpenGWAS adapter
+
+`src/manifest_generation/providers/opengwas/source_metadata_adapter.py` writes the
+`opengwas-ieu-ab` table (#647) from the data session's lists, read through a
+checksummed copy named by its content
+(`resources/generators/opengwas-legacy-eur-hybrid/inputs/<digest>/`,
+`pixi run opengwas-legacy refresh`); it never reads the data session's working
+directory directly, which another session is still editing. The splice list's
+`ieu` rows with status `in` are the rows: no other study is written. Each study's
+facts come from the legacy site's own JSON (`ieu-ab-legacy-metadata.tsv`), else the
+legacy public catalogue's entry (`ieu-ab-triage.tsv`), and a study in neither is
+refused by name.
+
+| Legacy field | Canonical column |
+|---|---|
+| `id` | `source_analysis_id`; the Store keeps it as the Analysis's id |
+| splice list `trait` | `source_trait_label` |
+| `ontology` | `source_trait_ontology_id`: a `;` or `,` list, `EFO_0004465` written `EFO:0004465` |
+| `population` | `source_ancestry_label`, and its tracked-map translation as `source_superpopulation` |
+| `ncase`, `ncontrol`, `sample_size` | `study_design`, `sample_size`, `n_cases`, `n_controls` |
+| splice list, then legacy `unit` | `declared_effect_scale`: `log_or` for log odds, `sd` for SD units |
+| the same `unit` | `original_effect_scale`: `log_or`, `sd` (`SD (cm)` too), `mmHg`, or the unit as given; `not stated`, and listed, where missing or unreadable |
+| `pmid`, `doi`, `author`, `consortium` | `publication_pmid` (else a reviewed one, below), `publication_doi` (percent-decoded), `first_author`, `consortium` |
+
+- **Case-control needs both counts.** Both positive make a `case-control` row; a
+  missing N is then their sum. Otherwise the row is `quantitative` with no counts,
+  as the data session's effect-scale screen declared it, so the scale screened is
+  the scale the method tier stores.
+- **Missing stays missing, and is listed.** `NA`, `\N`, a blank and a PubMed ID of
+  `0` are "the source gives none". A PubMed ID the data session found for an
+  `ieu-b` study (`ieu-b-papers.tsv`) fills a gap only at confidence `sure` or
+  `likely`; so does one in the data session's reviewed `pmids.tsv` (columns
+  `analysis_id`, `pmid`, `confidence`, `basis`), a snapshot input, for a study
+  still without one. A row there for a study off the list, listed twice, with a
+  PubMed ID that is no positive integer, or disagreeing with the papers table
+  refuses the table. `<stem>.provenance.yaml` lists, per field, every study
+  missing it, the studies read from the catalogue and the IDs taken from each
+  table.
+- **The unit of the original effects is the source's.** `original_effect_scale`
+  is an optional Source Metadata Table column: a collection that carries it
+  reports each Analysis's own unit (ieu-b-38's mm Hg), apart from the scale the
+  Store keeps. A blank cell is never filled with the method tier's default:
+  Manifest Generation refuses to resolve that Analysis until an
+  `effect_scale_decisions` row decides it. The legacy adapter writes no blank: a
+  study whose source gives no unit, or one that states no scale (`arbitrary
+  score`, `beta_bolt`, a bare `ratio`), gets the words `not stated`, which is what
+  is known; its stored scale is still the screen's or a reviewed row's. The column
+  has no closed vocabulary and nothing downstream reads it as a scale. Any other
+  unit is kept as written.
+- **Year, sex and the unit as written have no column.** They go beside the table
+  in `<stem>.facts.tsv`.
+- **The trait ontology** is the legacy term when there is one (about a quarter of
+  the studies); otherwise the pipeline's Trait Ontology Mapping looks the label up
+  in the canonical table, and a label it does not hold is `unmapped`.
+
 ## Acquisition Manifest
 
 What acquisition produced for a Source Collection: one row per Analysis it
@@ -346,6 +401,8 @@ file for that Analysis -- an explained absence (see Freeze).
 | `error` | No | The acquisition error, when there was one. |
 | `original_location`, `original_sha256`, `reformat_tool` | No; all three or none | Lineage of a file acquisition changed: the original's path and sha256 and the tool, with its version, that changed it. Only on a ready row. Acquisition changes a file in two cases: a structural change no reader or Column Map can cope with, such as splitting one file into one per Analysis, and filtering it to a release's region policy (#300, below). |
 | `original_bytes` | No; only with lineage | The original's size. It stands in for `original_sha256` only for an original filtered before acquisition checksummed it, and since deleted: Chen 2023's files, filtered by the retired R generator, whose `filter_summary.tsv` recorded each original's size and no checksum. |
+| `fault`, `repair` | No; both or neither, only with lineage | The reviewed source defect and the correction acquisition made in this copy (ADR 0046 §9). `original_sha256` is the input's checksum and `sha256` the corrected copy's; both are required. The original is kept. |
+| `repair_parameters` | Only with `repair`; required in effect for the counted repairs (`linear_0_1`, `neff_z_to_log_or`, `per_genotype_sd_standardised`, `per_genotype_sd_lmor`) | What the copy was made with, from its `repair-source` record, one canonical JSON object bound to the copy by `sha256` (#643): `case_fraction`, and for `neff_z_to_log_or` also `neff_expected`. A `per_genotype_sd_*` copy's factor besides `1/sqrt(2p(1-p))` is `1/sqrt(k(1-k))` or `sqrt(k(1-k))`; a `linear_0_1` copy's factor is `1/(k(1-k))`, so Manifest Generation refuses to resolve a copy whose parameters are not those the reviewed counts give, and refuses one that records none. |
 | `region_policy` | No; only with lineage | The region policy a region-filtered file was filtered to: one JSON object with sorted keys and no spaces, naming `region_policy_id` and `association_coverage` (`signals_only` or `cis_and_signals`), `trans_flank_bp` and `suggestive_lead_min_distance_bp` (whole bases), `significant_p` and `suggestive_p` (in (0, 1]), the QC panel's `resource_id` and `sha256` (every policy keeps one, ADR 0036), and for a cis policy `cis_flank_bp` and the `target` span used (`chromosome`, `start`, `end`). A policy missing any of them, or a cis flank or target on a signals-only one, is refused. |
 | `source_probe_id`, `members` | No; both or neither, only on a ready row | A BESD file set several Analyses share (#291): `location` is the file set's prefix, `source_probe_id` the `.epi` probe this Analysis reads, and `members` one JSON object with sorted keys and no spaces naming exactly `.besd`, `.epi` and `.esi`, each with its `bytes` and lower-case `sha256`. The `bytes` and `sha256` columns are the `.besd` member's and are refused if they are not. Identity and verification are defined once, in the [release metadata schema](../release-metadata-schema.md#besd-file-sets). |
 
@@ -358,6 +415,30 @@ only when every claimant records identical `members` and each `source_probe_id`
 is claimed once in the file set; a member whose size or sha256 differs between
 claimants, or a probe claimed twice, is refused by name. A plain file is still
 one Analysis's, and a file set's prefix may not also be a plain row's `location`.
+
+### Repaired acquisition
+
+A source whose reviewed effect-scale fault cannot be repaired in the Store is corrected in a copy before resolution (ADR 0046 §9):
+
+```sh
+pixi run repair-source reviewed-repairs.tsv --out-dir <repaired files> --jobs 4
+```
+
+The table has exactly `analysis_id`, `source_file`, `repair`, `n_cases`, `n_controls`, `source` and `reason`, with no Analysis twice. `repair` is one of `source_repair.REPAIRS`; the commonest are below. Each row writes `<analysis_id>.h.tsv.gz` and `<analysis_id>.repair.json`. The JSON names the fault, repair, review source and reason, both checksums, the tool version and its row counts. The Acquisition Manifest row for the copy carries the same fault and repair beside its ordinary lineage. The source is never changed or deleted, and an output directory that would overwrite it is refused.
+
+`se_from_p` blanks the reported SE and both interval bounds where beta and a P-value in `(0, 1)` can supply a new SE. It keeps all three where P is zero (including a value that underflows to zero), beta is zero or has no usable effect, or P is missing or invalid; the record counts each case, and no association row is dropped. `per_genotype_sd` divides beta, SE and interval by `sqrt(2p(1-p))` using the row's frequency, and blanks those values where no frequency is usable. `linear_0_1` multiplies them by `1/(k(1-k))`, where `k` comes from positive reviewed case and control counts. The scale-changing repairs refuse a row whose effect is held as an odds ratio.
+
+Three repairs turn effects round for the allele the row states. They change a sign, or invert an odds ratio, and turn its interval round with it; the SE, P-value and frequency stay. `reverse_effects` does so on every row. `reverse_common_allele` is for effects given for the minor allele: it reverses rows whose stated allele has a frequency above 0.52, and blanks the effect from 0.48 to 0.52, where the sample's minor allele isn't known, and where no frequency is usable. `reverse_swapped_z` is for a file whose only effect is a z-score that kept its sign where the GWAS Catalog swapped the alleles: it reverses rows with `hm_code` 6, 8, 11 or 13. Such files need a review each: the signs of variants in strong LD must agree with the sign of their correlation after the repair and not before.
+
+That check compares variants within a study, so it passes a study reversed throughout, and one whose statistic carries no direction (GCST90809456 to 462, where every minor allele's z-score is positive). A review therefore also looks at the share of minor alleles with a positive effect, which is about half in a sound study, and at the correlation with other studies of the same trait.
+
+`beta_in_odds_ratio` is for a file whose `odds_ratio` column holds betas. It renames the column to `beta`. The GWAS Catalog's harmonisation inverts an odds ratio where it swaps the alleles, so on rows with `hm_code` 6, 8, 11 or 13 the column holds 1/beta, and the repair writes -1/value there, for the effect and its interval. It refuses a file with no negative value in the column, or where beta over its SE isn't the P-value's z-score on more than 1% of rows.
+
+`blank_chromosome_x` is for a file whose effects are wrong on chromosome X alone. It blanks the effect, SE and interval there and leaves every other cell, so the engine reads no association on X. It refuses a file with no row on X. GCST005626 needs it: its `odds_ratio` column holds betas on X and odds ratios elsewhere.
+
+Two repairs change a scale by formula (ADR 0046 §9). `z_to_beta` is for a file whose effect is a Z-score: it writes `beta = z/sqrt(2p(1-p)(n + z²))` and `SE = 1/sqrt(2p(1-p)(n + z²))` from the row's `effect_allele_frequency` and its `n` (or `N`), the engine's own z-score formula, so `beta/SE` is the z and P stays. It reads z from `beta` beside an SE of exactly 1 on every row, or, where there is no `beta`, from a `z-score`, `z_score`, `Zscore`, `ZScore` or `z` column beside an SE missing on every row, which it renames `beta`; a duplicate z-score beside `beta` is not read. It refuses any other file, and one whose `|z|` differs from the z of its P by more than 1e-5 in more than 1 row in 10,000; the record gives the form read (`z_form`), the rows compared and disagreeing, and the largest difference. A row with no z, no frequency in (0, 1) or no positive `n` is blanked and counted: a z-less row's SE of 1 is no precision. "Missing" is the engine's missing cells and the Catalog's `#NA`, which the engine's reader takes as it takes any cell that is not a number, as no value (it derives an SE from P for it, as for `NA`); every repair reads `#NA` as no value, without parsing it cell by cell. An infinite SE is a value, and refused. An `effect_scale_decisions` row names it with scale `sd` and no counts, and the Analysis is built `declared_standardised` with `original_effect_scale` `z_score`. `or_to_log_or` is for a harmonised file whose `beta` holds an odds ratio, negated where the alleles were swapped: it writes `beta = sign(beta) ln|beta|` and keeps the SE, which is already on the log scale. A zero `beta` is no odds ratio and is blanked with its SE and counted. It refuses a file with an `odds_ratio` of its own, and one whose median `ln|beta|` is more than 0.05 from 0 (`median_abs_beta` in the record), and one where more than 1% of the converted `|beta|` are under 0.1 (`abs_beta_under_0_1`): an odds ratio is never near 0, and an ordinary beta nearly always is. The share is from real files: GCST002047 has none, 59 of 61 sampled GWAS Catalog `odds_ratio` columns 0.04% or fewer (the other two hold log odds ratios and fail the centring), and 279 of 285 sampled `beta` columns more than 1%, the other 6 failing the centring. Its decision has scale `log_or`.
+
+Several files are repaired at once by a process each, with `--jobs` divided among them: reading files in threads of one process serialised them on its GIL (#643). Those readers stage their copies in directories the command made, and only the command publishes them; one file at a time runs in the command's own thread. An interrupt waits while a staging directory is made or a copy published, and otherwise stops the run where it is: SIGTERM or SIGINT to it, or a reader's death, which fails the run at once and names the file, stops every reader and band worker and removes every staging directory. A worker or reader exits when the process that started it does, even one killed outright. A repeat run takes a version 5 receipt as this version's for the eleven repairs version 6 left as they were (`beta_in_odds_ratio` among them), and a reversal's of any version, with every other check kept and the recorded version left as it is. The 24 Z-score files of OGS-00032 and GCST002047, 327 million rows, take 48 s at `--jobs 112` on 128 cores, with at most 26 GB resident across the processes.
 
 ### Region-filtered acquisition
 
@@ -625,6 +706,43 @@ identity for it, would be guessing about a frozen input. It records each
 receipt's path, sha256 and row count beside the manifest
 (`<out-stem>.meta.yaml`), plus how many Analyses the verification refused,
 which freeze checksums into the inventory's provenance as the pass lineage.
+
+### The legacy OpenGWAS acquisition writer
+
+`src/manifest_generation/providers/opengwas/write_acquisition_manifest.py` writes
+the `opengwas-ieu-ab` manifest (#647). Each study's file is the splice list's
+`source_file`; it is hashed once, and its chain is followed back to the legacy
+GWAS-VCF through the record each step left beside the file it wrote, every link
+checked by checksum:
+
+| Step | Record | Folder |
+|---|---|---|
+| lift GRCh37 → GRCh38 | `<id>.conversion.json` | `gwas-ssf/ieu-ab/` |
+| merge an X-chromosome pair | `<id>.merge.json` (both halves' lifts followed) | `gwas-ssf/ieu-ab-merged/` |
+| drop frequencies | none: the copy is compared with its lifted file, every column but the frequency, which must be `NA` | `gwas-ssf/frequency-dropped/` |
+| fill frequencies from an LD panel | `<id>.frequency.json` | `gwas-ssf/panel-frequency/ieu-ab/` |
+| repair | `<id>.repair.json` | `gwas-ssf/repaired/` |
+
+The records are read first, and each names the files it read and wrote and
+their sha256s. Every distinct file the chains name -- lifted copies, merged
+halves and the original VCFs included -- is then hashed once, across all studies,
+in parallel, and compared with what its records claim: a file that changed since
+a record was written is a `checksum_mismatch` row naming it, a file that is gone a
+`missing_file` row, and a file no record explains an `error` row. Two records
+claiming different checksums for one file are a `checksum_mismatch` too. Hashes
+are kept in a cache keyed by path, size and modification time
+(`/data/opengwasdb/raw/opengwas-ieu-ab/connectors/sha256-cache.tsv`), with each
+frequency drop already compared, so a refresh reads only what changed. The
+frequency-drop comparison streams both files through `pigz` and `cut`, never a
+Python row loop: 100 million rows in about 8 s. The manifest carries one level of lineage
+(the Repaired acquisition and lift cells above): a repaired file names the file it
+repaired, its fault, repair and parameters; a file lifted once and maybe filled
+names its VCF and carries the `lift` cell; a merged file names its first VCF. The
+whole derivation, every step's input and output checksums and its record's
+checksum, is the pass lineage (`<stem>.meta.yaml`), which freeze checksums into
+the inventory. A panel fill recorded before `--fill-gaps` (#649) filled every row.
+`pixi run opengwas-legacy refresh` runs both writers and freezes the inventory
+in a staged set, and points the release config at it only once all are written.
 
 ### eQTLGen (BESD)
 

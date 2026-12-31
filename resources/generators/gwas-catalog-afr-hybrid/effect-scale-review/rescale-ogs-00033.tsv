@@ -1,0 +1,12 @@
+analysis_id	basis	stored_effect_scale	n_cases	n_controls	source	reason
+GCST90271955	linear_0_1	log_or			PMID 37673066	GEMMA LMM on the binary phenotype (Methods), Table 1 OR reproduced; counts: paper
+GCST90320061	undo_sd	log_or	417	3109	PMID 38671320	case-control GWAS, fixed-effect meta, reported as OR; counts: source file
+GCST90320062	undo_sd	log_or	233	3109	PMID 38671320	case-control GWAS, fixed-effect meta, reported as OR; counts: source file
+GCST90432069	label_only	log_hazard			PMID 38453145	GATE frailty model, hazard ratios; counts: GWAS Catalog, events and censored
+GCST90551892	linear_0_1	log_or			PMID 40229280	GEMMA LMM on the binary phenotype; overall and ER-negative ORs reproduced; counts: paper
+GCST90551893	linear_0_1	log_or			PMID 40229280	GEMMA LMM on the binary phenotype; overall and ER-negative ORs reproduced; counts: paper
+GCST90551894	linear_0_1	log_or			PMID 40229280	GEMMA LMM on the binary phenotype; overall and ER-negative ORs reproduced; counts: paper
+GCST90551896	linear_0_1	log_or			PMID 40229280	GEMMA LMM on the binary phenotype; overall and ER-negative ORs reproduced; counts: paper
+GCST90705037	undo_sd	log_or	194	962	PMID 41748071	SAIGE logistic mixed model; counts: source file
+GCST90705041	undo_sd	log_or	148	962	PMID 41748071	SAIGE logistic mixed model; counts: source file
+GCST90705045	undo_sd	log_or	41	962	PMID 41748071	SAIGE logistic mixed model; counts: source file

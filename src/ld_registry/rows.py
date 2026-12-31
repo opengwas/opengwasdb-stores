@@ -52,6 +52,7 @@ COLUMNS: tuple[str, ...] = (
     "issue",
     "notes",
     "default",
+    "access_posture",
 )
 
 #: Each column's type, written out: `text`, `integer` or `real`. The Analysis Catalog's table follows it
@@ -107,6 +108,7 @@ COLUMN_TYPES: dict[str, str] = checked_types(COLUMNS, {
     "issue": "text",
     "notes": "text",
     "default": "integer",
+    "access_posture": "text",
 })
 
 #: STORES.md's LD section: (heading, column), a subset of `COLUMNS`.
@@ -209,6 +211,7 @@ def ld_values(record: Mapping[str, Any]) -> dict[str, Value]:
         "notes": record.get("notes"),
         # 1 for the record that declares itself its ancestry's default, NULL otherwise (#537).
         "default": 1 if record.get("default") is True else None,
+        "access_posture": record.get("access_posture"),
     }
     return {column: values[column] for column in COLUMNS}
 

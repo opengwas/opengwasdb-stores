@@ -1,10 +1,10 @@
 {
   "check": "artifact-root-check",
-  "checked_at": "2026-11-27T09:35:02Z",
+  "checked_at": "2026-12-08T08:02:50Z",
   "host": "app-dc3-ogws-p0.services.bris.ac.uk",
-  "artifact_root": "/data/opengwasdb/stores",
-  "registry_revision": "b6806c08b3c2743cbc6fa798d837675b487e5e47",
-  "registry_dirty": true,
+  "artifact_root": "/data/opengwasdb/stores-0.4.0",
+  "registry_revision": "843ef5b46cb57ee6d30ca110e875e801a9a96dea",
+  "registry_dirty": false,
   "bundles": 24,
   "release_directories": 22,
   "exit_status": 0,
@@ -15,7 +15,7 @@
   "counts": {
     "registered_but_missing": 0,
     "unregistered": 0,
-    "status_disagreement": 3,
+    "status_disagreement": 1,
     "broken_by_label_link": 0,
     "stray_state": 0
   },
@@ -25,23 +25,7 @@
       "name": "status_disagreement",
       "store_id": "OGS-00008",
       "release_status": "candidate",
-      "path": "/data/opengwasdb/stores/OGS-00008/store.opengwasdb",
-      "detail": "the Store is present while the Release Status is `candidate`"
-    },
-    {
-      "category": 3,
-      "name": "status_disagreement",
-      "store_id": "OGS-00032",
-      "release_status": "candidate",
-      "path": "/data/opengwasdb/stores/OGS-00032/store.opengwasdb",
-      "detail": "the Store is present while the Release Status is `candidate`"
-    },
-    {
-      "category": 3,
-      "name": "status_disagreement",
-      "store_id": "OGS-00033",
-      "release_status": "candidate",
-      "path": "/data/opengwasdb/stores/OGS-00033/store.opengwasdb",
+      "path": "/data/opengwasdb/stores-0.4.0/OGS-00008/store.opengwasdb",
       "detail": "the Store is present while the Release Status is `candidate`"
     }
   ]

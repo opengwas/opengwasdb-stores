@@ -1,0 +1,46 @@
+analysis_id	repair	true_scale	n_cases	n_controls	factor	source	reason
+GCST004901	linear_0_1	log_or	13811	26325	4.43072	case and control counts published with the dataset	linear on 0/1: implied SD is 0.974 of sqrt(k(1-k)) (ADR 0046 s9)
+GCST005529	linear_0_1	log_or	10619	15145	4.12737	case and control counts published with the dataset	linear on 0/1: implied SD is 0.955 of sqrt(k(1-k)) (ADR 0046 s9)
+GCST009760	linear_0_1	log_or	152302	256015	4.27586	case and control counts published with the dataset	linear on 0/1: implied SD is 0.978 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-106	linear_0_1	log_or	55907	297408	7.50767	case and control counts published with the dataset	linear on 0/1: implied SD is 1.006 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4809	linear_0_1	log_or	9132	173493	21.051	case and control counts published with the dataset	linear on 0/1: implied SD is 1.003 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4810	linear_0_1	log_or	13879	198523	16.3738	case and control counts published with the dataset	linear on 0/1: implied SD is 1.001 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4874	linear_0_1	log_or	1279	372016	292.868	case and control counts published with the dataset	linear on 0/1: implied SD is 1.003 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4875	linear_0_1	log_or	606	372016	615.889	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4876	linear_0_1	log_or	563	198523	354.619	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4878	linear_0_1	log_or	4552	372016	83.7381	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4912	linear_0_1	log_or	1106	372016	338.365	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4913	linear_0_1	log_or	273	372016	1364.7	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4914	linear_0_1	log_or	1260	372016	297.254	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4915	linear_0_1	log_or	350	372016	1064.9	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4953	linear_0_1	log_or	168	372016	2216.38	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4954	linear_0_1	log_or	2671	372016	141.287	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4955	linear_0_1	log_or	2671	372016	141.287	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4956	linear_0_1	log_or	760	372016	491.497	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4957	linear_0_1	log_or	601	372016	620.997	case and control counts published with the dataset	linear on 0/1: implied SD is 1.005 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4958	linear_0_1	log_or	462	372016	807.231	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4959	linear_0_1	log_or	23694	372016	17.7645	case and control counts published with the dataset	linear on 0/1: implied SD is 1.002 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4960	linear_0_1	log_or	740	372016	504.726	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4961	linear_0_1	log_or	357	372016	1044.06	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4962	linear_0_1	log_or	839	372016	445.406	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4963	linear_0_1	log_or	1218	198523	164.997	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4964	linear_0_1	log_or	50643	372016	9.48198	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4965	linear_0_1	log_or	5657	372016	67.7773	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4966	linear_0_1	log_or	70223	372016	7.4864	case and control counts published with the dataset	linear on 0/1: implied SD is 1.003 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4968	linear_0_1	log_or	494	372016	755.07	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-4969	linear_0_1	log_or	3751	372016	101.188	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-5067	linear_0_1	log_or	954	487331	512.831	case and control counts published with the dataset	linear on 0/1: implied SD is 1.040 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-5141	linear_0_1	log_or	349	459687	1319.16	case and control counts published with the dataset	linear on 0/1: implied SD is 1.004 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-5142	linear_0_1	log_or	6934	329146	49.4895	case and control counts published with the dataset	linear on 0/1: implied SD is 0.995 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-5143	linear_0_1	log_or	95583	329146	5.73396	case and control counts published with the dataset	linear on 0/1: implied SD is 0.911 of sqrt(k(1-k)) (ADR 0046 s9)
+ieu-b-5144	linear_0_1	log_or	133680	329146	4.86834	case and control counts published with the dataset	linear on 0/1: implied SD is 0.944 of sqrt(k(1-k)) (ADR 0046 s9)
+GCST90267270	linear_0_1	log_or	22445	260589	13.6962	cohort prevalence 0.0793, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267276	linear_0_1	log_or	32013	250789	9.96162	cohort prevalence 0.1132, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267278	linear_0_1	log_or	13425	269802	22.1467	cohort prevalence 0.0474, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267279	linear_0_1	log_or	5122	96901	20.9714	cohort prevalence 0.0502, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267288	linear_0_1	log_or	49438	230503	6.87694	cohort prevalence 0.1766, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267289	linear_0_1	log_or	20529	80399	6.1717	cohort prevalence 0.2034, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267298	linear_0_1	log_or	71544	202993	5.18976	cohort prevalence 0.2606, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267299	linear_0_1	log_or	28867	70196	4.84294	cohort prevalence 0.2914, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267300	linear_0_1	log_or	129276	154473	4.03179	cohort prevalence 0.4556, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026
+GCST90267301	linear_0_1	log_or	50740	51475	4.00021	cohort prevalence 0.4964, Supplementary Table 3 of PMID 37106081, times N	linear on 0/1, by the paper and its code; owner, 27 December 2026

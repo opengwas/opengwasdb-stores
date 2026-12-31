@@ -43,6 +43,8 @@ Artifacts live outside git, at a path that is a pure function of the store ID:
   work/analyses.exclusions.json   audit sidecar naming the dropped rows
   work/sparse_regions.tsv    a region-filtered bundle's recorded regions,
                              staged for the build that records them (#459)
+  work/not_imputed.json      a bundle's bound not-imputed table, staged by
+                             the step that reads it, a Hybrid completion (#618)
   records/<step>.json        one per executed step
   store.opengwasdb           the Store Release
   store.opengwasdb.partial   transient staged destination
@@ -57,7 +59,7 @@ Artifacts live outside git, at a path that is a pure function of the store ID:
 <artifact-root>/by-label/   generated symlinks
 ```
 
-`/data/opengwasdb/stores` is the built-in default root; the workflow resolves the real root from configuration (see "Artifact root comes from configuration").
+`/data/opengwasdb/stores-0.4.0` is the built-in default root, as the tracked `ogstores.yaml` names it since #602 (`/data/opengwasdb/stores`, the previous root, is the rollback); the workflow resolves the real root from configuration (see "Artifact root comes from configuration").
 
 ## `release.yaml`
 
@@ -122,6 +124,8 @@ candidate ──> accepted ──> built ──> validated ──> superseded
 - `validated` — Passed `opengwasdb validate`; terminal release step complete. Transitions to: `superseded`, `withdrawn`.
 - `superseded` — Replaced by a newer Store Release. Transitions to: `withdrawn`.
 - `withdrawn` — Retracted/withdrawn release (terminal).
+
+`bundle.RELEASE_STATUS_MEANINGS` says each of these for a reader who sees one on a Store (og-dev-hub's Stores page), in this order; a status added without its meaning fails `tests/bundle/test_status_meanings.py`.
 
 **Buildable statuses** (#247). Phase A builds a bundle only when its Release Status is `accepted`, `built` or `validated`. `accepted` is the human-frozen input the build rests on; `built` and `validated` stay buildable so that a re-run, or a `--config force=1` replacement, still goes through. `candidate`, `superseded` and `withdrawn` are refused, as is a bundle with no valid status. The rule lives in the Release Bundle contract (`bundle.BUILDABLE_STATUSES`, asked through `bundle.is_buildable`, `bundle.build_refusal` and `bundle.partition_buildable`); the Snakefile's `all` target, its `onstart` check and the release entry point all ask it rather than restating it. A candidate's refusal says how to accept it; a superseded or withdrawn release never returns to `accepted`, so a replacement is a new Store Release.
 
@@ -218,7 +222,7 @@ input of any Clumps or validation step that uses it.
 when it clumped nothing, which is recorded as null. The runtime guard probes `clump` like
 any command a scheduled plan names.
 
-A Reference-Completed release completes its own Store under its id (ADR 0037). It is the same file plus a `complete` block, with `completion_state: reference_completed` and no `derived_from`: the `build` block builds and publishes the Observed-Only Store, and the `complete` block then completes that published Store and replaces it. The recipe names no Store path, because completion's source is the id's own Store path. `bundle.check()` requires both blocks of such a bundle and names the one that is missing. `plan()` plans it for every layout (`plan.py` below). A Ragged release's `complete` options must name the `ld-panel` and `ancestry` it completes against, and the Observed-View Check is given both (below). A bundle that carries `sidecars/sparse_regions.tsv` records those regions in its Store: `plan()` gives the table to its build step as `--regions`, and refuses a `build` option that renders the same flag (#459, opengwas/opengwasdb#430). The completion phase takes no such flag: it reads the `regions.tsv` the build kept. A bundle that records none plans exactly as it did before #459.
+A Reference-Completed release completes its own Store under its id (ADR 0037). It is the same file plus a `complete` block, with `completion_state: reference_completed` and no `derived_from`: the `build` block builds and publishes the Observed-Only Store, and the `complete` block then completes that published Store and replaces it. The recipe names no Store path, because completion's source is the id's own Store path. `bundle.check()` requires both blocks of such a bundle and names the one that is missing. `plan()` plans it for every layout (`plan.py` below). A Ragged release's `complete` options must name the `ld-panel` and `ancestry` it completes against, and the Observed-View Check is given both (below). A bundle that carries `sidecars/sparse_regions.tsv` records those regions in its Store: `plan()` gives the table to its build step as `--regions`, and refuses a `build` option that renders the same flag (#459, opengwas/opengwasdb#430). The completion phase takes no such flag: it reads the `regions.tsv` the build kept. A bundle that records none plans exactly as it did before #459. A bundle that carries `sidecars/not_imputed.json` gives it to its Hybrid completion as `--not-imputed` (#618); see [Not-imputed table](#not-imputed-table).
 
 ```yaml
 store_id: OGS-00043
@@ -266,10 +270,22 @@ and `registry_root=...` values. Set `OPENGWASDB_SERVING_ARTIFACT_ROOT` to the
 Artifact Root in use and `OPENGWASDB_SERVING_REGISTRY_ROOT` to the `stores/`
 directory of its registry checkout. The two environment variables describe
 the protected deployment and require `--stage` on the operator command.
+A staged release, rewrite or Increment is also held to the serving
+deployment's identity history, read only (`release_identity.serving_history`,
+#627): it cannot claim a `release_id` that serving has registered, serves
+live or has archived, and refuses when that history cannot be read. A staged
+rebuild of a served release therefore declares its `release_revision`.
 
 The staged Artifact Root holds Stores and records under their usual
 `OGS-xxxxx/` paths. The separate staged checkout holds the Release Bundles
-and Snakemake metadata. Before taking locks, the entry point resolves aliases
+and Snakemake metadata. Every Snakemake the entry point starts for a staged
+run, its dry run and its metadata cleanup included, is given `--directory`
+and `--persistence-backend-db-url` naming that checkout and the database
+Snakemake's built-in backend would use there (`release.staged_history_options`,
+#618). Snakemake reads a profile's settings as defaults that its command line
+overrides, so a profile inherited through `SNAKEMAKE_PROFILE` or a workflow
+profile cannot move the history elsewhere. The backend a profile selects, file
+or database, is kept. A run that is not staged is unchanged. Before taking locks, the entry point resolves aliases
 and symlinks, checks both possible serving checkout locations when the
 serving registry is linked elsewhere, and refuses paths that escape the
 staged trees. It checks the selected Store Releases, their lineage parents,
@@ -306,6 +322,23 @@ Every step's subprocess runs with `TMPDIR`, `TMP` and `TEMP` set to `<artifact r
 Other unrecognised or invalid flags fail in the CLI argument parser in milliseconds, before any expensive work. That is the intended validation mechanism: the schema is enforced once, where it is defined.
 
 `plan()` composes only the arguments that are the registry's own facts — store identity, the derived build manifest path, and artifact paths. Everything else comes from `options`.
+
+### Not-imputed table
+
+`release_policy.not_imputed` (#618, [release-config.md](release-config.md)) names the Analyses a Hybrid completion leaves Observed-Only, each with its reason: a JSON object of `analysis_id` to reason, the engine's `complete-hybrid --not-imputed` file contract. Manifest Generation carries it as `sidecars/not_imputed.json` and binds its sha256 in `build.yaml` (`not_imputed: {sha256}`, [the Build Recipe](../release-metadata-schema.md#buildyaml)). It is declared apart from `sample_size_column_exclusions`, and neither is inferred from the other.
+
+**The declaration decides the route, not the path.** A bundle *declares* a table when it carries the sidecar or binds one (`bundle.declares_not_imputed`); one without the other is refused by name. Only for a declared table is `<artifact root>/<id>/work/not_imputed.json` (`paths.not_imputed_path`) the staged carried copy. A recipe that declares none may still name a file of its own through `complete.options.not-imputed`, at that path or any other. That file is an ordinary input everywhere: the plan passes it through, the workflow schedules on it and never stages over it, an Increment's completion keeps it, and preflight and `register` hold it to the producer's evidence like any other input. `step_input` gives it to Snakemake beside the reference pins for a completion from its own build phase and for a two-id child (`explicit_not_imputed`), whose record predecessor otherwise stands for everything else they read. So changed content with a newer mtime schedules that completion and its tail, and nothing else. A deleted file is treated as Snakemake treats any deleted input of a recorded job, a reference pin's included: it schedules nothing by itself, and a run that schedules the completion is refused naming it. No committed bundle sets `complete.options.not-imputed`. A recipe recorded with one before this, whose completion's input set did not name the file, would have that completion rescheduled once under the default `input` trigger, which the published guard refuses unless forced. With a declared table, `plan()` refuses a `complete` option that renders the same flag.
+
+- **Plan.** A declared table's completion phase `complete-hybrid`, or a two-id child's, gets `--not-imputed <staged path>` after the rendered `complete` options, with that path among the step's inputs. The build phase plans exactly as it would without the table. `plan()` refuses a table without its binding or a binding without its table, an entry that is not a regular file inside the bundle, and a completion command that takes no `--not-imputed`, such as `complete-dense`. `bundle.check()` also compares the bytes with the binding, reads them by the file contract (`bundle.read_not_imputed_table`, not an engine import), and refuses a name the release does not build.
+- **Workflow.** The table is a checked part of its Release Bundle, not a Snakemake input, and has no rule of its own. Neither the staged path nor the bundle's sidecar is in the completion's input set, so the input set Snakemake records is the same whether the bundle declares a table or not. The Snakefile's `get_steps` holds the table to its binding wherever the release is planned, dry runs included (`resources.verify_not_imputed`). It is checked there because Snakemake sets aside an input-function error for a job whose output exists, but never one raised while it plans the requested release's register job. Before a step whose inputs name the staged path runs, the `step` rule's existing pre-run check (`check_staged_column_map`) checks and stages the bound bytes again (`resources.stage_not_imputed_for_step`). The rule's own body is unchanged: Snakemake records a rule's code under its default `code` trigger, so a changed `step` body would reschedule every release recorded before it.
+- **Retry and register.** Preflight, onstart and `register` compare the table digest that the producer's evidence records with the binding now (`release_identity.require_bound_not_imputed`), without reading the staged copy again. So a regenerated declaration, its table and binding both changed, does not let an older result be reused or registered. An interrupted completion restaged from it is refused, because its inputs are not the content it started from.
+- **Increment additions.** The parent's table describes the parent's Analyses, and it is checked against its binding before anything is planned. An Increment whose admitted Analyses it does not name is planned without it: no `--not-imputed`, and the staged path is not an input. One that admits a name it holds is refused by name, because the parent's decision is never copied to an Analysis built anew. An Increment's `analyses.tsv` takes the parent's header, so a parent's `sample_size_column_exclusion_reason` column is kept, blank for rows with no exclusion.
+- **Increment drops (ADR 0045 §2).** An accepted drop of a named Analysis takes its entry out of the active table in the same fold that makes its row an excluded audit row. `increment.fold` rewrites the table and rebinds it in `build.yaml` in place, keeping every other byte. Dropping the last name removes both the table and the binding (`increment.fold_removals`, which only ever names `sidecars/not_imputed.json`). The amendment check folds and checks a scratch copy, and publication folds the staged copy that the existing bundle exchange swaps in, so recovery compares the folded files as before. The predecessor's table remains in the bundle's history. A drop of an unnamed Analysis leaves both files byte for byte.
+- **Successive Increments (ADR 0045 §§1, 5, 7).** The original completion record is kept, and it still names the staged table. So the publication records each change its fold makes to the declaration, in the same transaction: `not_imputed: {sha256_before, removed, sha256_after}` in the Increment Bundle's `published` block and in the register record's `increments` entry (`increment.not_imputed_change`). The amendment walk compares a later plan with the original record through that evidence (`amendment._not_imputed_lineage`). It is read only from a live lineage, the `increments` list of a successful register record. Each entry's evidence must equal its published declaration's, name only Analyses that Increment drops, and start from the binding the previous change left. A gated completion's own evidence, when it names the staged table, must be the declaration the first change replaced.
+  - Once the last name is dropped, the recorded `complete` argv may differ from the plan by exactly `--not-imputed <staged path at the record's root>`, and by nothing else. The bundle must then declare no table, and the plan must name no `--not-imputed`, at any path.
+  - The ordinary unforced release schedules no job after the drop, and the completion's receipt is kept. Its Snakemake history is kept unless the recovery case below clears it. Because the table was never in the completion's recorded input set, Snakemake's default triggers find nothing changed, whichever backend recorded the history and whichever profile is in force when the drop is published or recovered (`TestTheWorkflowSettlesAfterTheLastNamedDrop`). The Increment route itself writes no Snakemake history. When the ordinary release finishes an interrupted Increment publication, it clears the metadata of the records `release.publication_outputs` names, as it does for every publication (`release.finish_publication`, #195). That is the publication register's own entry. If the register record carries an earlier `post_additions` block (ADR 0044), the list also includes that register's inputs, `complete.json` among them. Their Snakemake metadata is then cleared too, but the producer record itself is kept. This selection predates #618, and the generated table adds no cleanup of its own. A forced run, and a changed input of the completion, still schedule it.
+  - While a table remains, `build.yaml` must bind the bytes the last change left. A table restored or rebound under the same filename, or removed with no publication recording it, is refused as a recipe change.
+  - An Increment that changes no declaration records nothing and leaves the evidence as it was, so later unrelated Increments keep it. A history with no evidence, an unrelated drop, a removed explicit `complete.options.not-imputed`, and a forced rebuild (whose register record has no `increments`) are compared exactly as before. The register's argv drift check is unchanged.
 
 ### CPRA reference inputs
 
@@ -346,6 +379,163 @@ identifier and a store found on disk joins directly back to its registry record.
 `plan()` does not read Store Family for any purpose. Reference Completion takes
 only the child `--release-id` and preserves the source Store identity, as defined
 by the upstream completion interface.
+
+`ogstores.release_identity` allocates every `--release-id` (#627). A Build
+Recipe that declares `release_revision: N` (a rebuild whose content may
+change) passes `<store_id>-rN`, and `<store_id>-rN-completed` for the Store it
+completes itself; no recipe option may pass a second `--release-id`. The
+Store and Analysis IDs are kept, and a served `release_id` is never claimed
+again (ADR 0045, amendment of 17 Dec 2026).
+
+- **Agreement.** `register` holds the phase's Store to its plan: the
+  Store-producing record ran with exactly the planned `--release-id`, and
+  `opengwasdb info` reports that `release_id`, the Store id, the same id for a
+  Hybrid's Dense Component, and, for a completion, the build phase's id as
+  `provenance.source_release_id`. `observed.release_id` records the id `info`
+  reported. The publication marker carries the staged Store's verified id and
+  fingerprint, and recovery publishes the staged Store only while `info`
+  still reports both. A corrected rebuild (one declaring `release_revision`)
+  also binds the engine's digest of every byte (`info --content-digest`) to
+  the marker, whatever made it, since the fingerprint misses a same-size
+  change; it is refused under an engine without the digest. The digest reads
+  every byte of the Store at register and again on recovery, so it costs one
+  full read each time, as a gated completion's does; other publications keep
+  the fingerprint alone. When a crash left the staged Store already renamed into
+  place, recovery verifies the live Store against the marker in the same way
+  before it moves anything else or writes any record, and otherwise stops,
+  keeping the marker, the set-aside Store and the registry's record as they
+  are.
+- **Collision.** Before anything is replaced, `register`, `publish-rewrite`
+  and an Increment refuse a `release_id` the Store has served: in the
+  registered Validation Record (its `observed`, `rewrite`, `increments` and
+  `post_additions` ids before any inference), as the live Store's own id at
+  its canonical path whatever the registry's record says or lacks, in an
+  archived one under `replaced/<UTC>/`, or as an archived Store's own id. A
+  live Store `info` cannot name an id for, and an archive without a readable
+  `validation.yaml`, refuse: missing history is never read as none. Under
+  `--stage` the serving deployment's history counts too (below). An
+  Increment, which identifies its live parent with the engine it records,
+  is held to that answer rather than a second reading. There is no exception for unchanged
+  content: the engine's fingerprint covers file sizes and metadata, not
+  every byte. An in-place addition (ADR 0044) keeps its release's id, so its
+  staged copy must report the published Store's.
+- **Producer evidence.** `complete-hybrid` must apply the reference-N rule
+  #587 rules (`release_identity.INTENDED_RULES`). The workflow's `get_steps`
+  binds it and every later step of its phase to that rule
+  (`release_identity.bind_evidence`), and each step records its evidence in
+  its own record (`evidence`), taken from its own run, never from the Store
+  or the validator:
+  - The completion starts only under an engine the review receipt,
+    `docs/data/reviewed-producers.json` (`release_identity.REVIEW_RECEIPT`),
+    names for the rule. Each review there names one full engine commit, the
+    rule, what was reviewed, and where its evidence can be read publicly, and
+    is marked `confirmed` (`by`, `at` and `where`, the public comment holding
+    the owner's confirmation); a review without that mark, as one prepared
+    for the owner is, names no engine, and neither does the receipt holding
+    it (`ogstores.engine.confirmation_problem`). The same mark holds each review in
+    `docs/data/reviewed-resolvers.json`, where it is not part of the
+    `sha256` an Increment records, so confirming a review moves nothing an
+    Increment declared. A review of a new build is appended and names only
+    the new pair, never shadowing one an Increment recorded. The
+    receipt is read strictly, and one that is missing, not its schema's JSON,
+    or holding an entry without a full commit or any evidence names no engine,
+    so every gated completion refuses. `pixi.lock` says which engine runs,
+    never which is reviewed: a pin move to an engine no review names refuses
+    until its review is recorded, and so do opengwasdb `45ea0397`
+    (#587's first merge), `2c068160` (#579's merge carrying the rule, without
+    the digest) and `6d105a51` (the pin before #627). Today the lock follows
+    #579's integration branch, at the merge the receipt records; it returns
+    to `main` with #579's merge, after the release pin is reviewed. It also
+    starts only when
+    every planned input's content can be read. Its planned inputs, whether
+    it completes its own Store or, as a two-id child (`derived_from`),
+    another id's, are the
+    published Store, the LD panel its `--ld-panel` names (the one path the
+    `complete` options must pass it), the file of Analyses its
+    `--not-imputed` leaves Observed-Only when one is declared
+    (`CommandSpec.path_options`) or the bundle carries one (the staged
+    `work/not_imputed.json`, #618), and its CPRA references: a Store's content
+    is read through
+    `opengwasdb info --content-digest` (`opengwasdb-store-content-sha256-v1`,
+    every byte), any other input's from its own bytes, refusing links,
+    special files and anything unreadable. Either refusal comes before the
+    stale staged Store is cleaned up, so nothing is deleted.
+  - After it succeeds, its inputs must read the same again, and its record
+    states the rule, the engine its record ran, the planned and executed
+    argv, the inputs' content and the staged Store's digest. Otherwise the
+    step fails, keeping its output.
+  - Each later step of the phase reads the staged Store's digest before it
+    runs, and the content of its own planned inputs (the LD Stores
+    `post.ld_stores` maps, the references it validates against, a variant
+    list), refusing to start without either. It records what it received,
+    what it left and those inputs, which must read the same after it
+    succeeds. Every LD Store a step is given is one of its planned inputs;
+    only CPRA recipes are scheduled on them (`reference_inputs`), so the
+    dependency graph of other recipes is unchanged.
+
+  `register` accepts the phase only on that chain, read against the plan
+  (rule, command, argv and inputs are the plan's, never a record's): the
+  producer's engine is reviewed, its inputs read the same now, each step
+  received what the one before it left and its own inputs read the same
+  now, and the staged Store's digest now is what the last step left. An LD
+  panel or LD Store changed at the same path therefore refuses; a forced
+  rerun of `complete` (`--forcerun` of its record, as `--config force=1`
+  passes) completes again from the panel as it is. The digest then binds the publication marker,
+  and recovery reads it again, since the fingerprint does not see a
+  same-size byte change. The release preflight holds a staged Store to the
+  stages that have succeeded, whatever any register record lists; with
+  nothing staged there is nothing to reuse. A step record succeeded only
+  with `success: true` and exit code 0, and failed with `success: false`;
+  one that says neither plainly (`success: 1`, a boolean or missing exit
+  code) refuses at register and at the preflight
+  (`release_identity.record_succeeded`). The producer's engine is checked
+  before its evidence, so a completion record from before the evidence
+  existed, such as OGS-00011's under engine `45ea0397`, is refused for that
+  engine, its argv matching the plan's notwithstanding, and its output is
+  kept. An engine without the digest
+  cannot evidence a Hybrid completion, which then refuses. Equal digests say that two snapshots hold the same bytes,
+  not that the bytes are right: that is the validation's, and
+  opengwas/opengwasdb#596's. Observed-Only builds, Dense completions,
+  in-place additions and rewrites, which do not run through `get_steps`, are
+  not bound.
+- **Resume.** A `complete-dense` start record names its inputs' content as
+  far as it can be read (`input_evidence(strict=False)`): a file's own
+  bytes, and a Store's digest when the engine gives one, otherwise `null`.
+  A resume refuses, keeping the checkpoint, when any input reads
+  differently now, an input no longer read included. Under today's engine,
+  then, a Dense resume checks its other inputs and resumes as before. A
+  start record written before #627 names no inputs and is judged as before.
+- **Lookup.** `release_identity.read_pinned` is a context manager: within
+  its block it gives the live or archived Store a pinned `(store_id,
+  release_id)` names, as `info` reports it, and the path is valid for that
+  block only. The live Store wins; an archive an in-place addition replaced
+  gives way to its later state; none, or two unrelated Stores, refuse. For
+  the whole block it holds that Store's existing release lock
+  (`paths.release_lock_path`) shared (`release.held_shared`), so no run,
+  publication, Increment, rewrite or recovery of that Store, each of which
+  takes it exclusively, can start; readers share it. Like every release
+  lock it is tried, never waited for: a run holding it refuses the read,
+  and a reader holding it makes that run refuse with "in progress". It takes
+  no other lock and no other Store's, so the lock order (an Increment's
+  private lock before the release lock) is unchanged. A pending
+  `publication.json` or a `.backup` refuses the read, since a publication
+  may be part-way; and if the Store's directory is not the one resolved when
+  the block ends, what was read is refused. A Snakemake register job holds
+  the same lock exclusively while it publishes
+  (`release.held_for_registration`): run directly, it takes the lock itself,
+  so a pinned read refuses it as "in progress"; under the entry point, which
+  holds the lock for its whole run and passes it to Snakemake, the job
+  checks that the lock is held and does not take it again, which would
+  refuse itself. Only synthetic clients use it here; the API service's
+  pinned lookup is downstream (ogdb-api#308).
+- **Interrupted publication.** Recovery is manual and confined to the
+  interrupted Store (ADR 0045, amendment of 17 Dec 2026): `complete_publication`
+  for that Store id, which never touches another Store's files or the
+  catalogue. While the replaced Store waits as `.backup` under its marker, a
+  pin of the release it served is not read, and fails clearly; once recovered, it
+  resolves to the archived Store. Another Store published meanwhile keeps its
+  catalogue row, and the catalogue is rebuilt forward from the registry as
+  it then stands: no version is rewound or removed.
 
 The Release Bundle's source-natural `label` is display/provenance metadata, not
 identity. The current `opengwasdb` CLI cannot populate the manifest's free-form
@@ -434,7 +624,28 @@ a registered parent needed for lineage resolution), never opens a Store, never
 stats a source path, and never inspects any Release Artifact. The
 `pixi run bundle-check` task discovers and checks every directory under
 `stores/`, and CI runs that gate explicitly so a newly committed bundle cannot
-bypass the contract.
+bypass the contract. For an open Increment it also reads the Resolution
+Receipts behind its rows, by their recorded sha256, and finds a receipt the
+Work Root no longer holds in the Resolution Areas under the resolution root:
+`--resolution-root`, else `OPENGWASDB_RESOLUTION_ROOT`, else `ogstores.yaml`.
+Generation and `emit` (also `emit --increment --from`) look in the same Areas.
+It refuses a candidate or accepted Store Release, and an open Increment, whose
+rows were rendered under reviewed decisions (exclusions, scale, hits, direction)
+that the release config has since changed; a built release and a published
+Increment are history and are not compared. `pixi run publish-increment` and
+`pixi run release` (and `release-dry`) run the same check first, through one gate
+(`manifest_generation.render_gate`), before they hand over to
+`ogstores.publish_increment` or `workflow/release.py` and before anything is
+written or Snakemake starts: a decision made after acceptance, which changes no
+accepted byte, is not published past, on a first build, a dry run, a staged retry
+or `--config force=1` alike. A built release, which a forced rebuild rebuilds from
+its own published rows, an Increment publication whose Store is already swapped,
+and `--recover-publication` or `--resolve-snapshot` are handed over unchecked.
+These checks need the Resolution Receipts. On a host with no resolution root at
+all, as in CI, which has no `/data`, `bundle-check` does not run them: it prints an
+`UNCHECKED` line naming them for each bundle and passes, since `emit`, the gate and
+publication run them and refuse what they cannot check. Where the root exists, a
+missing or altered receipt fails `bundle-check` as before.
 
 `summarise` reads only the loaded bundle's `analyses.tsv` and derives admission
 counts (manifest, admitted, excluded) plus first author, publication PMID,
@@ -481,8 +692,8 @@ Given the `build.yaml` above it returns four `Step`s, each holding an argv plus 
 
 ```python
 [Step(name="build",    argv=["opengwasdb", "build-dense-vcf",
-                             "/data/opengwasdb/stores/OGS-00042/work/analyses.tsv",
-                             "/data/opengwasdb/stores/OGS-00042/store.opengwasdb",
+                             "/data/opengwasdb/stores-0.4.0/OGS-00042/work/analyses.tsv",
+                             "/data/opengwasdb/stores-0.4.0/OGS-00042/store.opengwasdb",
                              "--store-id", "OGS-00042", "--release-id", "OGS-00042",
                              "--source-reader-capability", "opengwasdb.finngen-r13",
                              "--source-assembly", "hg38",
@@ -529,7 +740,7 @@ A `reference_completed` release with no `derived_from` completes its own Store u
 
 `completion-observed-view-check` is the Observed-View Check (opengwasdb `check-observed-view`, [ADR 0037](../adr/0037-reference-completion-replaces-its-store.md) Decision 2): `opengwasdb check-observed-view <published Store> <staged Store> --seed 20261021 --n-random 1000 --output <work dir>/observed-view-check.json`. Its first Store argument is the published one (`published_store_arg` 2), which staging leaves alone, and the second the staged one, rewritten to `.partial`. The seed is one fixed default for every release, the ADR's benchmark seed; there is no `build.yaml` option for it. The verdict is the command's stdout, so it is the step's record; the same JSON is written to `work/observed-view-check.json`, not to `records/`. A non-zero exit fails the step, so `completion-register` never runs and the Observed-Only Store is not touched: exit 1 (a mismatch) is reported with the failing counters and their counts and the path of the verdict, exit 2 (a refusal, which prints no verdict) as a refusal with the command's stderr. Every such message names the verdict's path, `<artifact root>/<id>/work/observed-view-check.json`; the counts include the axis ones (`parent_rows_unmapped`, `order_preserved`, `analyses_identical`), a counter the verdict holds as `null` is named `unchecked` (a part the check did not compare, which a runtime since opengwasdb#375 writes instead of 0; the reader takes either runtime's verdict), a Hybrid verdict's counters keep the name of the part that counted them (`dense.`, `overflow.`, `crossovers.`, opengwasdb#295; a crossover is a source Overflow association whose ALID becomes a Dense row on completion, opengwasdb#99), a failure of a part the message does not know is named without a count, and a stdout that holds no decodable verdict is reported as "verdict unreadable" with the reason and the start of stdout. Snakemake removes a failed job's record by contract, so a failed check leaves no record: its verdict is that file, and the fixed seed makes it exactly reproducible from the same staged Store. The evidence of a swap is the passing check's record: `completion-register` refuses to publish without it, and archives a copy of it with the swap (below). A runtime without the command refuses a release that completes its own Store before anything is written (`resources.verify_observed_view_check_for_releases`, called from the entry point's dry run and run and from the Snakefile's `onstart`, as the Indexed Variant Subset guard is), naming the command and the runtime pin.
 
-Every completion-phase record name differs from every build-phase one, so both phases' records stay in `records/` once the completed Store replaces the Observed-Only Store. The first step keeps the name `complete`, so `register` still accepts the resume of its command (`complete-dense-resume`, `complete-hybrid-resume` or `complete-ragged-resume`) substituted for it. Dense, Hybrid and Ragged releases are all planned this way. A Hybrid release's completion phase is a Dense one's with `complete-hybrid` in place of `complete-dense`: a declared Indexed Variant Subset is built on the completed Dense Component, and the check is the same step with the same argv, since `check-observed-view` reads the layout from the two Stores (opengwasdb#295). A Ragged release's completion phase is `complete-ragged`, `completion-validate` and the check. Neither command is given the regions: the build recorded them in the Store as `regions.tsv`, completion reads that file, and the completed Store carries it forward (#459, opengwas/opengwasdb#430). The check therefore compares a pair that both know their regions, and fails any row completion added outside them. `complete-ragged` builds the Top-Hit Index inline and writes the format-0.2.0 `by_variant` index, which `validate` audits, so neither has a step of its own, and a Ragged Store has no overview and no Indexed Variant Subsets. Its check samples whole Analyses rather than chunk-rows and rebuilds each one's retained regions from the LD panel, so the step also passes `--ld-panel` and `--ancestry` with the `complete` block's values, rendered as `complete` renders them, before `--output` (opengwasdb#296). `plan()` refuses a Ragged bundle whose `complete` options leave either out, naming it (`CommandSpec.check_options`). The check refuses a Ragged pair without the panel, so a check that cannot verify the regions is never planned to gate the swap. Neither command needs the ancestry, which `complete-ragged` defaults to `EUR` and the check reads from the completed Store; the registry requires it declared so that a silent default cannot complete a non-EUR Store against the wrong panel, and the check then cross-checks it against the completed Store's record. The check compares observed SE exactly. From opengwasdb `v0.6.2`, `complete-ragged` codes SE stored as `int8_residual` against the source's `se_coefficients`, so observed SE comes through completion exactly (opengwas/opengwasdb#301); before it, completion refit that model, which on real data moved observed SE, and such a Store failed the check. A two-id child (`derived_from`) plans exactly as before. The goldens are `tests/plan/golden/OGS-00003-single-id-completed.json`, OGS-00003's recipe with a `complete` block, whose build phase is OGS-00003's own golden, `OGS-00011-single-id-completed.json`, OGS-00011's Hybrid recipe with a `complete-hybrid` block, and `OGS-00006-single-id-completed.json`, OGS-00006's Ragged recipe with a `complete-ragged` block.
+Every completion-phase record name differs from every build-phase one, so both phases' records stay in `records/` once the completed Store replaces the Observed-Only Store. The first step keeps the name `complete`, so `register` still accepts a `complete-dense-resume` substitution for it. Dense, Hybrid and Ragged releases are all planned this way. A Hybrid release's completion phase is a Dense one's with `complete-hybrid` in place of `complete-dense`: a declared Indexed Variant Subset is built on the completed Dense Component, and the check is the same step with the same argv, since `check-observed-view` reads the layout from the two Stores (opengwasdb#295). A Ragged release's completion phase is `complete-ragged`, `completion-validate` and the check. Neither command is given the regions: the build recorded them in the Store as `regions.tsv`, completion reads that file, and the completed Store carries it forward (#459, opengwas/opengwasdb#430). The check therefore compares a pair that both know their regions, and fails any row completion added outside them. `complete-ragged` builds the Top-Hit Index inline and writes the format-0.2.0 `by_variant` index, which `validate` audits, so neither has a step of its own, and a Ragged Store has no overview and no Indexed Variant Subsets. Its check samples whole Analyses rather than chunk-rows and rebuilds each one's retained regions from the LD panel, so the step also passes `--ld-panel` and `--ancestry` with the `complete` block's values, rendered as `complete` renders them, before `--output` (opengwasdb#296). `plan()` refuses a Ragged bundle whose `complete` options leave either out, naming it (`CommandSpec.check_options`). The check refuses a Ragged pair without the panel, so a check that cannot verify the regions is never planned to gate the swap. Neither command needs the ancestry, which `complete-ragged` defaults to `EUR` and the check reads from the completed Store; the registry requires it declared so that a silent default cannot complete a non-EUR Store against the wrong panel, and the check then cross-checks it against the completed Store's record. The check compares observed SE exactly. From opengwasdb `v0.6.2`, `complete-ragged` codes SE stored as `int8_residual` against the source's `se_coefficients`, so observed SE comes through completion exactly (opengwas/opengwasdb#301); before it, completion refit that model, which on real data moved observed SE, and such a Store failed the check. A two-id child (`derived_from`) plans exactly as before. The goldens are `tests/plan/golden/OGS-00003-single-id-completed.json`, OGS-00003's recipe with a `complete` block, whose build phase is OGS-00003's own golden, `OGS-00011-single-id-completed.json`, OGS-00011's Hybrid recipe with a `complete-hybrid` block, and `OGS-00006-single-id-completed.json`, OGS-00006's Ragged recipe with a `complete-ragged` block.
 
 This is the entire adapter layer. It replaces `workflow/phase.py`, `workflow/model.py`, `release_plan.py`, `release_manifest.py`, `metadata_resolution.py` and `catalogue_coverage.py` (~4,100 lines on PR #105).
 
@@ -610,6 +821,10 @@ the operator's run of the rewrite as a step, runs the planned `validate` step on
 the staged release, and publishes it through `register.complete_publication`.
 See Safety, *Publishing a rewritten release*.
 
+### `recomplete.py`
+
+Completes a published Dense or Hybrid release again from its own observed associations, with no rebuild from source ([ADR 0037](../adr/0037-reference-completion-replaces-its-store.md), amendment for stores#665). `recomplete(store_id, registry_root=, artifact_root=, lock=, dry_run=, start_afresh=)`; the caller holds the release's run lock, as `main` does. See Safety, *Completing a completed release again*.
+
 ### `post_additions.py`
 
 Adds the post steps a published Store's recipe declares and its records lack
@@ -620,10 +835,26 @@ through `staged_publication`. Its `current()` is the one check, shared with the
 Snakefile, that a release it published is up to date. See Safety, *Adding
 missing post steps to a published Store*.
 
+### `publish_correction.py` and `correction_review.py`
+
+Publishes a same-ID correction the owner accepted, staged beside the published
+Store (#626, #619, ADR 0045's amendment of 17 Dec 2026), run by
+`pixi run publish-correction`. `correction_review` reads every release in the
+correction's lineage once through `opengwasdb info --fingerprint
+--analysis-map`, the candidate with `--content-digest`, and holds each
+Analysis map to the one its source, drop list and Increment manifest give.
+It then holds the Release Bundle to the physical release by id. The route
+validates the candidate and publishes it through `staged_publication`. It
+never imports the in-memory rehearsal, `correction.py`. See Safety,
+*Publishing an accepted same-ID correction*. The same route publishes a
+release `opengwasdb rescale-effects` wrote, reviewed without reading a plane
+(`correction_review.review_rescale`, `rescale_row_errors`, `read_back`): see
+*Publishing an accepted effect-scale correction*.
+
 ### `staged_publication.py`
 
-The publication lifecycle `publish_rewrite.py` and `post_additions.py` share
-(#533, #528): snapshot `records/`, stage the candidate at `.partial`, run the
+The publication lifecycle `publish_rewrite.py`, `post_additions.py` and
+`publish_correction.py` share (#533, #528, #626): snapshot `records/`, stage the candidate at `.partial`, run the
 mode's work, write `publication.json`, finish it. Its rollback undoes the
 staging, keeps the mode's evidence in `work/` and restores `records/`, shielded
 from Ctrl-C and SIGTERM. `Interrupted` names the state an interruption left.
@@ -670,7 +901,7 @@ direct `snakemake` run. See [the release runtime](../runtime.md).
 
 **Only buildable bundles are built** (#247). Before any of the stages above, a registered release named as a target whose Release Status is not buildable (see *Buildable statuses*) is refused, before any lock is taken or anything is written; an unregistered id still gets the Snakefile's "Unknown Store Release ID" guidance. The refusal names the status and, for a candidate, how to accept it. `all`, and an invocation naming no release, means every registered release that is buildable; the entry point lists each one it leaves out, with the reason, and so does `--dry-run`. A named child can schedule its unbuilt parent, so once the dry run lists the jobs, every scheduled release is checked the same way, before the snapshot or any build work.
 
-The entry point accepts only release ids or `all`, `--config key=value`, `--cores`, `--dry-run`, `--keep-going`, `--rerun-incomplete`, `--stage`, and `--resolve-snapshot restore|delete` (below). Anything else is refused before anything is written, including `--no-hooks`, `--touch`, `--forceall`, `--nolock`, `--ignore-incomplete` and `--snakefile`. `release_run` is reserved for the entry point. `--dry-run` writes nothing: it prints Snakemake's plan and what the guard would do.
+The entry point accepts only release ids or `all`, `--config key=value`, `--cores`, `--dry-run`, `--keep-going`, `--rerun-incomplete`, `--stage`, `--resolve-snapshot restore|delete` and `--recover-publication` (below). Anything else is refused before anything is written, including `--no-hooks`, `--touch`, `--forceall`, `--nolock`, `--ignore-incomplete` and `--snakefile`. `release_run` is reserved for the entry point. `--dry-run` writes nothing: it prints Snakemake's plan and what the guard would do.
 
 **Two runs never touch one release at once** (review round 3 of #196). Each run holds an exclusive `fcntl.flock` on `<artifact-root>/.release-locks/<ID>.lock` for every release it touches, from recovery through settlement. `--resolve-snapshot` holds it too. The lock is per release, not per artifact root, because a release build can run for hours, and one lock per root would stop every other release meanwhile. Locks are only ever tried, never waited for, so two runs cannot deadlock. The lock file holds its holder's pid. It lives outside the release's own directory, so taking it never changes a file of a release that a refused run promises it left alone.
 
@@ -689,7 +920,29 @@ Snakemake's own handling of SIGTERM would wait for running jobs to finish, which
 
 **Completing a published Observed-Only Store** (#305, ADR 0037). Completion-phase jobs over a release's own published Observed-Only Store are its next step, not a rebuild, so they run without `--config force=1`. Which Store is published is read from records, never from the Store (ADR 0023). `records/register.json` without `records/completion-register.json` says the build phase has published and the completion phase has not. A job is the record it writes (`run.job_record`): its step's, its phase's register's, or none for `build_manifest`. A release is let through (`run.completing_own_stores`) only when it completes its own Store (`Bundle.completes_own_store`), its records say so, and every job scheduled for it writes a record of its plan's completion phase. Any build-phase job over a published Store, `build_manifest`, a build-phase step and the build phase's `register` included, is refused as before, with the same message. The same rule covers a completion interrupted in an earlier run and a Store published before its bundle declared completion.
 
-An interrupted Dense, Hybrid or Ragged completion resumes rather than restarts (#599). Snakemake reruns the missing or incomplete completion-phase record, as it reruns any step. `complete-dense` keeps a checkpoint beside the staged Store it writes, `<ID>/.store.opengwasdb.partial.checkpoint`, and refuses to start while one exists; so does a 0.4.0 `complete-hybrid` (opengwasdb#569), at the same path. A 0.3.x `complete-hybrid` keeps none, so no checkpoint exists to resume and the step runs as planned. `complete-ragged` keeps one at the same path too. Before `run.execute_step` starts a fresh `complete-dense`, `complete-hybrid` or `complete-ragged`, it records the step's planned argv, atomically, in `<ID>/work/complete.started.json` (`paths.completion_start_path`), and it removes that record once a completion finishes. When the checkpoint exists, `execute_step` runs `opengwasdb complete-dense-resume <checkpoint>` in place of the planned `complete-dense`, or `opengwasdb complete-hybrid-resume <checkpoint>` in place of the planned `complete-hybrid`, or `opengwasdb complete-ragged-resume <checkpoint>` in place of the planned `complete-ragged` (`run.resume_argv_for_completion`, one path under one table, `run.RESUMES`), passing on a planned `--n-workers`, but only if the recorded argv is the one planned now. A different plan is refused, naming its changed tokens; so is a checkpoint with no record, which this workflow did not start, or an older one did. The record also names the engine commit that started the completion, and a resume under another one is refused naming both (#253). A record written before the engine was recorded names none: its checkpoint resumes only when every step record of the completion's phase names one engine and that engine is the one installed, and is otherwise refused, naming the engines the records name and the installed one (#410). A start record with no checkpoint beside it (a completion that failed or was killed before it claimed one, or a 0.3.x Hybrid's) is nothing to resume: staged publication and the post-step route ignore it, the next fresh start overwrites it, and a finished completion removes it. A refused resume writes nothing, so the interrupted run's records, the start record and the checkpoint stay as they were, and installing the right engine afterwards still resumes it (`run.ResumeRefusedError`). That holds at `run.execute_step`, but not through `pixi run release` for a checkpoint whose start record names no engine: Snakemake removes the interrupted run's `records/complete.json`, so the phase has no step record naming an engine, and such a checkpoint is refused whatever engine is installed. `--config force=1` discards it. None existed when #410 landed. A completion step's own `--n-workers`, rendered from `complete.options` as every option is, sizes three pools of the engine's completion (opengwasdb#321): the LD-block pool, the checkpoint-merge pool and the write pool, in which a Dense row band is coded and written in one pass (a Ragged completion's write pool assembles its Analyses and writes the CSR); completion's output does not depend on it, and its default is one worker. The completion command receives this option verbatim; validation reuses and checks the declared count under [ADR 0023's stores#358 amendment](../adr/0023-the-registry-store-seam-is-a-command-line.md). Resuming a checkpoint is the one step that continues another engine's output; every other step, a `complete-dense` started afresh included, may run under a newer engine than wrote the phase's earlier records. Either refusal runs nothing, keeps the checkpoint, and says that `--config force=1` discards it. Only stores' own planned argv is compared, so no `opengwasdb` option, checkpoint key or default is restated here (ADR 0023). `register` accepts each substitution, for its own planned command only, and records `resumed: true`. Nothing but a forced run discards a checkpoint, a planned `--overwrite` included: a forced run's preflight removes the checkpoint and its record, because it rebuilds the Store the checkpoint was computed from, and then rebuilds both phases.
+An interrupted Dense completion resumes rather than restarts, and so does a 0.4.0 Hybrid one (#627, below); a 0.3 `complete-hybrid` and `complete-ragged` keep no checkpoint, so such an interrupted Hybrid or Ragged completion starts again from the published Observed-Only Store. Snakemake reruns the missing or incomplete completion-phase record, as it reruns any step. `complete-dense` keeps a checkpoint beside the staged Store it writes, `<ID>/.store.opengwasdb.partial.checkpoint`, and refuses to start while one exists. Before `run.execute_step` starts a fresh `complete-dense`, it records the step's planned argv, atomically, in `<ID>/work/complete.started.json` (`paths.completion_start_path`), and it removes that record once a completion finishes. When the checkpoint exists, `execute_step` runs `opengwasdb complete-dense-resume <checkpoint>` in place of the planned `complete-dense` (`run.resume_argv_for_completion`), passing on a planned `--n-workers`, but only if the recorded argv is the one planned now. A different plan is refused, naming its changed tokens; so is a checkpoint with no record, which this workflow did not start, or an older one did. The record also names the engine commit that started the completion, and a resume under another one is refused naming both (#253). A record written before the engine was recorded names none: its checkpoint resumes only when every step record of the completion's phase names one engine and that engine is the one installed, and is otherwise refused, naming the engines the records name and the installed one (#410). A refused resume writes nothing, so the interrupted run's records, the start record and the checkpoint stay as they were, and installing the right engine afterwards still resumes it (`run.ResumeRefusedError`). That holds at `run.execute_step`, but not through `pixi run release` for a checkpoint whose start record names no engine: Snakemake removes the interrupted run's `records/complete.json`, so the phase has no step record naming an engine, and such a checkpoint is refused whatever engine is installed. `--config force=1` discards it. None existed when #410 landed. A completion step's own `--n-workers`, rendered from `complete.options` as every option is, sizes three pools of the engine's completion (opengwasdb#321): the LD-block pool, the checkpoint-merge pool and the write pool, in which a Dense row band is coded and written in one pass (a Ragged completion's write pool assembles its Analyses and writes the CSR); completion's output does not depend on it, and its default is one worker. The completion command receives this option verbatim; validation reuses and checks the declared count under [ADR 0023's stores#358 amendment](../adr/0023-the-registry-store-seam-is-a-command-line.md). Resuming a checkpoint is the one step that continues another engine's output; every other step, a `complete-dense` started afresh included, may run under a newer engine than wrote the phase's earlier records. Either refusal runs nothing, keeps the checkpoint, and says that `--config force=1` discards it. Only stores' own planned argv is compared, so no `opengwasdb` option, checkpoint key or default is restated here (ADR 0023). `register` accepts the substitution and records `resumed: true`. Nothing but a forced run discards a checkpoint, a planned `--overwrite` included: a forced run's preflight removes the checkpoint and its record, because it rebuilds the Store the checkpoint was computed from, and then rebuilds both phases.
+
+A 0.4.0 `complete-hybrid` keeps its checkpoint in the same place and refuses a fresh start while it stands, naming `complete-hybrid-resume` (#569 in the engine). `run.execute_step` records its start as it records a Dense one, and when the checkpoint exists runs `opengwasdb complete-hybrid-resume <checkpoint>` in place of the planned `complete-hybrid`, passing on a planned `--n-workers` (#627). It does so only when the start record holds the argv planned now, and so the `--release-id` it was started under; names the engine installed now; and records the input content read now (`release_identity.require_same_inputs`). For a gated rule (`release_identity.INTENDED_RULES`), the engine that started it is held to the review receipt too, so a checkpoint 45ea0397 started is refused. A start record that names no engine is refused, as is any other mismatch. Each refusal runs nothing, keeps the checkpoint and start record, and offers no `force`, which would rebuild a release whose identity is pinned. The resumed record keeps the producer evidence a fresh one does, and a later step may run under a newer engine. This uses the pinned engine's `complete-hybrid-resume`, which finishes the Dense pass from its checkpointed blocks and then remakes the Hybrid's later phases. Resuming those phases without replaying them is the engine's #594, a matter of cost, not of correctness.
+
+A gated Hybrid completion's output is reused only on a verified receipt, which lasts until Snakemake has recorded its step (#627). An engine's exit alone authorises nothing: its inputs may have changed while it ran, and restoring them must not make its output acceptable. Once the engine exits 0, `run.execute_step` runs the step's own checks (`release_identity.producer_evidence`: the inputs read again and compared with the start's reading, then the staged Store digested). Only when they pass does it add the verified receipt to the start record (`verified`: the exit code, whether its checkpoint is gone, its argv, times, output and engine, and the step's evidence, the output digest included), atomically, before the success record. A rejected check, or one stopped before it finished, writes no receipt. The start record is not removed with the success record: a job whose worker dies after the step returned is failed by Snakemake, which removes the job's output, `complete.json`, so the start record is then the only evidence of what made the staged Store. Snakemake starts the phase's next job only once it has recorded `complete`, so that next gated step removes it. A non-gated completion's start record still goes with its success record. A run stopped before its record, or whose record Snakemake removed, leaves a staged Store, no checkpoint and no `complete` record; Snakemake reruns `complete`, and the engine would refuse its existing destination. So under the Snakefile (`resume`), a gated `complete` that finds a staged Store and no checkpoint is decided by the start record alone (`run._retry_after_engine_exit`): the plan's argv, the engine installed now (also reviewed for the rule) and the input content read now must be what it records. With a receipt, the receipt must say the engine exited 0 having removed its checkpoint, name the engine that started it, and bind the rule, engine, plan, argv and the inputs just read; the staged Store is then digested and must be the output the receipt verified. It is then recorded as the step's, with the receipt's evidence, without running the engine again or reading the inputs a second time, and the record says so in its `stderr`. Without a receipt, whatever the exit was (a rejected or unfinished check, or an `exited` entry an earlier version wrote after the exit alone), the output is not evidenced: it is renamed aside, kept, as `store.opengwasdb.partial.set-aside-<UTC>`, and the completion starts afresh from the same plan, so under the same `--release-id`. Anything else, including a staged Store changed after verification, a receipt that does not bind its checks, and a staged Store with no start record (a finished completion rerun by `--forcerun`), is refused: nothing is run, moved or deleted, and the message names the staged Store for its operator to move aside. The inputs a fresh gated start has just read strictly are the ones its start record keeps, so the parent Store and references are read once before the engine starts; a resume compares that same reading with its checkpoint's start record (`resume_argv_for_completion(inputs=...)`), so it reads them once too.
+
+The engine renames its destination into place before it removes its checkpoint recursively, so a gated completion stopped between the two leaves both, the checkpoint whole or in part (its `build_params.json` may still read while its panel attestation, `panel-read-version`, is gone and blocks remain), and both the engine's resume (its staging refuses the destination, and it refuses a checkpoint missing its attestation) and a fresh start (the checkpoint) would refuse. Nothing stores reads says whether what is left is intact; the engine owns checkpoint validity (ADR 0023), and stores invents no test of it. A gated `complete` that finds both, resumed or not, is held to its start record first, as above (`run._retry_over_committed_destination`): any difference refuses, with the staged Store and checkpoint where they are. Verified, both are renamed aside and kept, as `store.opengwasdb.partial.set-aside-<UTC>` and `.store.opengwasdb.partial.checkpoint.set-aside-<UTC>`, and the completion starts again from the same plan, so under the same `--release-id`. The checkpoint is renamed first and that rename made durable before the staged Store follows: a retry stopped between the two leaves only the staged Store, with no checkpoint and no receipt, which the next retry sets aside and starts again as above, never resuming what is left of the checkpoint. A set-aside name a retry in the same second has already taken gains `-2`, `-3` and so on; nothing is renamed over. A checkpoint with no staged Store beside it is an ordinary interruption and is resumed as before, its engine judging it; one the engine refuses stays where it is. Nothing is deleted or overwritten.
+
+The start record holds an unfinished gated attempt for as long as it lasts, whatever is left of its staged Store and checkpoint (#627 review). A run stopped once the record was written and before its engine launched, or a retry stopped once it had set its staged Store, or its staged Store and checkpoint, aside (both retries above), leaves the record and neither path. A gated `complete` that finds no checkpoint is held to a start record it finds before anything replaces it (`run._require_unfinished_attempt_as_now`): the plan's argv, and so the `--release-id`; the engine installed now, reviewed for the rule; and the input content just read. A difference refuses, with the start record and every set-aside copy kept, and the message says to put back what the record names to continue the attempt under its release id, or, for a deliberate change, to move the start record aside, kept. A forced run's preflight discards it as before. A record whose verified receipt says plainly that its engine finished (the test `_retry_after_engine_exit` applies before it adopts an output) belongs to a finished attempt: no retry sets a verified output aside, so with none left its operator has moved it, and the start is fresh, as before. An unreadable record refuses. The inputs are read once, as for any gated start. A checkpoint alone is held to the record by the resume, as above.
+
+A post step that writes the staged Store in place, Rho (`completion-rho`) or Clumps (`completion-clump`), keeps no copy of what it received, and nothing restores one (#627 review). Stopped part-way, it leaves bytes that are neither what the step before it left nor what it would have left. Snakemake removes a failed job's record; a job killed after its record was written and before Snakemake acknowledged it leaves the record marked incomplete, and `--rerun-incomplete` schedules the step again. Either way the next run refuses the bytes before any job reads or writes them (`run.refuse_unevidenced_outputs`, from the entry point's preflight or the Snakefile's `onstart`), because both drop the records the run will write again, as its dry run or DAG scheduled them (`rerun`), and hold the staged Store to the last stage the run keeps; so is a finished step that its inputs' mtimes schedule again, such as Clumps after its LD Store was touched. `register` refuses them too (`release_identity.require_sequence_evidence`), as it does a chain in which a later step received other content than the one before it left. A finished gated `complete` scheduled again once the first post step has removed its start record (an input such as a two-id child's dbSNP directory newer than its record, or the record marked incomplete) is refused by the same check before the records the run rewrites are dropped (`release_identity.require_producer_receipt_kept`): Snakemake removes a job's output before the job runs, and the success record is then the only evidence of what made the staged Store, which `complete` cannot make again over it. While the start record is left it holds that evidence, and the retry continues from it as above; a forced run, and a record that says it failed, are not affected. The refusal gives the same manual route, the record kept. Nothing is run, moved or deleted, and no step continues from them. Each of these refusals names the staged Store and the manual route (`release_identity._manual_recovery`): recovery is confined to the Store (ADR 0045, amendment of 17 Dec 2026), and its operator moves aside, kept, the staged Store and every record of the completion phase still on disk, as the message lists them: `records/complete.json` and each `records/completion-*.json` left (Rho's, when Rho ran before the stopped Clumps, as in OGS-00011), and the completion's start record, `work/complete.started.json`, when one is left. A Rho record left in place would let the next run skip Rho and clump a Store that is not there; a start record left in place would be replaced by the fresh start, losing the evidence of what made the set-aside Store. The build phase's records and the inputs stay, so the next run makes the completion again from its plan and the same inputs, under the same release id, which was never registered. A copy before every post step would change the storage policy, and is not made.
+
+A direct `snakemake` run holds a staged gated completion to the same evidence as the entry point's preflight before its first job (`run.refuse_unevidenced_outputs` in `onstart`, #627): each stage it would reuse must still be the evidenced one, its inputs' content included. Steps Snakemake will run again are not held to their old records. Under the entry point the preflight has just done this, with the records its dry run scheduled dropped (`release.scheduled_records`, passed to `run.prepare_release_run` as `rerun`). Snakemake plans the run again when it starts, and that schedule can differ from the dry run's: an LD Store touched in between schedules Clumps again over a Store it has already clumped. So the entry point hands its run what its preflight checked, release by release: one digest per scheduled release of its records, bound to the run's stamp (`run.preflighted_schedule`, in `OGSTORES_PREFLIGHTED_SCHEDULE`). `onstart` (`run.refuse_unevidenced_schedule`) compares each release's records in its own DAG with them. A release with the same records under the same `release_run` is not checked again, whatever another release's jobs did, so an unchanged staged Store and its inputs are read once. A release whose jobs changed, every release when there is no hand-off, and every release of a direct run are checked as they are, before any job reads or writes a staged Store; a release the run forces is exempt when it holds the run's records snapshot (`run.forced_by_transaction`), as the preflight exempts it. A hand-off longer than 64 KiB (`run.PREFLIGHTED_SCHEDULE_MAX`, about a thousand releases) is not passed, and `onstart` checks every release. A changed schedule whose stages are still evidenced runs, and `onstart` says it checked again; one that would rewrite a stage the staged Store already holds is refused with the manual route above, the staged bytes and every record kept.
+
+**Completing a completed release again** (ADR 0037, amendment for stores#665). `pixi run recomplete <id>` runs outside Snakemake, under the release's run lock:
+
+1. *Preflight, before anything is written.* The release must be Dense or Hybrid, complete its own Store and have published that completion. The live Store must be the registered release at the current format. The recipe must declare a `release_revision` whose completed id has never been served, and its build steps and membership must match the published records in all but the build's `--release-id` (`amendment.observed_data_changes`). The locked engine must provide `extract-observed` and, for a gated completion, be a reviewed producer. A pending publication, a leftover snapshot or `.partial`, a staged deployment, and a release with an Increment, a correction or a rewrite are refused.
+2. *Work under `work/recompletion/`* (`paths.recompletion_root`), a private Artifact Root on the release's own filesystem. `extract-observed` writes the live Store's observed associations as the build phase's release; `extraction-check` (`check-observed-view`) must pass before that Store is put in place; then the completion phase runs as `plan` gives it for that root. The live Store is only read.
+3. *Publish.* The records are held to the plan and `register.verify_publishable`, the staged Store is renamed to the release's own `.partial`, and `staged_publication.publish` commits it. The replaced Store, its records and its Validation Record go to `replaced/<UTC>/`. The private root is then removed.
+
+A failed or interrupted run is resumed by the same command, from its first unfinished step or the completion's checkpoint. A step that writes the completed Store in place (Rho, Clumps, an Indexed Variant Subset, the overview) runs over a copy kept until it succeeds, so one stopped part-way starts again from the Store it received. `recompletion.json` holds the plan, the engine and the source release's fingerprint, and a run that differs in any is refused; `--start-afresh` discards the attempt. `--dry-run` makes the same checks, prints the steps and writes nothing. A publication interrupted after its marker is finished by `pixi run release <id> --recover-publication`, as any corrected rebuild's. Publication clears Snakemake's metadata for the replaced records, since the recipe may name other references; a later correction or rewrite carries the `recompletion` block forward.
+
+**Building it again from source without withdrawing it** (ADR 0037, amendment for opengwas/opengwasdb#367). `pixi run recomplete <id> --from-source` replaces step 2's extraction with the recipe's planned build phase, run in the same private root, for a repair that changes the observed associations. The recipe's build steps and membership may then differ from the published records. A stopped build starts again whole. Every record of both phases is replaced, `records/register.json` included, and the build manifest and Admission record move beside the published Store once it is in place. `--hold`, with or without `--from-source`, stops before step 3 and prints where the finished Store is, for a comparison with the live one; the same command without it publishes that Store.
 
 **The amendment an accepted bundle allows** (#305, ADR 0037). An accepted Release Bundle may change in exactly two ways, and neither changes its membership. An `observed_only` bundle may gain a `complete` block and switch to `completion_state: reference_completed`, which this section covers. And observations about the built Store may be recorded into its Validation Record's `observed` block (#502; see the schema's `validation.yaml` section). The first amendment is how a Store published before its bundle declared completion is completed under its id. Before any job runs, `amendment.refuse_changed_bundles` holds a bundle that now completes its own Store (`Bundle.completes_own_store`), and whose build phase has published, to the Store it published. The baseline is the published release's records, never its Store, and only what made that Store:
 - once the build phase has published (`records/register.json`), its Store-writing steps, `variant-reference` if planned and `build`, must be the steps its register record registered (its `inputs`), each planned with the argv its own record planned (`planned_argv`, which `register` held the executed argv to). One difference is tolerated, and only this one (#341, ADR 0040): a recorded argv that names no `--association-coverage` matches a planned argv that differs by the declaration-derived `--association-coverage <release.yaml value>` pair alone, because a Store published before that flag existed would otherwise be refused the completion #224 wants for it, for a reason that is not a rebuild. A recorded argv that names a coverage -- another value included -- is compared whole, as is every other token. A second difference is tolerated on the same terms (#428, ADR 0037 amended): a recorded argv that is the plan without its composed `--admission-record <artifact-root>/<id>/store.opengwasdb.admission` pair, at the record's own root, matches (`plan.planned_before_admission_record`), and so does one without that pair and the coverage pair both, for a Ragged record that predates #341 too. The flag names where the builder writes its Admission record, beside the Store; it changes no Store data, and every Store published before #428 has a `build` record that names none. A recorded argv that names an Admission record, at any path, is compared whole. The manifest the bundle's `analyses.tsv` makes now must be byte-for-byte the one the Store was built from, `work/analyses.tsv`, and must exclude the same Analyses (`work/analyses.exclusions.json`). Neither published file is optional: a missing derived build manifest, and an exclusion audit sidecar that is missing, unreadable, or does not list its dropped Analyses by `analysis_id`, are each refused as a membership that cannot be compared, naming the file, never read as no exclusions. Only a missing register record means a phase has not published: one that exists but is not a readable JSON object is refused as a phase that cannot be compared, naming it, and so is such a step record;
@@ -759,6 +1012,272 @@ pixi run publish-rewrite OGS-00015 \
 
 The register record written is the publishing phase's: `completion-register` when `records/completion-register.json` exists, `register` otherwise. Its `inputs` are the replaced record's with `records/rewrite-release.json` added, so the amendment check above still finds the Store-writing steps that made the data. It carries the Validation Record's `rewrite` block. A killed run (SIGKILL, host crash) before the marker leaves the snapshot and the `.partial` release; the next call refuses and names the remedy, `--resolve-snapshot restore` and moving `.partial` back to the staged path.
 
+**Publishing an accepted same-ID correction** (#626, #619, [ADR 0045](../adr/0045-increment-bundles-add-and-remove-analyses-under-one-store-id.md), amendment of 17 Dec 2026). A correction replaces Analyses inside a published Store under their own ids, through one or more `opengwasdb splice-release` links from the Store's completed release. The owner accepts the result, a release staged beside the Store, and one command publishes it:
+
+```sh
+pixi run publish-correction OGS-00011 \
+    --staged /data/opengwasdb/stores-0.4.0/OGS-00011/store.opengwasdb.correction \
+    --acceptance <reviewed>/correction-acceptance.yaml
+```
+
+The acceptance record (`ogstores-correction-acceptance-v1`, read strictly by `correction_review.load_acceptance`) names the owner's approval (who, when, where), the reason, and every release by `release_id` and fingerprint. That means the registered release the registry's Validation Record names (`registered`), the live parent, the intermediate completion, each link's source and Increment, and the candidate with its content digest. It also lists each link's Increment manifest, drop list and `splice-release` JSON report by path and sha256, with the `--prove-only` report (`prove_only`) of a link whose proof was deferred, the other proof files by sha256, the validator warnings and skips the owner accepted by exact message or rule, and the erratum text. `unrecorded_exclusions` names any reviewed opt-out of per-variant N that the release keeps in its data but does not record (below).
+
+One command, `opengwasdb info <release> --format json --fingerprint --analysis-map`, with `--content-digest` for the candidate only, reads each release once, in parallel (`store_info`). It returns the release's identity, provenance and lineage, its fingerprint, and its Analysis map: every Analysis id at its physical `analysis_index`. The engine refuses a map whose count disagrees with the manifest's own counts, so a truncated map never reaches the review. `correction_review.review` never checks a map against itself. Each map is held to the one expected from inputs the engine did not produce:
+
+- the intermediate's map equals the live parent's, and its `provenance.source_release_id` is the parent;
+- each link's Increment map equals its accepted manifest's ids, in `analysis_index` order;
+- each link's output, the candidate last, equals its source's map with the drop list's ids removed and the Increment's appended. A drop the source does not hold, or an added id the source keeps without dropping it, is refused;
+- each link drops and adds the same ids, and the candidate holds exactly the live parent's Analyses: a correction replaces Analyses under their own ids only, and any other change of membership is an ordinary Increment (ADR 0045 §2). A link that drops A1 and adds B1 is refused;
+- each output's last `provenance.lineage` entry names that link's source and Increment, by id and fingerprint, its dropped and added ids, and the count after;
+- each link has a successful full engine proof bound to it (`correction_review.proof_errors`). Its splice report names that splice: the output's `release_id`, the source's id and fingerprint, the Increment's id, the drops and the additions. Its proof covers every Analysis the link keeps (`kept_analyses` is the source's count less the drops) and every one it adds, refuses no id, and finds no difference in the answer proof, and validate reports no error. A proof the splice deferred (`--defer-proof`: the report or the output's lineage entry says `deferred`) stands only through a `--prove-only` report of the same release that names the same splice and passes the same checks. OGS-00011's two links proved inline: 2,882 kept and 435 added, then 3,314 kept and 3 added;
+- the candidate keeps the Store id and the parent's `format_version`, has a fresh `release_id`, and its digest is the accepted one.
+
+The live parent is bound to the registry by fingerprint, not by id (`correction_review.registered_parent`). The registered release is the one the registry's record names, with the fingerprint the acceptance binds: a record written before #627 states none. The live parent is either that release with that fingerprint, or its engine lineage reaches that id, with exactly that fingerprint, through steps that keep every Analysis. The second is OGS-00011's: the registered 8 Dec build `OGS-00011` (3,140 files, `d8a15e55…`) was repaired in place on 13 Dec into `OGS-00011-n-20261213T143225Z` (3,391 files, `9c26b2a8…`) without a new record. It is recorded as a named deviation with both full fingerprints, and the erratum states it (owner, 25 Dec 2026).
+
+A refusal names the count, the missing and extra ids and the first index differences. On OGS-00011's 3,317-Analysis candidate the reads take about 190 s, of which 186 s is the candidate's digest of 193 GB. The other releases take 3 to 8 s each.
+
+`correction_review.bundle_agreement` then holds the registry's Release Bundle to the physical release by id:
+
+- every active `analyses.tsv` row is a physical Analysis, and every physical Analysis has one active row;
+- the bundle passes its contract, `bundle.check`, which holds its sidecars to `analyses.tsv` row by row, and `exclusions.tsv` names no physical Analysis;
+- each reviewed opt-out of per-variant N (`sample_size_column_exclusion_reason`) is the one the release records in `provenance.sample_size.excluded`, byte for byte. A bundle that predates the column, as OGS-00009's does, stands only where neither the release nor the acceptance records an opt-out, and the review notes it; the column is never added to a published bundle.
+
+The one exception is an `unrecorded_exclusions` entry. It is accepted only when all of these hold:
+
+- the bundle row carries its reason and reviewed `sample_size`;
+- the release records no opt-out for it;
+- the release stores no per-variant N for it: the Analysis is in neither `provenance.sample_size.analyses` nor `sample_size_repair.flagged`;
+- the release's own row keeps that `sample_size`.
+
+The release's own `analyses.tsv` is read once for the facts `info` does not report. Given it, each active row's `sample_size_kind`, `sample_size`, `n_cases` and `n_controls` must equal the release's. The build decides `sample_size_scope`, so a difference there is reported in the Validation Record's `correction.reconciled`, counted by value. The Analysis Catalog takes the release's value (#618).
+
+It is returned as a named deviation in the Validation Record's `correction.deviations`, never passed silently.
+
+Under the release's run lock, `publish_correction` then works in this order:
+
+1. It refuses leftovers as every staged publication does: a `.partial`, a marker, a `.backup`, a records snapshot, or a completion checkpoint or start record. It also refuses a staged path that is not beside the Store, proof files that changed, a review or bundle refusal, a `release_id` the Store has served, and a runtime that does not match the replaced phase's. A refusal writes nothing, and gives the staged files their owner's write bit back.
+2. Before the review digests the candidate, it seals it (`release_identity.seal`): every regular file is made read-only, and every entry's inode, size, mode and change time is recorded. The kernel moves an entry's change time on any write, truncation, chmod, link or rename, and no unprivileged process can set it back. The seal records the write bits it took from each file, and only those are given back: on a refusal after the seal, and, through the marker's `sealed` (`Seal.marker_spec()`: the commonest bits and the files that differ), after publication or recovery. A file that was already read-only stays so. A refusal before the seal changes no mode, so a path refused as not a staged release (the live Store, say) keeps every mode it had (#619 review 2).
+3. It snapshots `records/`, renames the candidate to `.partial`, and writes the `correction` step record. It derives the build manifest and exclusion audit from the bundle again, as the manifest job does, into `work/correction-<UTC>/`, with each live file's sha256 before and after.
+4. It runs the completion phase's planned `validate` step on `.partial`. It refuses any error, any warning the owner did not accept by its exact message, and any skipped check the owner did not accept by its rule.
+5. It publishes through `register.complete_publication`, passing its seal. The Validation Record and the completion register record carry a `correction` block with the acceptance, the review summary, the deviations, the carried warnings, `producer: correction`, and the sha256 of the two new `work/` files. The register record's `inputs` are the `correction` record and the validate record: the correction is the completion phase's producer, not the replaced build phase's records. The marker carries the candidate's `release_id`, fingerprint and content digest, marked as a correction, with `sealed` and the staged `work/` files (`correction_work`).
+
+Its own run does not digest the candidate a second time (#619 review: 193 GB read twice, about 190 s). `release_identity.verify_sealed` reads the engine's identity again and checks the seal in place of the digest. Any entry written, added, removed or re-moded since the seal refuses, including a same-size write that the fingerprint cannot see. Operator recovery has no seal and reads the digest again (`verify_staged`). Once the new Store is in place, either way, its files get their owner's write bit back. The staged `work/` files then replace the live ones, after the old ones are copied into the archive's `work/`. Each live file is the old one, the new one (done), or neither, which fits no step and is refused.
+
+After publication, ordinary operations see the correction as the completion phase's producer:
+- `amendment` compares no `complete` argv for a phase whose register record names the correction (`corrected_by`), and holds the `work/` files to the sha256 the correction recorded;
+- the Snakefile's completion register consumes the `correction` record, `ancient`, while `amendment.correction_current` holds. So `release-dry` schedules nothing of the phase, and the build's manifest edge is `ancient` as after an Increment. A forced run (`--config force=1`, a corrected rebuild that declares `release_revision`) schedules everything as before;
+- an ordinary Increment's preflight (`publish-increment --dry-run`) reads the corrected `work/` files and completion register record.
+- a post step the Build Recipe declares after the correction is new work (#619 review 2). The `correction` record lists the post steps the candidate holds (`post_steps`: the Rho Matrix, the Clumps, each Indexed Variant Subset, the Top-Hit Index and the overview, read from the tree by `stat` alone, `publish_correction.post_steps_held`). `post_additions.assess` takes the correction as the producer of `complete` and the phase's other steps, and a declared addable step or overview as current when the correction holds it or its own record is current. Any other declared post step is planned through the post-addition route (ADR 0044), as for any published release. The Snakefile's shortcut refuses with a `WorkflowError` naming the step and the record, rather than answering "Nothing to be done", while one is uncovered (`post_additions.uncovered_post_steps`). A correction record without `post_steps` is refused by name, with what to do;
+- an Increment's source record is derived from what the correction leaves (#647). `pixi run increment-source-record <id> --increment N …` follows the completion register record's `replaced_archive` back through each archived release for `complete.json` and each `completion-indexed-subset-<name>.json`, newest first. Where none is kept, as for OGS-00011, it takes the LD panel's path, ancestry and digest from the published Store's Completion provenance, bound to the correction by the candidate fingerprint `records/correction.json` recorded, and checks the Build's `--byte-genome` and `--dbsnp` against the nearest `completion-validate.json`. Each Indexed Variant Subset comes from `build.yaml`'s declaration, which the correction's post step ran from, checked against the published subset's `input_sha256`. Its `--overflow-only` value is the one fact no record and no Store keeps, and the record's `evidence` says it is `build.yaml`'s. The owner still attests the Variant Reference and dbSNP inputs (`--attested-by`, `--variant-reference-sha256`, `--dbsnp-input-sha256`, `--reference-evidence`). A Store no correction published still needs its own `records/complete.json`.
+
+The old release is archived under `replaced/<UTC>/` as any republication's is.
+
+### Preparing OGS-00011's splice (#647)
+
+The splice adds the splice list's studies to OGS-00011, replaces the repaired ones under their own ids, and drops the owner's reviewed exclusions of published rows, in one Increment. Its preparation is one sequence, typed as below in a fresh checkout of the registry at the reviewed revision. Every root is named once and carried through every step: an Increment is published into a staged Artifact Root and a staged checkout (`publish-increment` refuses any other), so the sequence prepares those first, and the same roots serve generation, the source record, the check and the dry run.
+
+**The checkout must describe the Store.** After a `publish-correction` (OGS-00011's effect-scale rescale, say), the Store at `$A` is the corrected release and the corrected bundle is in the checkout the correction ran from. Check out the revision that committed it, never one from before it. Step 4 is the first command that reads both: `generate-candidate --increment --artifact-root "$A"` reads the Store's own `manifest.json` and refuses, before it resolves anything, when its `release_id` is not the one the bundle's Validation Record names, naming both. A stale checkout is refused there, not at the source record.
+
+```sh
+# 0. The roots. $R is the fresh checkout; every command runs in it, through Pixi.
+git clone https://github.com/opengwas/opengwasdb-stores.git "$R" && cd "$R" && git checkout <reviewed revision>
+pixi install -e default && pixi install -e dev
+export OPENGWASDB_SERVING_ARTIFACT_ROOT=/data/opengwasdb/stores-0.4.0     # serving: read only
+export OPENGWASDB_SERVING_REGISTRY_ROOT=<serving checkout>/stores
+A=<staged Artifact Root>  W=<Work Root>  RES=/data/opengwasdb/work/resolution  C=<new GWAS Catalog connectors dir>  T=<the tables folder>
+P=/data/opengwasdb/raw/ebi-gwas-catalog  G=resources/generators/gwas-catalog-eur-hybrid
+E=$G/release-eur-hybrid-full.yaml  K=resources/generators/opengwas-legacy-eur-hybrid/release-legacy-eur-hybrid.yaml
+ROOTS="--registry-root $R/stores --resolution-root $RES"
+# The staged parent: a reflink copy of the serving Store directory, records and work/ included.
+mkdir -p "$A" "$C" "$T" && cp -a --reflink=always "$OPENGWASDB_SERVING_ARTIFACT_ROOT/OGS-00011" "$A/"
+# 1. The legacy collection: inputs, connectors and inventory; then its reviewed tables.
+pixi run opengwas-legacy refresh
+pixi run opengwas-legacy place-reviewed --from <reviewed-rows folder>
+L=$(ls resources/generators/opengwas-legacy-eur-hybrid/inputs/*/splice-list.tsv)
+# 1b. The replacements' ids: every listed study and every decided rebuild placed and checked.
+pixi run opengwas-legacy splice-tables --out "$T" --config $E
+# 2. The GWAS Catalog Acquisition Manifest: every study in the splice at the file the list names,
+#    each followed to its kept download; each replacement at the copy its current decision gives.
+pixi run -e default python3 -m manifest_generation.providers.gwas_catalog.write_acquisition_manifest \
+    --pass base=$P/eur-hybrid-download-manifest.tsv \
+    --pass retry_transient=$P/eur-hybrid-download-retry-transient-manifest.tsv \
+    --pass rescue_upstream_harmonised=$P/eur-hybrid-rescue-upstream-harmonised-manifest.tsv \
+    --pass refresh_2026_11_19=$P/eur-hybrid-download-refresh-2026-11-19-manifest.tsv \
+    --pass reacquire_changed_upstream=$P/eur-hybrid-download-reacquire-2026-11-20-manifest.tsv \
+    --pass repool_557_2026_12_04=$P/eur-hybrid-download-repool-557-2026-12-04-manifest.tsv \
+    --retire $G/acquisition-retirements.tsv --splice-list "$L" \
+    --repairs /data/opengwasdb/raw/gwas-ssf/repaired --replacements "$T/replaced-ids.tsv" \
+    --effect-scale-decisions $G/effect-scale-decisions.tsv \
+    --workers 96 --hash-cache "$C/sha256-cache.tsv" --out "$C/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv"
+# 3. The source metadata table beside it; name $C in $E's source_collection.connectors under a
+#    new inventory snapshot_id, and freeze it.
+cp $P/connectors/2026-12-04/gwas-catalog-ssf.source-metadata.tsv "$C/"
+pixi run generate-candidate OGS-00011 --config $E --stage freeze --work-root "$W" $ROOTS
+# 3b. The Increment's tables, from the list, the decisions, the bundle and that manifest.
+pixi run opengwas-legacy splice-tables --out "$T" --config $E --acquisition-manifest "$C/gwas-catalog-ssf-eur-hybrid.acquisition-manifest.tsv"
+# 4. Generate and emit the Increment: the roster's additions and replacements, and a drop of
+#    every published row release_policy.reviewed_exclusions names, each a defect, so the
+#    erratum is required. --drops <table> narrows the drops; an excluded published row it
+#    leaves is reported in $W/OGS-00011/increment/excluded-not-dropped.tsv. The erratum's
+#    text is read from a file: `pixi run` re-quotes its arguments and refuses an apostrophe.
+#    Leave out --readmissions when $T/readmissions.tsv lists none, and --collection-config $K
+#    when the roster takes no legacy study: an empty table, or a collection with no row, is refused.
+#    --reason has no file form, so keep apostrophes out of it.
+gen() { pixi run generate-candidate OGS-00011 --config $E --collection-config $K --cores 64 \
+    --work-root "$W" $ROOTS --artifact-root "$A" --increment --selection "$T/roster.tsv" \
+    --replacements "$T/replacements.tsv" --readmissions "$T/readmissions.tsv" --reason "<why>" \
+    --erratum-issue <issue url> --erratum-text-file <erratum.txt> "$@"; }
+gen --stage resolve      # resolves every study; the slow step
+gen --stage verify       # checks the resolver's accounting against the receipt; render runs it too
+gen --stage render       # renders the rows from the receipt, without resolving: resolve first
+gen                      # every stage to emit, the resolution reused
+# 5. The source record, derived from what OGS-00011's corrections left; then the check.
+pixi run increment-source-record OGS-00011 --increment N --attested-by "<owner>" \
+    --variant-reference-sha256 <hex> --reference-evidence "<locator>" \
+    --dbsnp-input-sha256 dbsnp/<file>=<hex> [--dbsnp-input-sha256 ...] \
+    --artifact-root "$A" --registry-root "$R/stores"
+pixi run bundle-check $ROOTS
+# 6. After the owner sets status: accepted with the acceptance block, and approves the run:
+pixi run publish-increment OGS-00011 --increment N --dry-run --artifact-root "$A" $ROOTS
+```
+
+Step 2 hashes each distinct file the splice list's chains name once, in parallel, and holds each to its records (`manifest_generation.file_lineage`, the rule the legacy collection's writer also follows), with the cache `--hash-cache` names, keyed by path, size, mtime, device, inode and ctime, so a different file restored at the same path is hashed again; an entry an older cache wrote is read again. The effect-scale decisions, not the records on disk, choose every repaired copy:
+
+- a replacement the decisions give no repair is read from its original download. GCST90002232 and GCST90002244 are replaced at a 1% MAF floor with their own beta and SE (the owner's decision on #643), so the withdrawn `se_from_p` copies the shared `repaired/` directory still holds for them are left, and named in the sidecar's `unused_repairs`;
+- a replacement the decisions give a repair must have that repair's record, of that repair, or the writer refuses;
+- a listed study whose repair the owner decided after the list was drawn is read from the decided repair of exactly the listed file, named in `decided_repairs_followed`: the 304d6c96fe6f list predates GCST90014054, GCST90044700 and GCST90096893's `reverse_effects` (#640), which the ddff2dde47fa list names. A listed copy of another repair, or of a repair no longer decided, refuses.
+
+Steps 1b and 3b derive the Increment's tables (`opengwas-legacy splice-tables`), with `$T` a private folder. A listed study the bundle lacks is an addition. A listed study it holds excluded as `no_build_eligible_rows` is a re-admission: `changed` and `evidence` come from its frequency and repair records, its effect-scale decision and ADR 0046 §8's ruling. Where `release.yaml` names it, `never_admitted` quotes those sentences, and every committed revision of `analyses.tsv` must exclude it. An admitted Analysis whose decision says `rebuild` is a replacement: its `fault` is the decision's reason, its `issue` the first issue the decision's source cites, and a reviewed floor above the published one moves. Nothing is written unless every study is placed; the refusal names every one at once. `repaired` is read from the records: the checksum from the manifest, and the counts and stored scale from the decision. `original_sd` and the other scale columns are the resolver's, known only once resolved, so emit can refuse replacements whose `repaired` lacks them, all in one message. Then run step 4's `--stage resolve`, `--stage verify` and `--stage render` (render reads the receipt the resolve stage writes and verifies it again; it does not resolve). Run step 3b again with `--resolved "$W/OGS-00011/increment/bundle/analyses.tsv"`, which reads `repaired` off the resolved rows, and run step 4 again: resolution is reused. On 28 December 2026 the tables held 385 additions, 585 re-admissions (7 `never_admitted`) and 101 replacements, and `--stage prepare` passed for all 1,071 studies on private roots.
+
+`--replacements` limits `--repairs` to the replaced studies, so the shared directory, which holds other collections' records too, can be named whole. On the ddff2dde47fa list and the rehearsal's six replacements it took 20 s cold and 0.8 s from the cache, at 0.34 GB with 96 workers. All 585 listed studies got a row at the listed file, 97 of them repaired copies, and GCST90002232's withdrawn copy was left unused. `eaf_source` and the MAF floor are not written by it: generation reads them from the `<id>.frequency.json` beside the file read, so a wholly filled file is `reference_panel` at 1%, a gap-filled one `reference_panel` at the ordinary floor, and a file filled from its own column keeps a blank `eaf_source`.
+
+The drops are held to the owner's reviewed exclusions as they are now. Step 4 records every release config it consulted, `sidecars/reviewed_exclusion_configs.tsv`, whether or not one gave an exclusion it met, and each exclusion of an admitted study it met, `sidecars/reviewed_exclusions.tsv`. `emit`, `bundle-check` and step 6's gate load every recorded config again: a withdrawn or changed exclusion, or a new one of a published study the Increment neither drops nor reports, refuses until the Increment is rendered again. Staging then takes hours, so the gate hands the publisher each config and exclusions table it judged, by sha256 (`--hold`). Under the publication lock, before the marker, the publisher reads them again; a change refuses, names the file, and keeps the staged Increment, so running the same command again costs no build, and its gate says what changed.
+
+The staged parent keeps the serving records as written: the steps the dry run reads take the parent from `$A`, and nothing in it is rewritten. A private run needs only private values for `A`, `W`, `RES` (a reflink copy of the kept Resolution Areas), `C` and `refresh --from`/`--connectors`. A run narrowed to a few studies takes the full tables, filtered to its studies. Give 3b `--only` with the run's roster: it places every study from the full inputs and keeps only the run's. `splice-tables` reads each replacement's checksum change from an Acquisition Manifest that names every replacement's decided copy. A manifest written for a few studies shows no change, and the refusal it then gives, that `repaired` is known only once resolved, is not cured by rendering. With `--resolved`, only the run's replacements need resolved rows. One with legacy inputs narrowed to a few studies also narrows `$K`'s `release_policy.ancestry_admissions` table to the rows of its studies: a row naming a study the run does not hold is refused, and removing the table would withdraw a reviewed admission (ieu-a-780's mixed-ancestry exception) the run needs. Run so from a fresh checkout on 28 Dec 2026, with five studies (two legacy, a readmission, GCST005327 and GCST90002232), the sequence emitted the Increment with the 81 drops, wrote its source record, passed `bundle-check` and printed the dry run's plan, in 4 minutes. GCST90002232 was read from its original download at a 1% floor.
+
+### A Dense Store's Increment (opengwas/opengwasdb#508)
+
+`pixi run publish-increment` takes an Increment for a Reference-Completed Dense Store of format 0.4.0 by the same commands (ADR 0045, 29 December amendment). What differs:
+
+- **The axis is the Store's own** and never changes. A source row whose variant has no row there is dropped. The publication records how many each added Analysis lost (`increment_rows`), and prints the sum.
+- **The source record** needs no Variant Reference digest. The dbSNP digests are the ones the Store's build read:
+
+  ```bash
+  pixi run increment-source-record OGS-00009 --increment N --attested-by "<owner>" \
+      --reference-evidence "<locator>" --dbsnp-input-sha256 dbsnp/<file>=<hex> [--dbsnp-input-sha256 ...] \
+      --artifact-root "$A" --registry-root "$R/stores"
+  ```
+
+- **A drop or a replacement** needs the Admission Record of every build that made the release: `<id>/store.opengwasdb.admission` and each published Increment's `<id>/work/increments/<nnnn>/admission`. Keep both, and copy both into a staged Artifact Root. The plan passes them oldest first, and names any that is missing.
+- **Every ancestry the published Clumps record needs its Y and MT Stores declared** in `build.yaml` (`post.ld_stores_y`, `post.ld_stores_mt`). A Genotype Store given only as `post.ld_stores` clumped all three, and the splice refuses to guess that. OGS-00013, 14 and 15 declare none for AFR, AMR and EAS (29 December 2026). An Increment that only adds is not refused for this until its splice is planned, after the build and completion.
+- **An interrupted build starts again.** `build-dense-vcf` keeps no checkpoint. An interrupted completion resumes, with `complete-dense-resume`.
+
+### What is refused before staging (#647)
+
+The dry run, and every run again before its first step, refuses what the splice and the completion would refuse that the published Store, the bundle and the plan already show. For an Increment with drops or replacements, it runs the engine's own `splice-release --plan` with the splice's argv but `--add`, to a destination that does not exist. The engine plans the drops from the published Store and writes nothing. That plan checks the source and its formats, every drop, the ancestry fallback and the Clumps declaration. It also checks each declared LD Store: every ancestry the published Clumps record must be named in each map, and each Store's identity on disk must match the recorded one. The reference pair and the Indexed Subsets are checked too. For a CPRA Increment, the completion's `--ancestry`, any `--min-cor`, `--thresh` and `--max-components` it passes, and its LD panel's digest (`opengwasdb ld-panel-digest`, about 3.5 minutes on OGL-00007) are held to the parent's recorded completion. What needs the built Increment cannot be known until the build and completion exist: the add side, the Increment's formats and pins, the union axes, and the dbSNP digests against its source record. What needs the written splice cannot be known before the splice writes. An Increment that only adds has no drop plan to run. On 28 December 2026 the live OGS-00011, with the 81 reviewed drops, passed under the current `build.yaml` and was refused under the one that named Y and MT LD Stores for EUR alone.
+
+### An interrupted Increment stage (#647)
+
+Run the same `pixi run publish-increment` command again. Before an Increment's build or completion starts, it writes a start record: its plan, its engine and the accepted content, in `work/increments/<nnnn>/<build|complete>.started.json`. A Store's completion does the same. The next run holds each step's leftovers to that record:
+
+- **A successful record, with its outputs:** the step is not run again.
+- **A checkpoint beside its destination:** the step is resumed with the engine's own command (`build-hybrid … --resume`, `complete-hybrid-resume <checkpoint>`). The engine refuses any parameter or input that changed since it wrote the checkpoint.
+- **A committed destination with no successful record:** the engine finished and the run was stopped before writing the record. The step is recorded from the start record, and a checkpoint the engine had not yet removed is set aside.
+- **A missing, unreadable or mismatched start record:** the run refuses, names why, and moves nothing. Mismatched means another plan, engine or accepted content.
+
+**The build's worker count.** `--build-workers N` runs the Increment's build (`build-hybrid`, or `build-dense-vcf` for a Dense Store) at `--n-workers N` for this run, in place of the published build's (OGS-00011's `build.yaml` sets 10, chosen for all 3,317 studies). Only that value may differ: every other argument is held to the published build's as before, and neither the accepted Increment nor `build.yaml` changes. The Step Record keeps the count used. A resumed run may give another count, or none, because the engine leaves `n_workers` out of a resumed build's parameter comparison. The dry run prints the build at the count given. Publication compares each recorded build with its plan except for that one value (`increment_plan.same_but_build_workers`); a count beside any other step is a difference.
+
+A leftover `.<destination>.tmp.*` staging directory and a lock file no process holds don't stop the run. The staging directory is left in place for the operator to delete.
+
+The splice keeps no checkpoint, and writes a start record too (`splice.started.json`). The table lists every moment a run of `publish-increment` can die, from the first file it writes to the removal of the publication marker, what each leaves, and what the same command does next. "Afresh" means it refuses, moving nothing, and names `--start-afresh`.
+
+| Killed | Left on disk | The same command next |
+|---|---|---|
+| Holding the Increment lock, before any file | the lock file | starts; no process holds the lock |
+| Between the two derived manifest files | `work/increments/<nnnn>/analyses.tsv` alone | afresh: "only one of them was written"; `--start-afresh` moves both aside |
+| After the pair, before the build's start record | the pair | reuses the pair (it is current) and builds |
+| After the build's start record, before its first checkpoint | the start record, perhaps `.observed.opengwasdb.tmp.*` | builds |
+| Building, with a checkpoint | the checkpoint, the engine's staging directory | `build-hybrid … --resume`; a build killed outright is refused by the engine ("holds no staged release"): afresh |
+| After the build committed, before its record | `observed.opengwasdb`, perhaps its checkpoint | records the build from its start record; sets the checkpoint aside |
+| After the build's record | the recorded build | reuses it |
+| The same five moments of the completion | the same, for `completed.opengwasdb` | the same, resuming with `complete-hybrid-resume <checkpoint>` |
+| In the Observed-View Check, before its record | perhaps its verdict | sets the verdict aside and checks again |
+| In the splice's plan (`splice-release --plan`) | its record, perhaps | plans again; the plan writes nothing |
+| After the splice's start record, before it commits | the start record, the engine's staging | splices again |
+| After the splice committed `.partial`, before its record | `store.opengwasdb.partial` | sets it aside before planning (the engine's plan refuses an existing `.partial`), then plans and splices again, the build and completion reused |
+| After the splice's record, before the stage receipt | `.partial`, its record and its plan's | reuses the splice and its plan record, each held to this plan and engine (a damaged plan record: afresh), checks it again and writes `stage.json` |
+| After the stage receipt | `stage.json`, `.partial` | publishes the finished stage |
+| Preparing publication, after the prepared `work/` (`increment-work-prepared`) or the folded bundle (`publication-started`) | `.<id>.increment-<nnnn>.publication`, perhaps the staged bundle | publishes from the prepared payload once it verifies; refuses a changed one, the Store untouched |
+| After the marker, at any of the swap's boundaries (`store-set-aside` … `register-record-written`) | the marker and a swap partly done | recovers: each step checks what is done and finishes it, then removes the private Increment Stores |
+| After the marker's removal, before the private Stores' removal | `increments/<nnnn>/observed.opengwasdb`, `completed.opengwasdb` | reports the Increment published and removes them |
+| In `--start-afresh` | some leftovers set aside | `--start-afresh` again sets aside the rest |
+
+`tests/increments/test_increment_execution.py` kills the stage between the manifest files; as each step starts; in the build at its checkpoint, with its release staged, after its commit and after it finished; in the completion with its release staged; and after the splice's commit and its record. `test_increment_publication.py` kills the publication at each of `INCREMENT_PUBLICATION_BOUNDARIES`.
+
+A build killed outright (SIGKILL, the OOM killer, a lost host) leaves its staged release in that staging directory, outside the checkpoint. opengwasdb then refuses to resume it ("holds no staged release to resume"). To start afresh, run:
+
+```bash
+pixi run publish-increment OGS-00011 --increment N --start-afresh \
+    --artifact-root <staged artifacts> --registry-root <staged checkout>/stores
+```
+
+It moves aside the Increment's private Stores, checkpoints, staging directories, derived manifest pair, Admission Record, Observed-View verdict, the staged copy its splice's start record names, start records and step records. Each is kept as `<name>.set-aside-<UTC>`, and the command then builds again. Nothing is deleted. It refuses once the stage has finished or a publication is pending. `--dry-run` prints which steps would resume or be reused.
+
+Recovery is manual and confined to the Store (ADR 0045's amendment). The catalogue is never rewound, and a pinned old `release_id` resolves to the archive or refuses.
+
+- **Before the marker**, a killed run leaves the old Store serving, with the snapshot and the `.partial` beside it. The next run refuses and names the resolution: `pixi run release OGS-00011 --resolve-snapshot restore`, then move `.partial` back to the staged name.
+- **After the marker**, only `pixi run release OGS-00011 --recover-publication` finishes the publication. Before either Store moves, it checks that both `work/` files can be replayed: each is the old file with its staged replacement intact, or the new file. A live file that is neither, or a staged replacement a crash lost, is refused with nothing moved (#619 review 2). The staged files, their directory and its parent are fsynced before the marker is written. Recovery re-reads the content digest before it moves anything, then puts the `work/` files in place and gives the Store's files their write bit back.
+
+Nothing is written into the catalogue by this route; `pixi run catalog` rebuilds it after publication. Until it does, the published Store is newer than the catalogue's description of it. The publication plan names that window and bounds it. The catalogue's promotion lock and forward-only rule (`docs/spec/analysis-catalog.md`) keep a concurrent release's version from being dropped.
+
+**Publishing an accepted effect-scale correction** (#643, [ADR 0046](../adr/0046-shared-hybrids-take-analyses-from-several-source-collections.md) §10, opengwasdb ADR 0122). The third same-ID outcome, `effect_scale_corrected`, fixes Analyses whose declared effect scale was wrong: their stored SE is multiplied by one factor each, and their scale columns are corrected. It is never an Increment's declaration (`correction.REFUSED_OUTCOMES`) and never shares a release with another change. The reviewed table, `analysis_id basis stored_effect_scale n_cases n_controls source reason`, then `source_unit` where a row is `divide_sd`, then `stored_n_evidence` where a row is `correct_sd`, and after it, optionally, `n`, the one N a `correct_sd` row typed, is kept in the Release Bundle (by convention under `corrections/`). `opengwasdb rescale-effects <store> <bundle>/corrections/<name>.tsv --into <store>.rescaled` writes the corrected release beside the live one, with a fresh `release_id`: the table is the second positional argument, and the engine has no `--table` option. `--plan` in place of `--into` prints every factor and writes nothing; on the live OGS-00011 it planned all 224 Analyses of `effect-scale-review/rescale-ogs-00011.tsv` in 1.5 s. The owner accepts it, and the same command as above publishes it:
+
+```text
+pixi run publish-correction OGS-00011 \
+    --staged /data/opengwasdb/stores-0.4.0/OGS-00011/store.opengwasdb.rescaled \
+    --acceptance <reviewed>/rescale-acceptance.yaml
+```
+
+The acceptance record (`ogstores-effect-rescale-acceptance-v1`) names the owner's approval, the reason, the registered release, the live parent and the candidate by `release_id` and fingerprint, the table by its path inside the bundle and its sha256, and the erratum text. Two keys have no default and an acceptance without them is refused:
+
+- `read_back`: the regions the read-back asks, each `CHROM:START-END`, at least one. The owner picks them for the Store, so that they hold variants of every rescaled Analysis and reach every stored copy of the SE (below). Together they span at most 64 bands of 25 kb: each band is an engine query of each release, about 2 s of start-up apiece on OGS-00011, so wider regions are refused rather than left to run for hours.
+- `unsettled`: the Analyses the review could not settle, left as they are. Each must be named in the erratum text. An empty list says there are none; it is never assumed.
+
+The factor is never typed: it is read from the engine's record, `provenance.effect_rescale`, on the candidate's root manifest. The review reads no plane:
+
+- **Identity.** Each release is read once through `opengwasdb info --fingerprint --analysis-map`, side by side, without `--content-digest`. Both must be the accepted releases, of the same Store and format, and both Reference-Completed (`completion_state`, as the Stores report it): an Observed-Only release is a build phase's, which a correction does not replace. The candidate's `release_id` is new and its Analysis map is the parent's.
+- **The file inventory.** Both releases are listed by `lstat` alone (`correction_review.inventory`), and may differ only in the files `rescale-effects` writes (`correction_review.rescale_writes`): each manifest and `analyses.tsv`, the overview, each Indexed Variant Subset's `zarr.json`, and the chunks of every `se`, `se_*` and `beta` array. Every other file keeps its size and modification time, as the engine's copy leaves it. A file the live Store holds and the candidate lacks (an Indexed Variant Subset added to the live Store after the copy, say) refuses, since publishing would lose it; so does any other changed or added file, named. On OGS-00011 the listing takes under a second per release.
+- **One standalone step.** The candidate's lineage is the parent's with exactly one `opengwasdb rescale-effects` entry after it. That entry was made from the live parent, by `release_id` and fingerprint, adds and drops nothing, names no Increment, and keeps the count. Every other provenance key is the parent's. A rescale made after another unaccepted change, or beside an Increment, is refused.
+- **The engine's record against the table.** The parent's record lines, if any, come first and unchanged; the rest are this run's. They must name exactly the table's ids, each once, in the engine's shape, with the table's basis, target scale, counts (a blank count is the one the release held), source and reason. A `label_only` line has factor 1. A missing record, an extra Analysis or an absent one refuses. A line takes one of the engine's shapes and no other (opengwasdb v0.47.0, ADR 0122 decisions 8–15, and `correct_sd` below): a bare line; a `linear_0_1` line whose guard read the Analysis's cells, adding `implied_sd`; and a `divide_sd` line, adding `implied_sd` and `source_unit`. `implied_sd` is `{sd, dispersion, cells}`, with `sd` finite and positive, `dispersion` finite and not negative, and `cells` a whole number of at least 100. A `source_unit` is the table's, and one that says the trait was standardised (SD, standard deviation, z-score, rank, normalised, inverse normal) refuses. A `divide_sd` Analysis's corrected columns must read as SD units per the SD its own SEs imply, of a trait in that unit: `stored_effect_scale` `sd`, `original_sd_method` `estimated_from_source_maf` (never `source_provided`, a trait's own SD), `original_effect_scale` its `source_unit`, `original_sd` the implied SD to six significant figures, and a factor of exactly one over it. These are the cells the bundle and the Catalog then carry. A fourth shape comes with the engine's `correct_sd` (opengwasdb ADR 0122 decisions 21–27; read here before the pin reaches it, #647): its `implied_sd` adds `n` (`{min, median, max}`, whole least and most, a median between) and `maf_min` (above 0, at most 0.5), and the line adds `implied_sd_at_sample_size` (`{sd, dispersion, cells}`), `implied_sd_all_frequencies` (the same with `n`, at least as many cells as `implied_sd`), its `stored_n_evidence`, and, where the table typed one, `n` as typed, a whole number to which both measurements' `n` are held. The evidence and the typed `n` must be the accepted table's, like every other column. Where the Analysis's frequencies are the completion panel's (its SD `estimated_from_reference_maf`; opengwasdb ADR 0122 decision 28), the line adds `frequency_panel` (`ld_panel_id`, `ancestry`), which must be the panel the release records it was completed on (`provenance.completion`) and which the evidence must name, and `implied_sd_by_frequency`: `implied_sd` in the minor allele frequency bands 0.1–0.2, 0.2–0.3, 0.3–0.4 and 0.4–0.5, each with the N it used, together exactly `implied_sd`'s cells and each within `within` (0.02) of its SD; that SD's tier stays `estimated_from_reference_maf`. Its columns must be a build's that estimated the SD at each variant's own N: only `original_sd` and `original_sd_dispersion` move, from an `sd` Analysis whose SD was `estimated_from_source_maf`, `original_sd` becoming the old one times the implied SD to six significant figures, the factor exactly the old over the new, and the dispersion the old SD times the measured one. The engine's `undo_estimate` (opengwasdb ADR 0122 decisions 29–34, #643) undoes an SD a build estimated for a study already per SD: its factor is exactly the `original_sd` it undoes, whose method must be an estimate's (never `source_provided`) and which the table's `sd_to_undo` must equal; its `implied_sd` holds `n` and `maf_min` as a `correct_sd` line's does; it states the source's words (`source_unit`) or an argument from its numbers (`numeric_argument`), one of them, and `beyond_tolerance` where its table did; and its columns become those of a source per SD: `sd`, `declared_standardised`, and no `original_sd` or dispersion. The engine's `known_sd` (opengwasdb ADR 0122 decisions 35–38, #643) puts an `sd` Analysis per an SD of its trait that is known rather than measured, which is the one for an interaction, whose cells are no evidence of it: the table states `trait_sd`, a plain positive decimal, `1` for a trait its study standardised, and `trait_sd_evidence`, which must hold that number. Its factor is the `original_sd` a build divided by, or 1 where it holds none, over `trait_sd`; its columns become those of a source that gave its SD (`source_provided`, `original_sd` the `trait_sd`), or, for `1`, of a source per SD; it holds no `implied_sd`, and it refuses an Analysis whose SD its source gave already. Any line may also correct the recorded `sample_size`, and with it `completion_reference_n`, stating its `sample_size_evidence`; a `sample_size_only` line does only that, with factor 1. A line may also say what its effects are (ADR 0047, opengwasdb ADR 0128): one that sets any of `effect_unit`, `effect_type`, `effect_exposure`, `effect_exposure_unit` and `effect_derivation` holds all five in its `from` and `to`, each the table's or, where the table is blank, the one the release held. A `labels_only` line does only that: its factor is 1 and no scale column but `sample_size_kind` moves. A `sample_size_only` line sets no label, and a line that gives `source_units` always names its `effect_unit`. A log odds or log hazard row whose case counts are not known says `unknown` in both count cells, and its line records them blank. The registry does not judge which words a label may hold: the engine holds each row it writes, and `validate` the release, to a build's rules. An Analysis rescaled before is rescaled again only by a line whose `follows` is the `at` of the last one, and every line starts from what the one before it wrote. The table's optional columns may come in any order, each once. The erratum of a correction holding a `divide_sd` line must say its new scale is "per SD, estimated from the study's SEs", and must not call that SD the trait's own (`correction_review.divided_erratum_errors`); the record keeps each line's `implied_sd` and `source_unit` with its factor.
+- **The rows.** Both releases' `analyses.tsv` are read once. The candidate's header is the parent's with any scale column it lacked appended, in the engine's order, and after them any of the five effect label columns it lacked, where a line sets a label. A rescaled row's scale columns are its line's `to`, after a `from` that is the parent's, and so are its `sample_size` and `completion_reference_n` where its line records a sample size and its effect labels where its line sets one. Every other cell, and every cell of every other Analysis, is the parent's.
+- **A read-back** (owner, 12 Dec 2026: "after a targeted repair, check the file inventory, the rules that read what was written, and an ogquery read-back"). Both releases are asked the same questions through the engine's queries, with `--format json`, at most four at a time (`correction_review.read_back`). Each answer is compared whole, as arrays: the same associations must come back, a rescaled Analysis's Z and EAF are its parent's and its SE and beta its parent's times the factor, to 2⁻¹⁰ relative (beside a residual SE plane, 5e-7 and a `float32` rounding of each side's SE and beta, 7.4e-7: `correction_review.read_back_rtol`), and every cell of every other Analysis is its parent's. Each stored copy of the SE the candidate holds, as its inventory shows, is read:
+  - the Dense plane and the Overflow, by `query-range-phewas` over each band (at most 25 kb) of the `read_back` regions. A Hybrid's Dense Component, `<store>/dense`, asked the same, tells the plane's cells from the Overflow's;
+  - each 5e-8 Top-Hit tier (a Hybrid has two: its Overflow's at the root and its Dense Component's), for every rescaled Analysis. `query-top-hits` cannot be asked for one Analysis: it answers every Analysis's hits in map order, and OGS-00011's 5e-8 tiers hold 31 million rows. So the registry slices the tier's own arrays read-only by its `analysis_offsets`, one or two chunks per Analysis, and compares Z, SE and EAF with its predecessor's (a tier stores no beta). Comparing each copy only with its own predecessor would let the tier and the plane drift apart, so up to six of each tier's rescaled rows are also held, in the candidate, to the association each copies, found by a one-base `query-range-phewas`: SE, and the tier's Z times SE against the association's beta, to the engine's own `top_hits.se` tolerance of 1e-6 relative. The record counts them (`tier_rows_copying_their_association`);
+  - each Indexed Variant Subset, by `query-analysis --indexed-subset` for the first rescaled Analysis the Dense Component holds. That command takes no region, so its answer is read as a stream (`store_info.stream_engine`) and both releases are compared in step, at most 250,000 associations at a time (`READ_BACK_BATCH_ROWS`), the bound the 25 kb bands give the regional queries.
+
+  The registry reads a Store through the engine's commands (ADR 0023), and decoding their JSON in Python stays: the whole read-back took 75 s of the 10-minute budget on OGS-00011. A residual SE plane (`int8_residual`) is held tighter: its rescale moves each Analysis's intercept, within the engine's 5e-7 of its factor (`effect_rescale.INTERCEPT_RTOL`), and multiplies its exceptions instead of rounding its cells again, and every SE beside it is `float32`. 2⁻¹⁰ would pass two factors exchanged that differ by 0.086%, as OGS-00009's ukb-b-588 and ukb-b-1998 do. On a full scratch rescale of OGS-00009 (Dense, Reference-Completed, 2,243 of 2,514 Analyses, opengwasdb 0.47.0), the decoded SE of every cell in three 10 kb regions was within 3.5e-7 of its parent's times the factor (365,107 cells, observed and imputed). `rescale-effects --into` took 75 s (7.6 GB peak). `publish-correction`'s preparation accepted it in 68 s, 59 s of them the review, at 3.4 GB peak. Against its source, a cell on that plane is still only as close as the plane's own half step, about 0.2%. The full rescale was repeated after #643's first review round, through the same preparation, with the committed bundle unchanged (it predates the opt-out column, and nothing records an opt-out) and the read-back held to 7.4e-7: accepted, the review in 48 s and the whole preparation in 56 s at 3.4 GB peak, over 2,958,657 rescaled cells (the Dense plane, the Top-Hit tier and the `hm3` Indexed Variant Subset). `--into` took 284 s that time, at 7.6 GB, on a host under a load of about 30.
+
+  Two changes were proposed in #643's first review round and not taken. The engine writes a residual plane's exception table as one shard, so `--into` reads and rewrites it whole: 75 s and 7.6 GB for OGS-00009's whole correction, already ruled on for the engine's lane (U1). And the read-back's comparison stays in the registry's threads rather than spread over workers: 59 s against its 10-minute budget, at 3.4 GB.
+
+  A copy is required only where it holds data of a rescaled Analysis: a Hybrid's Dense plane for the Analyses its Dense Component maps, the Overflow where its per-Analysis `ragged/offsets` hold cells, a tier or subset where the parent's own rows are found. A required copy with no compared cell of a rescaled Analysis refuses, naming it, and the record names each copy that held none (`correction.read_back.held_none`): an Analysis stored only in the Dense plane, as two of OGS-00011's are, is rescaled alone; so does a rescaled Analysis with no compared cell anywhere, named, and no compared cell of an Analysis left as it was. The engine cannot run named `validate` rules on chosen parts of a release (`validate` has no rule selection), so the read-back stands for "the rules that read what was written".
+- **The bundle.** Each rescaled active row's scale columns, and its `sample_size` where its line records one, as far as the bundle carries them, must be the parent's (they become the corrected ones) or already the corrected ones. Any other value refuses. The bundle's header never changes: the effect labels stay in the Store and in the Validation Record's `effect_scale_corrections`, and a rebuild is refused until the bundle carries each label a correction set (`amendment._unapplied`). `original_sd_dispersion`, which the engine writes and the bundle does not carry, is compared only where both hold it. As it stands, the bundle must describe the live release by id and row, as any correction's does above. The reviewed opt-outs of per-variant N the replaced Validation Record accepted unrecorded (`correction.unrecorded_exclusions`) are carried through this check and the second one below, each checked again against the release's own rows (`correction_review.carried_exclusions`). OGS-00011's GCST90854190, whose `n` column is a placeholder (owner ruling 24 Dec 2026), is one.
+- `sd_estimation.tsv` is left as it is. It records how each Analysis's SD was estimated, and no reader takes an effect scale from it.
+
+The engine has already proven what it wrote: every rescaled shard read back, every other file held to its size and time. So the route runs no `validate`, which reads every plane (about 30–40 minutes on OGS-00011). The replaced Validation Record's verdict and warnings stand. Its `correction.validation` says so; its `observed.validation_elapsed_s` is the review's.
+
+Then, under the run lock, the shared publication path runs as above, with these differences:
+
+- The bundle's own `analyses.tsv` is not written before the Store is swapped, so the bundle never describes a release that is not serving. The corrected rows are staged with the derived `work/` files, as `bundle-analyses.tsv` in `work/correction-<UTC>/`. A copy of the bundle with those rows, and with this correction in its Validation Record's history, is held to the candidate there, with the candidate's sample sizes and the carried opt-outs. The derived `work/` files are made from that copy, and the copy is then removed. The marker's `correction_work.bundle_analyses` binds the bundle file's sha256 before and after. Both are hashes of the file's bytes: the rows are rewritten keeping each line's own ending, so a CRLF bundle stays CRLF, and replay writes and archives bytes, never text.
+- `register.complete_publication` writes the rows after the Store swap and the `work/` files, as one more staged file. The old file is kept in the archive as `bundle/analyses.tsv`. Recovery checks it can be replayed before either Store moves, like the `work/` files. A run stopped before the marker leaves the bundle as it was, and a snapshot restore ends with bundle and Store agreeing. A run stopped after the marker is finished by `--recover-publication`, which writes the rows.
+- The `correction` step record's inputs are the acceptance and the table. The register record's only input is that record, and the replaced `validate` record is archived with the rest.
+- The `correction` block adds `outcome: effect_scale_corrected`, the table, and each rescaled Analysis with its basis, factor and scale columns before and after (`rescaled`). It also records the read-back's regions and counts by copy, the bundle's `analyses.tsv` sha256 before and after, the carried `unrecorded_exclusions`, `unsettled`, and `after_increments`: how many Increments were published before it.
+- Both live records carry the previous `increments` list forward unchanged. They also gain an entry in `effect_scale_corrections`: the release, the table by path and sha256, `rescaled`, the erratum and `unsettled`. Every later publication carries that list as it carries `increments`.
+- The marker binds the candidate by `release_id` and fingerprint, with no content digest; the seal holds its bytes from the review to the rename.
+
+After publication it is the completion phase's producer like any correction. `amendment.correction_current`, `published_store_changes`, `membership_changes` and `post_additions` read it as current. While `increments` still has `after_increments` entries, it is the latest publisher, and the `work/` files are held to its hashes. A published Increment's row of a rescaled Analysis is read with the corrected scale columns that `effect_scale_corrections` records, and with no other change, but only for corrections published after that Increment. Each correction is placed by the release it rescaled (`replaced_release_id`), which an Increment published (`published.release_id`), the first Increment was spliced onto, or an earlier correction published. So a replacement published after a correction keeps the row it declared, and a later correction applies over it (`increment.rescaled_since`, used by `_check_folded` and by `admitted_later` for a withdrawn add's retry). A correction that cannot be placed while Increments are published is refused. A later splice, a catalogue rebuild or an amendment starts from it.
+
+A forced rebuild of a release whose bundle holds an accepted effect-scale correction is refused, naming each correction (`amendment.refuse_changed_bundles`). The Build Recipe and the sources do not yet apply the reviewed table, so a rebuild would store linear effects labelled as log odds. The refusal stays until the generator applies the table.
+
 **Adding missing post steps to a published Store** (#528, [ADR 0044](../adr/0044-missing-post-steps-are-added-to-a-published-store-in-place.md)). A recipe that gains `post.rho`, `post.clumps` (with `post.ld_stores`) or a standalone `post.top_hits` after its Store was published gains them with one command, with no `--config force=1` and no rebuild:
 
 ```sh
@@ -796,6 +1315,59 @@ Every unforced release a run requests is assessed, `all`'s included. Once a rele
 - `pixi run release <ID> --resolve-snapshot restore` replaces `records/` with the snapshot, when the killed run had already rewritten records;
 - `pixi run release <ID> --resolve-snapshot delete` deletes it, when `records/` is known to describe the Store beside it.
 
+An interrupted corrected rebuild (a bundle declaring `release_revision`) is
+not recovered automatically (#627; ADR 0045, amendment of 17 Dec 2026). Its
+marker carries `identity.correction`, and neither the next run's recovery
+nor a failed run's settlement finishes it: both leave the marker, the
+staged Store and that release's records snapshot as they are, name the
+remedy, and go on with other releases. A run of that release is refused
+while the marker stands. After checking the staged Store, the operator
+runs `pixi run release <ID> --recover-publication`, which takes that
+release's lock and finishes that one publication only, verified as any
+recovery is: the identity, fingerprint and digest of every byte the marker
+bound. A Store that does not match is refused with its marker kept.
+`--recover-publication` takes exactly one release id, and no `--dry-run`,
+`--resolve-snapshot` or `force`. Nothing is rolled back and no other Store
+or the catalogue is touched. A run that succeeded settles its own
+correction's publication as before.
+
+That rule has one owner: `register.complete_publication`, which every route
+to a pending marker goes through, takes who is finishing it (`by`). A route
+that meets a marker on its way (`BY_ROUTE`: the next run's recovery, a failed
+run's settlement, `publish-increment` as it starts, `publish-rewrite`, an
+Increment's publication, and the completion phase's first step) finishes an
+ordinary marker as before and refuses a correction's with
+`CorrectionPendingError`, naming the command, before anything changes. Only
+`--recover-publication` (`BY_OPERATOR`) and the run or call that wrote the
+marker (`BY_OWN_RUN`: `register_release`'s own commit, a staged
+publication's, a succeeded run's settlement) finish one. The completion
+phase's first step finishes its build phase's correction marker only under
+the entry-point run that wrote it: Snakemake's `release_run` stamp is no
+later than the marker's `written_at` (`register.written_by_run`); a marker
+from an earlier run, or a direct `snakemake` run, is left for the operator.
+Under `--stage`, a recovery also reads the serving deployment's history
+again before it renames or records anything
+(`release_identity.require_unclaimed(..., serving_only=True)`): an id that
+serving has published since the marker was written stops it, with the
+marker, the staged or renamed Store and the registry kept. The staged root's
+own history is not read again, so the Store already renamed into place
+there is not mistaken for a claim. Every staged recovery that is not the
+publishing call's own does this, an Increment's replay included: it checks
+the `release_id` its marker's Validation Record publishes, which
+`increment_recovery.verify_recovery` has bound to the prepared payload, before
+the bundle exchange or any Store moves. A serving archive without a readable
+record (serving moves its predecessor aside before it writes one) refuses as
+unknown history. One staged publication keeps an id serving has served: an
+in-place addition (ADR 0044), such as a Rho Matrix added to a staged copy of
+a serving Store, is the release it adds to. It is let through, initially and
+on recovery, only when its own marker says so throughout
+(`register.same_id_addition`): the Validation Record's last
+`post_additions` entry was written with the marker and names the id, the
+record it replaces published that id, the marker's verified identity is that
+id, and it is no correction. The staged Store must still match that identity
+(`verify_staged`), so changed content is refused, and a marker without that
+evidence meets the collision check.
+
 Either resolution also clears Snakemake's marks that the killed run's outputs (the release's records and derived manifest) are incomplete. Otherwise a restored record would stop every later run with `IncompleteFilesException`. A whole-host crash also leaves Snakemake's lock on the working directory. If a later run reports it, check that no other run is active, then run `snakemake --snakefile workflow/Snakefile --unlock`. That writes nothing under a release.
 
 **Nothing deletes an archive.** `publish_store(force=True)` renames the old Store into it rather than removing it, and so does crash recovery of a `store.opengwasdb.backup` found without a marker. An archive failure is raised, never swallowed. **A forced run's archive holds a full Store**, so replacing a release costs its size again in disk until a person deletes the archive: 2.7 GB for OGS-00005 and about 35 GB for OGS-00009; OGS-00010's was 50 GB before #312 retired it. Only a completion phase deletes a Store, the one it replaced, and only under its marker.
@@ -805,7 +1377,7 @@ Tests inject crashes at each named boundary through `run.fault_boundary` and the
 **Moving a published release to another Artifact Root** (#331). A step record names the root its step ran under: its `argv`, `planned_argv`, `inputs`, `outputs`, `record_path` and, for `register`, `published_store`. A Store Release's directory under the Artifact Root, renamed into another root, keeps its file times, so the workflow at the new root finds nothing to do, but the next `register` of its build phase compares those argv with the plan under the new root and refuses them as drift naming the old root. `tools/relocate_store.py` moves a release and its records together:
 
 ```sh
-pixi run -e dev python3 tools/relocate_store.py OGS-00015 --from <old-root> --to /data/opengwasdb/stores --dry-run
+pixi run -e dev python3 tools/relocate_store.py OGS-00015 --from <old-root> --to /data/opengwasdb/stores-0.4.0 --dry-run
 ```
 
 - It renames `<old-root>/<id>` to `<new-root>/<id>`, so both roots must be on one filesystem. It never copies.
@@ -841,7 +1413,7 @@ Dependency wiring only, per ADR 0023. It contains no source column name, no mani
 build_manifest ──> build ──> top_hits (Ragged only) ──> rho ──> clump ──> indexed-subset-<name> ──> overview ──> validate ──> register
 ```
 
-`build_manifest` is the derived build manifest's rule (ADR 0025). **It reruns when its content would change, not when its input's mtime does** (#339): its input function marks the bundle's `analyses.tsv` `ancient()` when `build_manifest_is_current` holds, so a fresh checkout or a rewrite with the same bytes schedules nothing, and a changed `analyses.tsv` still schedules it and the build phase (the published guard then refuses an unforced run). The comparison is made per job, in memory, and never writes `work/`. A content mismatch forces the rerun whatever the mtimes: Snakemake's own decision is by mtime, so for each release the run names, and every registered parent it derives from, whose `work/` outputs exist but are not current (changed content, an unreadable or corrupt sidecar, other line endings), the entry point adds the release's `work/analyses.tsv` to its internal `--forcerun` list, in the dry run, the preflight and the real run. A stale parent is rerun, never replaced: an unforced run of a published parent with changed membership is refused by the published guard. An unforced run of a published release with changed membership is refused the same way; an unpublished one rebuilds. Nothing is written while the DAG is built. Only the entry point does this: a direct `snakemake` run still decides `build_manifest` by mtime for a changed manifest (it is `ancient` only when the content is unchanged), so there a changed `analyses.tsv` with an older mtime schedules nothing. `build.yaml` and `release.yaml` are not Snakemake inputs of any rule. **Two rules together.** An unforced run reruns `build_manifest` only when its content would change. A forced named release always rebuilds, whatever its mtimes or content: the entry point adds Snakemake `--forcerun` itself (`release.forced_run_outputs`) for each forced release's build manifest, where its first step reads one, and its first planned step's record. The whole build phase reruns, and through its `register` record the completion phase of a release that completes its own Store. Only the ids `--config force=1` applies to are forced, in the dry run and the real run alike; an operator still cannot pass `--forcerun` (`UNSAFE_OPTIONS`). It runs before every observed-only build command, because `plan()` names the manifest it writes as the build step's first input. A release with a carried Column Map also has a `column_map` rule, which stages the map where the build's `--column-map` names it (#292); it writes no record, like `build_manifest`. A release that records its regions also has a `sparse_regions` rule, which copies `sidecars/sparse_regions.tsv` to `work/sparse_regions.tsv`, the file `plan()` names as its build's `--regions`; only the step that reads it depends on it, so a release that records none, and every completion phase, schedules no such job (#459). A run whose staged copy is not the bundle's bytes restages it before the build, for every release it will build -- a dependency parent's included -- as the entry point already forces a stale derived manifest (#339): Snakemake decides by mtime, so a run would otherwise build from a copy of a table since changed (`release.stale_regions_outputs`). A two-id Reference-Completed child substitutes `complete` for `build` and takes the supported tail; completion consumes only a parent Store, so it depends on no manifest step.
+`build_manifest` is the derived build manifest's rule (ADR 0025). **It reruns when its content would change, not when its input's mtime does** (#339): its input function marks the bundle's `analyses.tsv` `ancient()` when `build_manifest_is_current` holds, so a fresh checkout or a rewrite with the same bytes schedules nothing, and a changed `analyses.tsv` still schedules it and the build phase (the published guard then refuses an unforced run). The comparison is made per job, in memory, and never writes `work/`. A content mismatch forces the rerun whatever the mtimes: Snakemake's own decision is by mtime, so for each release the run names, and every registered parent it derives from, whose `work/` outputs exist but are not current (changed content, an unreadable or corrupt sidecar, other line endings), the entry point adds the release's `work/analyses.tsv` to its internal `--forcerun` list, in the dry run, the preflight and the real run. A stale parent is rerun, never replaced: an unforced run of a published parent with changed membership is refused by the published guard. An unforced run of a published release with changed membership is refused the same way; an unpublished one rebuilds. Nothing is written while the DAG is built. Only the entry point does this: a direct `snakemake` run still decides `build_manifest` by mtime for a changed manifest (it is `ancient` only when the content is unchanged), so there a changed `analyses.tsv` with an older mtime schedules nothing. `build.yaml` and `release.yaml` are not Snakemake inputs of any rule. **Two rules together.** An unforced run reruns `build_manifest` only when its content would change. A forced named release always rebuilds, whatever its mtimes or content: the entry point adds Snakemake `--forcerun` itself (`release.forced_run_outputs`) for each forced release's build manifest, where its first step reads one, and its first planned step's record. The whole build phase reruns, and through its `register` record the completion phase of a release that completes its own Store. Only the ids `--config force=1` applies to are forced, in the dry run and the real run alike; an operator still cannot pass `--forcerun` (`UNSAFE_OPTIONS`). It runs before every observed-only build command, because `plan()` names the manifest it writes as the build step's first input. A release with a carried Column Map also has a `column_map` rule, which stages the map where the build's `--column-map` names it (#292); it writes no record, like `build_manifest`. A release that records its regions also has a `sparse_regions` rule, which copies `sidecars/sparse_regions.tsv` to `work/sparse_regions.tsv`, the file `plan()` names as its build's `--regions`; only the step that reads it depends on it, so a release that records none, and every completion phase, schedules no such job (#459). A carried not-imputed table has no rule of its own (#618). The `step` rule stages it from the bundle's bound bytes immediately before a step whose inputs name `work/not_imputed.json` runs (`resources.stage_not_imputed_for_step`), so a retry never reads a copy left by an earlier attempt. A table that is not the bound one is refused, and the step does not start. Both happen in the rule's existing pre-run check, so the rule's recorded code is unchanged. Neither that path nor the bundle's `sidecars/not_imputed.json` is a Snakemake input: `get_steps` checks the table against its binding when the release is planned, dry runs included, so nothing reruns for its mtime or its removal. A gated completion's evidence binds the staged copy's content (#627). A run whose staged copy is not the bundle's bytes restages it before the build, for every release it will build -- a dependency parent's included -- as the entry point already forces a stale derived manifest (#339): Snakemake decides by mtime, so a run would otherwise build from a copy of a table since changed (`release.stale_regions_outputs`). A two-id Reference-Completed child substitutes `complete` for `build` and takes the supported tail; completion consumes only a parent Store, so it depends on no manifest step.
 
 A release that completes its own Store (ADR 0037) runs both phases in one run. Its build phase is the chain above. Its completion phase then starts from the build phase's `register` record, because it completes the Store that phase published:
 
@@ -854,6 +1426,22 @@ Completion-phase steps share the `step` rule, under their own `{step}` values. `
 Post-steps are conditional on `post` and on the selected command's Store-format support: `rho` is planned for Dense and Hybrid Stores (a Hybrid's Rho Matrix is built in its Dense Component by `build-dense-rho <hybrid release>`, #529) and refused for Ragged, `clump` is planned for every layout and needs `post.ld_stores`, and `overview` is Dense/Hybrid-only because the documented Ragged envelope excludes `overview.html`. A declared `indexed_subsets` list inserts one `build-indexed-subset` Step per declaration between those inline index steps and `overview`/`validate`, so overview reports the subsets and validation audits them. `rho` defaults off and `validate` defaults on, so a Build Recipe names only the steps it chooses differently (ADR 0027, issue #128). A two-id Reference-Completed child substitutes `complete` for `build` and takes the supported tail. Each rule's shell is the `Step`'s argv via `run.py`; each rule's output is the step's record file.
 
 **The validate step's worker count (stores#358).** `opengwasdb validate --n-workers N` (opengwasdb#315) spreads each Dense grid's band pass across an ordered fork pool and reports exactly what one process reports, so a published Store is validated in parallel with no change to its verdict. The planned `validate` step carries `--n-workers N` with the count the release declares as `n-workers` in its `build.options`; a completion phase's `completion-validate` takes the `complete.options` count first and the build's otherwise (`plan.declared_worker_count`). `build-dense-top-hits` takes the same flag (opengwasdb#313), which an operator passes when running it by hand to add an index to an existing Dense Store (a Dense build plans no standalone step, stores#357); `build-ragged-top-hits` takes none and is planned without it. A release that declares none gets no flag, so the engine's default of one worker runs: the planner invents no count. A declared count that is not a positive integer is refused when the plan is made. The step's argv is not among those the amendment check compares (`build`, `complete` and the variant-reference stage), so a published release's plan changing here amends nothing. A Ragged or Hybrid release declaring the option is given it too: the flag is the same command's, and the engine reads it as the band-pass pool that only a Dense grid fills.
+
+**The `rho` and `build-indexed-subset` steps use every CPU by default (opengwasdb#599, v0.42.0).**
+From that engine change, `build-dense-rho` and `build-indexed-subset` run on every CPU the
+process may use unless given `--n-workers N`. Each pool is capped by a quarter of the
+host's available memory, and the result does not depend on the count. Before, Rho ran on
+one worker (2,616 s on OGS-00011) and a subset build in one process (hm3 on OGS-00011:
+4,572 s, at an 87 GiB peak). After, they took 60 s and 90 s on 224 CPUs.
+
+The planner gives neither step the release's declared `n-workers`. `rho`'s argv is
+`build-dense-rho <store>` alone, and a subset Step's argv carries its declaration's
+`options` verbatim. So a planned `rho` or `build-indexed-subset` job uses the whole host,
+not the one core Snakemake counts it as: no rule declares `threads`, and `--cores` bounds
+only how many jobs run at once. A release that must leave CPUs for other jobs declares
+`n-workers: N` in a subset declaration's `options`. It runs `build-dense-rho
+--n-workers N` by hand where `rho` is concerned, since the step has no options of its own.
+`splice-release` gives both its own `--n-workers`.
 
 ### Indexed Variant Subsets
 
@@ -965,7 +1553,7 @@ looks like a right one.
 
 **Lineage ordering is why the DAG spans every store rather than one.** A two-id Reference-Completed child declares its parent's `register` record as an input, resolved from `release.yaml`'s `derived_from`. A per-release workflow driven by a batch loop would have to sequence parents before children by hand, and would get it wrong. Here it is a declared edge.
 
-Resumption is Snakemake's, over the record files. `complete-dense`, `complete-hybrid` (0.4.0 Stores; a 0.3.x one keeps no checkpoint) and `complete-ragged` each additionally own a checkpoint directory and a separate resume entry point (`complete-dense-resume`, `complete-hybrid-resume`, `complete-ragged-resume`). `run.execute_step` selects it when an interrupted `complete` left its checkpoint and the plan it started from is the plan now (Safety, *Completing a published Observed-Only Store*), and `register` accepts the substitution, and only the argv `run.resume_argv` builds from the plan and this Store's checkpoint path.
+Resumption is Snakemake's, over the record files. `complete-dense`, and a 0.4.0 `complete-hybrid`, additionally own a checkpoint directory and a separate resume entry point (`complete-dense-resume`, `complete-hybrid-resume`). `run.execute_step` selects it when an interrupted `complete` left its checkpoint and the plan it started from is the plan now (Safety, *Completing a published Observed-Only Store*), and `register` accepts the substitution.
 
 Scanning every store means DAG construction is proportional to the registry, which is immaterial at twenty stores and worth revisiting past a few thousand. The `index` target is unaffected either way: it depends only on bundle files, never on store artifacts, so refreshing the master list never proposes a build.
 
@@ -1194,7 +1782,7 @@ So `stores.tsv` records the **planned** argv, and it is not by itself evidence t
 | executed argv | `run.py` -> `records/<step>.json`, with exit status, timing, and the `opengwasdb` rev actually used | after each step | `register`: compare against planned, fail on mismatch |
 
 That closes the loop with one comparison, and catches two failure modes CI alone cannot: a step run by hand with different flags, and a `build.yaml` edited after the build. Two divergences are legitimate:
-- `complete-dense-resume`, `complete-hybrid-resume` or `complete-ragged-resume` substituted for its planned command (`complete-dense`, `complete-hybrid`, `complete-ragged`), which `run.py` selects to resume an interrupted completion from its checkpoint; `register` accepts that pair, and only with the whole argv `run.resume_argv` builds from the plan and this Store's checkpoint path, and records `resumed: true` rather than reporting drift.
+- `complete-dense-resume` substituted for a planned `complete-dense`, or `complete-hybrid-resume` for a planned `complete-hybrid` (#627), which `run.py` selects to resume an interrupted completion from its checkpoint; `register` accepts those specific pairs and records `resumed: true` rather than reporting drift.
 - A `build` record from before #428, whose executed argv is the plan without its composed `--admission-record` pair. `register` accepts it, as the amendment check does (ADR 0037, amended by #428): a published Store's build phase registers again whenever a post step reruns, and the flag changes no Store data. A record that names an Admission record anywhere else, or differs by any other token, is still drift.
 
 ### No per-store `commands.sh`
@@ -1255,7 +1843,7 @@ The checks cover the things this repository is responsible for:
 2. **`plan()` argv is correct.** Golden argv per store, ~5 steps each, no fixture stores required.
 3. **Conditional branches and resumption.** Rho off, no completion child, partial record sets produce the right step set.
 4. **A failed step cannot damage a live store or a good `validation.yaml`.**
-5. **Records merge into `validation.yaml` correctly**, and `register` fails when a record's executed argv differs from the planned argv — except for each command's own resume substitution (`complete-dense-resume`, `complete-hybrid-resume`, `complete-ragged-resume`) with the argv the workflow builds, which it accepts and records.
+5. **Records merge into `validation.yaml` correctly**, and `register` fails when a record's executed argv differs from the planned argv — except for the `complete-dense-resume` and `complete-hybrid-resume` substitutions, which it accepts and records.
 6. **The builder never sees an excluded row.** `tests/manifest/` asserts the regression directly: the manifest a planned build step consumes is the derived file, and an `exclude_from_build: true` `analysis_id` is absent from it while the bundle keeps the audit row. It also covers re-densified `analysis_index`, preserved columns and order, pass-through, and each loud failure mode.
 
 Fixture-scale end-to-end runs stay, as *one* smoke test. Source formats, store contents, layouts, queries and scientific invariants are tested once, in `opengwasdb`.
@@ -1283,7 +1871,7 @@ Since stores#218 the active pin is an immutable core revision, and since #253
 runtime](../runtime.md) says how it is read, moved and checked, and what
 upgrading it does not do; this specification does not repeat the revision, so
 a move cannot leave it stale. Only a step that continues another engine's
-output is held to that engine: an interrupted `complete-dense`, `complete-hybrid` or `complete-ragged` resumes only
+output is held to that engine: an interrupted `complete-dense` resumes only
 under the engine its start record names. Every other step may run under a
 newer engine that writes the same Store format, so re-running `validate` or
 adding an Indexed Variant Subset after `engine-update` needs no rebuild, and
@@ -1295,8 +1883,8 @@ bounded Dense-validation memory work. `pixi.lock` resolves it with Python 3.12,
 
 Two consequences are contract, not incidental:
 
-- **Reference Completion needs a format-0.2.2 or later observed parent.** The pinned
-  engine completes a `0.2.2`, `0.2.3` or `0.3.0` Store (a `0.3.0` one may be a
+- **Reference Completion needs a compatible Observed-Only parent.** The serving
+  0.3.0 writer completes a `0.2.2`, `0.2.3` or `0.3.0` Store (a `0.3.0` one may be a
   rebuild or a published rewrite, ADR 0043, #527), the format every builder and completion
   writes since indel ALIDs spell the reference allele first (opengwas/opengwasdb
   #381, ADR 0079; ADR 0038 §4). A `0.2.1`, `0.2.0` or `0.1.0` parent is readable
@@ -1308,11 +1896,18 @@ Two consequences are contract, not incidental:
   refused for own-id completion (below) and awaits a rebuild from source. The accepted
   list in the refusal message is `0.2.2`, `0.2.3` or `0.3.0` (#527). The Stores this affects are listed there (OGS-00006, -07,
   -24, -25 and -26, built at `0.2.1` by engine 0.9.0, and every `0.2.0` and `0.1.0` Store, which that page lists by id);
-  their data and records are unchanged. A same-run `build`/`complete` of the
-  parent is a fresh `0.2.2` Store and is not gated; a missing parent that is not
-  scheduled to be produced is refused. Every completed-release build ticket must
-  supply a rebuilt parent. Bumping the runtime does not rebuild or requalify a
-  published Store.
+  their data and records are unchanged. The serving guard accepts a same-run
+  `build` or `complete` for a separate parent. With a 0.4.0 writer, a reused
+  parent must report format 0.4.0 and `completion_state: observed_only` in
+  either lineage. A preceding `build` supplies a fresh Observed-Only
+  parent. On retry at ordinary registration, the guard checks the staged
+  `store.opengwasdb.partial` directory when it is the Store the register job
+  will publish. The guard refuses a missing parent with no eligible producer,
+  and a schedule that also completes a distinct parent or publishes its
+  completed Store, before snapshots and Store-writing jobs (#572). Every
+  completed-release build ticket must supply a rebuilt parent.
+  Bumping the runtime does not rebuild or requalify a
+  published Store. [ADR 0034](../adr/0034-indexed-variant-subsets-in-release-planning.md)
 - **Inner chunks name the format's shape, and must tile the decided shard.**
   `--chunk-variants` / `--chunk-analyses` name the inner chunk; their defaults
   are `[1000, 64]`, and the shard `[100000, 1024]` is fixed and not exposed. On
@@ -1523,6 +2118,9 @@ always find the same area and the same lock.
     index.json                  Analysis, and the last run's index only
   records/<analysis_id>/<fingerprint_digest>/<record_sha256>.json
                               kept Resolution Records, write-once
+  evidence/<sha256><suffix>   kept copies of the receipts and preflight reports
+                              an Increment names, write-once (a later resolve
+                              rewrites the Work Root's, never these)
 
 <work-root>/<store-id>/       this Store Release's Work Root
   preflight/<snapshot>.json
@@ -1553,7 +2151,13 @@ always find the same area and the same lock.
   file they name -- the checksum a Reference Resource declares where one does
   (the liftover chain), so composing it reads no host file that is declared --
   and the installed resolver's identity; it is recorded in the
-  receipt as `resolver.settings_digest`. It is only a routing key: the
+  receipt as `resolver.checkpoint_digest` (a receipt written before 27 December
+  2026 records it as `resolver.settings_digest`). Since then `settings_digest`
+  is the same digest without the resolver's identity, marked
+  `settings_formula: 2`: the settings an Increment must match exactly, while
+  its build is compared on its own (ADR 0045, 27 December amendment). A
+  receipt without `settings_formula` is checked by the old formula, with the
+  build its own contract records. The checkpoint digest is only a routing key: the
   resolver still checks every Analysis's full fingerprint, so a setting the
   digest misses causes a re-resolve, never a wrong reuse. Per-Analysis inputs
   (file, method tier, sample size, MAF and INFO requests) are not in the
@@ -1688,8 +2292,7 @@ intent, its fingerprint must digest to the value it stores, and the
 `source_file`/`source_recorded_sha256`/`source_recorded_bytes` it bound must be
 the ones the collection's Acquisition Manifest records. Only a successful record
 is seeded; a failed one would claim a measurement it does not have. The digest is
-`resolver_settings_digest(resolver_settings(config))` in
-`manifest_generation.candidate_workflow`. The resolver resumes each record whose
+`release_checkpoint_digest(config)` in `manifest_generation.candidate_workflow`. The resolver resumes each record whose
 fingerprint still matches, and re-resolves the rest, exactly as it would its own.
 
 **Release policy and controlled exclusions (issue #152).** The registry, not the
@@ -1734,6 +2337,7 @@ stores/OGS-00011/
     analysis_targets.tsv    # only when Analyses have molecular targets: one row per targeted Analysis (#300)
     sparse_regions.tsv      # only for a region-filtered release: its filtering's plan, from acquisition (#300)
     filter_summary.tsv      # only for a region-filtered release: one row per filtered file, from acquisition (#300)
+    not_imputed.json        # only when release_policy.not_imputed is declared: the Analyses a Hybrid completion leaves Observed-Only, bound in build.yaml (#618)
 ```
 
 **Determinism and atomicity.** Aggregation is ordered by the frozen inventory,
@@ -1749,12 +2353,20 @@ emitter stages it under `stores/.staging/<id>/` (hidden, so
 then swaps it into `stores/<id>/` in one step (`renameat2(RENAME_EXCHANGE)`,
 falling back to a move with restore). It replaces only an earlier candidate: a
 bundle with any later Release Status is refused, and needs a new Store Release
-id. (OGS-00011's re-emit for #478 was the one owner-approved exception: its
-bundle was set back to `candidate` by hand first; see ADR 0004.) A killed resolver, a failed check or a refused emit leaves the previous
+id. (OGS-00011's re-emit for #478 was the one owner-approved exception, and
+the regeneration of its staged 0.4.0 bundle that the owner's #557 plan orders
+followed the same route: each time its bundle was set back to `candidate` by
+hand first; see ADR 0004. For its corrected release (#619) the owner ruled that
+the validated bundle be amended by hand rather than emitted, since no emit is
+possible without a full re-resolve; ADR 0004 records that too.) A killed resolver, a failed check or a refused emit leaves the previous
 candidate untouched.
 
 The command log in `release.yaml` records the operator invocation and the exact
-`opengwasdb resolve-analyses` argv that ran; the candidate remains `status:
-candidate` until a human accepts it (see the family README's human-review
-section).
+`opengwasdb resolve-analyses` argv that ran. When a separate `--stage resolve`
+run wrote the receipt, the log is that invocation, then the emitting one: the
+stage ran the resolver, so its argv is evidence in the receipt
+(`resolver.argv`; `release.yaml` records the receipt's sha256), not a command
+(#557).
+The candidate remains `status: candidate` until a human accepts it (see the
+family README's human-review section).
 

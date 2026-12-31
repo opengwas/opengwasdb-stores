@@ -15,7 +15,7 @@ A command is run only when it is the engine's: `opengwasdb ld build`,
 `opengwasdb ld import` or `opengwasdb ld validate`, optionally after
 `pixi run -e <env>`. `ogld <sub>`, the engine's former name, is run as
 `opengwasdb ld <sub>` at the engine the lock pins. Anything else, such as
-OGL-00001's `scripts/build_hgdp1kgp.py build`, is not runnable, and the record
+the former OGL-00001's `scripts/build_hgdp1kgp.py build`, is not runnable, and the record
 is refused. An import's `--work` is its output too: it moves with the Store and
 is never copied (#542). The rebuilt Store is a new Store: nothing here writes a
 record, and nothing writes inside a recorded Store's location.

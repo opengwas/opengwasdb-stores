@@ -2,6 +2,10 @@
 
 ## Status
 
+**Extended to Dense Stores on 29 December 2026** (see
+[the amendment below](#amendment-29-december-2026-a-dense-store-takes-an-increment)). Where this ADR
+says a Hybrid, a Reference-Completed Dense Store of format 0.4.0 now takes an Increment too.
+
 Accepted. Issue [#546](https://github.com/opengwas/opengwasdb-stores/issues/546) implements the
 Increment Bundle, its contract in `bundle-check`, the emit's increment mode, the source-record
 attestation and the amendment check. [#560](https://github.com/opengwas/opengwasdb-stores/issues/560)
@@ -120,7 +124,10 @@ registry's derived manifest already makes it (ADR 0025).
 2. The change is declared in an Increment Bundle that the owner has accepted (§2).
 3. It changes no kept Analysis's row and no Build Recipe input. `build.yaml` is unchanged. An
    added Analysis is resolved under the bundle's own release config and resolver settings
-   (§3), and built under the release's pins (ADR 0112 §3).
+   (§3), and built under the release's pins (ADR 0112 §3). *Amended 27 December 2026 (see
+   [the amendment below](#amendment-27-december-2026-an-increment-may-be-resolved-by-another-engine-build)):*
+   the settings must match exactly, but the engine build that resolves may differ from the
+   bundle's, where a reviewed comparison shows that the resolution rules agree.
 4. It is published through the increment route (§6), which splices.
 
 Two kinds of change qualify:
@@ -139,7 +146,8 @@ Two kinds of change qualify:
 - a change to the release config's selection policy: thresholds, Quality Checks, the Store
   Composition Rule;
 - any membership change to a Dense, Ragged or Observed-Only Hybrid bundle, which the engine
-  does not splice.
+  does not splice. *Amended 29 December 2026:* a Reference-Completed Dense bundle of format 0.4.0
+  is spliced. An Observed-Only or 0.3-series Dense one still is not.
 
 `--config force=1` keeps its meaning. It rebuilds a release from its bundle as the bundle
 stands, folded increments included, and the lineage starts again from that rebuild.
@@ -260,7 +268,8 @@ Manifest Generation's increment mode writes only `increments/<nnnn>/`.
 - **The bundle's own release config.** `generate-candidate <id> --increment` refuses a
   `--config` other than the one the bundle's recorded generate-candidate command names, and a
   config whose composed resolver settings digest differs from the one the bundle's own
-  resolution receipt records. Its frozen Source Inventory may be a new snapshot. Its work files
+  resolution receipt records. *Since 27 December 2026 that digest holds the settings only,
+  and the build is compared on its own: see the amendment below.* Its frozen Source Inventory may be a new snapshot. Its work files
   go under `<work-root>/<id>/increment/`, so the bundle's receipt is never overwritten.
 - **The roster** *(ruling, review 2)*. `--selection FILE` names exactly the Analyses to add,
   one per row, in an `analysis_id` or `accession` column, as #557's joiners table has them.
@@ -268,7 +277,14 @@ Manifest Generation's increment mode writes only `increments/<nnnn>/`.
   increments have never held. An unknown, unready or held id refuses before anything is
   resolved. Only the listed Analyses are resolved and rendered. Rows already in the bundle,
   admitted or excluded, are neither resolved nor rendered again.
-- **Resolution.** The listed Analyses are resolved under the locked engine. The increment
+- **Resolution.** The listed Analyses are resolved under the locked engine, or under the
+  resolver the bundle's own release config declares (clarified 5 Dec 2026, #557: see ADR
+  0035's #557 note; the owner's Gate A ruling of 4 Dec 2026 kept OGS-00011's 0.3.0 resolution
+  at opengwasdb 0.14.1). An increment's config is the bundle's own, so its resolver settings
+  digest, which binds the declared resolver's identity, must still equal the bundle receipt's.
+  *Superseded on 27 December 2026 by the amendment below: the settings digest no longer binds
+  the resolver's identity, and the build may move under a reviewed comparison.*
+  The increment
   records the resolver's `settings_digest`, `opengwasdb_version` and git hash, read from the
   verified receipt's `resolver` block. Where the resolver differs from the bundle's, the
   Validation Record's resolver-mismatch warning names both.
@@ -386,8 +402,17 @@ splice's report. It opens no Store (ADR 0023).
 One entry point, on the shared lifecycle `staged_publication` (ADR 0043, ADR 0044):
 
 ```text
-pixi run publish-increment <ID> [--increment N] [--dry-run]
+pixi run publish-increment <ID> [--increment N] [--dry-run] [--resolution-root DIR]
 ```
+
+*Amended (#643, F2 review, 27 Dec 2026).* The task runs Manifest Generation's gate
+(`manifest_generation.render_gate`, which `pixi run release` runs too) before this route. It refuses an accepted Increment whose
+rows no longer carry the reviewed decisions now in force, the check `emit` and `bundle-check` run,
+before anything is written, on a first run or a staged retry; a decision made after acceptance
+changes no accepted byte, so neither the acceptance digest nor the splice plan can see it. A
+pending publication marker or a published Increment is handed over unchecked, so a swapped Store
+still finishes. The gate then runs `ogstores.publish_increment` with the same arguments; neither
+side imports the other (ADR 0035).
 
 1. **Recovery first.** Under the release's run lock, a pending marker for the Store is finished
    before anything else is read. The amendment check, and `increment_changes`, come after it.
@@ -661,3 +686,268 @@ its rules are qualified:
   them.
 - A forced rebuild of an incremented release builds the union from scratch and starts a new
   lineage. The earlier increments stay in the bundle as history.
+
+## Amendment, 17 December 2026: when a correction keeps its IDs (#625)
+
+**Conditions for future work only.** The owner's rulings on #625 set the conditions below:
+[identity](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7814302196),
+[the unregistered intermediate](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7814320588),
+[recovery](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7819421551),
+[clarifications](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7819727992)
+and [final scope](https://github.com/opengwas/opengwasdb-stores/issues/625#issuecomment-7820305734).
+**They do not yet enable any correction.** Every current refusal and rule stands, §2's
+refusal of a replace and §6's checks included, and no operating procedure is superseded.
+#626 and #627 must first reconcile these conditions with this ADR, then implement and verify
+the exceptions they need, repeat corrections and immutable history included, before any
+cutover.
+Engine [opengwasdb#596](https://github.com/opengwas/opengwasdb/issues/596) owns the proof
+checks. Nothing here authorises a proof run, a Store operation or a publication.
+
+| Outcome | Identity | Refused when |
+|---|---|---|
+| Imputation corrected for the same Analysis | Store and Analysis IDs kept; fresh `release_id` | an observation changes without explanation |
+| Study-count N excluded (OGS-00011's 15) | IDs kept; fresh `release_id`; a durable reviewed reason recorded per ID | study-count N remains, an observation changes or is lost, any cell is filled, or a completion field is not blank |
+| Material change: source, Trait, selection or Build Recipe | new Store ID (ADR 0004) | the correction route is asked to carry it |
+| Defect removal | §2's drop, under a fresh `release_id`, with a Release Erratum | a later rebuild re-admits the Analysis |
+| Rebuild applying a correction | public IDs kept under the same checks; fresh `release_id` for changed data | a served `release_id` would name changed data |
+
+**Identity and history.** Each retained Analysis ID has exactly one active row, which
+resolves to the corrected data, and indices are rebuilt and checked by ID. A replacement takes
+its own active sidecars and adds no removal exclusion. A correction, a corrected rebuild
+included, keeps the exact predecessor under its original `release_id`, with its content and
+sidecars, and records a Release Erratum. The existing archive, deletion and forced-rebuild
+rules are unchanged, and the existing generator exclusion input carries through a rebuild.
+Acceptance binds the exact content and the accepted warnings.
+
+**Proof for OGS-00011.** Its registered parent is Observed-Only, so it is not an eligible
+completed splice source, and no 435-only splice is assumed. The older unregistered completion
+may serve as the splice SOURCE only as a verified proof input, never promoted or retried as it
+stands, and its historical reference-N rule must be proven for the retained data. For this
+targeted case, acceptance binds, each verified separately: the content fingerprint of the
+registered Observed-Only parent; the content fingerprint of the unregistered completed SOURCE;
+the exact Increment and request; the original proof on the as-spliced snapshot; the exact,
+independently validated enriched candidate; and the accepted warnings. A `release_id` or a
+lineage account alone does not identify content. Acceptance also requires, link by link from
+the registered parent:
+
+- the repaired N and the 15 study-count removals accounted for;
+- retained rows matching the verified SOURCE, and replacements their Increment;
+- observations checked by Analysis ID and CPRA, and every physical index position by
+  Analysis ID;
+- full proof on the as-spliced snapshot;
+- the enriched candidate validated independently, its analytical content shown unchanged
+  from that snapshot.
+
+Any gap, stale repair flags included, rejects reuse, and the originals are preserved. If no
+compatible verified source exists or evidence is missing, the operator stops and seeks
+separate approval for the smallest feasible completion or rebuild.
+
+**Recovery.** If publication is interrupted, the operator stops. Recovery is manual and
+confined to the affected Store: the operator identifies the releases, decides whether a restart
+is safe, and makes that Store consistent with its registry and the current Analysis Catalog
+before it is served. There is no automatic rollback and no rewind of the Analysis Catalog, and
+other Stores' updates are kept. An old pinned
+`release_id` resolves to its own content or refuses clearly.
+
+### Reconciled for #626's first slice: the declaration and the fold, rehearsed in memory only
+
+This records how #626's first slice meets the amendment above. Its contract is
+[`docs/spec/increment-correction-rehearsal.md`](../spec/increment-correction-rehearsal.md). It enables no correction. Where
+the work lies: #626 owns the correction's publication, its recovery and its acceptance binding,
+after #627's identity guards; engine opengwasdb#596 owns the actual proof; #618 owns the generator
+work and the real reviewed inputs.
+
+- **The declaration.** An increment declares a correction in `increment.yaml`'s `corrections`
+  list. Each entry is exactly `{analysis_id, outcome, reason}`, with `analysis_id` a non-empty
+  string read as written, never coerced. The list is part of the declaration digest, so the
+  owner's acceptance binds it. `reason` is the reviewed reason, kept for audit. Each id is
+  declared once. A key written twice, `corrections` itself or one inside an entry, refuses as
+  the file is read, before YAML keeps only the last and before the digest is taken. Every other
+  key of `increment.yaml` is read as before.
+- **The outcomes.** `imputation_corrected` keeps the whole row apart from `analysis_index`.
+  `study_count_n_excluded` may change only `sample_size_column_exclusion_reason` (opengwasdb ADR
+  0117). That value and the declaration's `reason` must both equal the Analysis's reviewed
+  reason, and a row that already carries another reason, a fraction exclusion included, is
+  refused. The reviewed reason is the table the generator already reads
+  (`release_policy.sample_size_column_exclusions`, #618), looked up as the generator does: by
+  the row's `source_analysis_id`, or its `analysis_id` when that is blank. The caller reads it with the
+  generator's reader and passes it in, so the registry takes no dependency on Manifest
+  Generation. The headline sample size (`sample_size`, its kind and scope, `n_cases`,
+  `n_controls`) is kept, because a correction excludes per-variant N only. Excluding N does not
+  show that the completion is blank. That is #596's proof.
+- **Refused changes.** A change to the source, the Trait or the selection is material, and
+  points to a new Store ID (ADR 0004). So is a change to the target identity in
+  `sidecars/analysis_targets.tsv`. A declared `material_change` is refused the same way. Any
+  other changed column is refused as a change no outcome makes, not as a material change. A
+  declared `defect_removal`, or a replacement row that excludes its Analysis, refuses and points
+  to §2's drop with a Release Erratum.
+- **A bundle without the column.** A bundle without that column cannot take the study-count
+  outcome. The refusal directs the operator to regenerate the bundle from its reviewed inputs,
+  so the generator emits the column. A rehearsal never adds a column. The two existing
+  fraction exclusions keep their reasons whatever the correction does.
+- **The right to replace.** A correction replaces only an Analysis that the bundle admits, under
+  that Analysis's own id. It needs one admitted row in the increment, and that row may not also
+  be dropped. An excluded audit row is never re-admitted, and a new id is an add. Any other
+  row whose id the bundle already holds is still refused by §2.
+- **A correction stands alone.** An increment that declares a correction carries exactly its
+  declared replacements: no ordinary add, undeclared replace or drop. Each of those is an
+  increment of its own, under §2's unchanged rules.
+- **Sidecars agree by id.** An increment that corrects may name only its own rows in its
+  sidecars. It holds one row per Analysis where the schema says one: quality checks, ancestry,
+  SD estimation and targets. A sidecar such as `sparse_regions.tsv` keeps several. It carries
+  no exclusion row for an active replacement. It carries a row for the replaced Analysis in
+  every sidecar that held one. The fold swaps exactly the replaced Analysis's rows, so every
+  other Analysis's rows, several per Analysis included, are kept. Its `source_analysis_id`, in
+  any sidecar, is the manifest's where the row carries one, else one its predecessor recorded in
+  any sidecar. With no predecessor identity to check against, it refuses.
+- **History before supersession.** Every declaration is held to its exact shape, published and
+  withdrawn ones included. A declaration alone supersedes nothing. An id is replaced only when
+  a well-formed declaration's increment carries its actual replacement row and, for a
+  published increment, that row and its sidecars are the same underlying Analysis as the
+  earlier published increment's retained evidence. Only such an id is spared §2's refusal or
+  retires an earlier row. A published increment's active rows must still carry its own
+  sidecar evidence in the bundle. A predecessor changed after it was folded therefore refuses
+  the next correction. A superseded row and its evidence stay in their own
+  `increments/<nnnn>/`. Where the predecessor is the bundle's own row, its immutable original
+  is the publication stage's.
+- **A withdrawn correction is history.** §3 opens increment n+1 once n is withdrawn, and keeps
+  n. A withdrawn correction's declaration is still held to its exact shape. The ids it names
+  and its rows actually carry are spared only §2's refusal of an id the bundle holds, so it can
+  be kept beside a later increment, a later correction of the same id included. It is never
+  rehearsed, confers no right to replace and supersedes nothing. Its other rows are judged as
+  any withdrawn increment's are: an undeclared row with a held id still refuses, and a
+  withdrawn mixture is not refused as a mixture, since withdrawal is its remedy. Its ordinary
+  new add stays free after a later published ordinary increment admits that id. The rehearsal
+  proves that admission: the later increment declares no correction, and the bundle's one row
+  for the id is that increment's row. An id the bundle held at withdrawal, or holds through a
+  later correction or an unverified row, still refuses.
+- **The fold.** `increment.fold(b, n)` keeps its signature and refuses any increment with a
+  `corrections` key, whatever its value: null, empty, a mapping or a list. Only
+  `ogstores.correction.rehearse` reaches the private fold with the validated ids, and only
+  after the checks above, on the bytes it checked. It removes the replaced Analysis's active
+  row and sidecar rows. It appends the increment's rows after the kept rows in ADR 0112 §2's
+  splice order, and renumbers `analysis_index`. It writes no removal exclusion. It splits
+  tables only at the physical TSV records the strict reader reads, so a line separator inside
+  a field stays in its row, and every folded table is read back with that reader. The rehearsal
+  reads the bundle again from its files, so eligibility, the checks and the fold judge the
+  same bytes, and it checks the folded outcome: exactly one active row for every retained and
+  corrected id, no exclusion row for an active id, one row per Analysis in a one-row sidecar
+  and, given the reviewed mapping, only reviewed opt-outs of per-variant N. The build exclusions
+  and the reviewed fraction exclusions stay as they were, apart from the study-count one.
+- **Still refused.** `increment.check` refuses any `corrections` key. That covers
+  `bundle-check`, `amendment.increment_changes`, and so the route's plan, stage and
+  publication. `emit --increment --from` refuses a rendered `increment.yaml` with the key,
+  whatever its value, and writes nothing. `ogstores.correction` writes nothing, and no publication module imports it.
+- **Left for later.**
+  - #626's publication stage, after #627: acceptance bound to the parent and intermediate
+    fingerprints, the proof scope and the accepted warnings; the splice report's `replaced`
+    set in `increment_changes`; the immutable predecessor, the erratum and the Validation
+    Record; manual recovery. *Implemented (#619):* `pixi run publish-correction` publishes an
+    accepted, staged correction against an acceptance record that binds each of these. It
+    reviews every Analysis map through `opengwasdb info --analysis-map` against the source,
+    drop list and Increment manifest, and archives the predecessor. Recovery stays manual. The
+    splice report's `replaced` set is not read: the route publishes no Increment Bundle, so
+    `increment_changes` is untouched. After its first review (25 Dec 2026), each link must drop
+    and add the same ids, and must carry its own full engine proof, bound to the link and
+    covering every kept and added Analysis; a deferred proof needs a bound `--prove-only`
+    report. The registered predecessor is bound by full fingerprint. The correction stands as
+    the completion phase's producer, and refreshes the derived `work/` files inside its
+    transaction, so ordinary runs, Increments and corrected rebuilds work on the corrected
+    Store. Details: `docs/spec/store-release-workflow.md`.
+  - opengwasdb#596: the observation, cell and completion checks.
+  - #618: the real reviewed inputs and the 15 IDs.
+
+## Amendment, 27 December 2026: an Increment may be resolved by another engine build
+
+**The owner's decision** *(owner)*. Gibran Hemani decided on 27 December 2026, in the
+orchestration of [#643](https://github.com/opengwas/opengwasdb-stores/issues/643) (option C of
+its first-round resolver report):
+
+> An Increment may be resolved by another engine build than the bundle was. The settings must
+> match exactly. The build is recorded, and may move only when a reviewed comparison shows that
+> the resolution rules agree.
+
+**Why.** Before this, the settings digest that §1 and §3 compare bound the resolver's identity
+(its version and the checksum of its resolve module) with the settings. OGS-00011 was resolved
+by opengwasdb 0.14.1, and the install its release config names no longer exists. Every
+Increment then had two outcomes, both bad:
+
+- Resolve with a surviving 0.14.1 install. Its records lack what later engines measure, so
+  every Analysis resolved afresh would lack it too.
+- Resolve with the pinned engine. Its identity gives another digest, and §1 then calls for a
+  new Store id.
+
+The decision keeps the Store id and the exact settings, and moves the engine only on evidence.
+
+**How it is applied** *(this amendment)*:
+
+- **The digest is split.** A resolution receipt records `settings_digest` over the resolver
+  settings and their declared files' checksums only, with `settings_formula: 2`. It also
+  records `checkpoint_digest`, which adds the build as before. Resolution Records are filed
+  under `checkpoint_digest`, so records of different builds never mix.
+- **Old receipts keep their stored value.** A receipt without `settings_formula` is checked by
+  the old formula, with the build its own contract records. OGS-00011's `79e2d2c3…` still
+  verifies against its committed release config, even though that install no longer exists.
+- **The build is compared on its own.** The receipt's contract records the build
+  (`opengwasdb_version`, `opengwasdb_resolver_sha256`). Where the release config's build
+  differs, `generate-candidate --increment` reads `docs/data/reviewed-resolvers.json`
+  (`ogstores-reviewed-resolvers-v1`). Each review there names at least two builds that agree,
+  each by version, resolve-module checksum and commit, with what was reviewed, the evidence,
+  what it does not cover and the date. Without a review naming both builds, the Increment is
+  refused, naming both. With one, the Increment's `resolver.build_review` records the
+  review's checksum and date and the two builds. Its first review is the owner's of the same
+  day: opengwasdb 0.14.1 and 0.45.0 agree for OGS-00011, from 40 of its Analyses resolved
+  again. A build is its version and module checksum, so a later pin needs a review naming it.
+- **Every route passes one check.** `manifest_generation.resolution_agreement` compares the
+  receipts behind an Increment's rows with the Store's: settings read back from each receipt
+  by its own formula, the pinned admission settings, the shared policy a Shared Hybrid pins,
+  the Source Collection of any other Store, and the build. Generation, `emit --increment`
+  (also `--from`) and `bundle-check` all run it. A receipt is read only by its recorded sha256.
+- **Records from the old build stay valid.** An Analysis nothing has changed keeps its record
+  and its published row: an Increment re-renders no kept row (§3). Records for the new
+  Analyses are resolved fresh under the new build's checkpoint.
+
+**The comparison the owner asked for.** Forty published OGS-00011 Analyses that no reviewed
+table changes were resolved with the pinned engine (0.45.0, `f78ef45b`). Every resolved field
+was then compared with the published rows and records. That result goes to the owner. It is not
+recorded here, and no review is written until the owner has accepted it.
+
+## Amendment, 29 December 2026: a Dense Store takes an Increment
+
+**The owner's decisions** *(owner)*, made by Gibran Hemani (`explodecomputer`) on 29 December 2026 and
+recorded on [#647](https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8187834289):
+
+- ukb-d joins OGS-00009 by a Dense splice, and this ADR is extended to Dense Stores;
+- a new Analysis's variant that has a row in the Store is kept, whether an Analysis observed it or the
+  LD panel added it. One that has none is dropped, and counted.
+
+The engine's half is opengwasdb ADR 0125, accepted the same day. *(this amendment)* The rest is how the
+registry carries it out:
+
+- **Scope.** A Reference-Completed Dense bundle that completes its own Store, whose Validation Record
+  says format 0.4.0. An Observed-Only or 0.3-series Dense bundle is refused, as ADR 0125 §10 refuses
+  its splice.
+- **The steps are the Dense ones**: `build-dense-vcf --increment-of`, `complete-dense --increment-of`,
+  the Observed-View Check and `splice-release`. The build is given no Variant Reference, because its axis
+  is the Store's own. `build-dense-vcf` keeps no checkpoint, so an interrupted build starts again. An
+  interrupted completion resumes.
+- **The attestation.** It states the dbSNP files the Store's build read, which no Dense release built
+  before engine 0.51.0 recorded, with `attested_by` and `evidence`, beside what identifies the release. It takes no
+  `source_assembly`, `variant_reference_sha256` or `reference_panel_sha256`: the Store's axis stands in
+  their place (ADR 0125 §5), and an Increment may come from GRCh37 or GRCh38 files.
+- **Admission Records are kept, and a drop needs all of them.** A Dense release holds only its
+  Admission totals. So a drop or a replacement gives the splice the record of every build that made
+  the release, oldest first: `<id>/store.opengwasdb.admission`, then
+  `<id>/work/increments/<nnnn>/admission` for each Increment in the live lineage that added Analyses. One
+  that is missing refuses the plan by name. An add needs none. These directories are evidence for as
+  long as the release is served, so they are not cleaned up with the Increment's private Stores.
+- **What the axis lost is published.** The Increment's `published` block, the Validation Record's
+  `increments` entry and the register record hold `increment_rows`: for each added Analysis, the rows
+  its source gave and those with no place on the axis. `release_note` sums them, and
+  `publish-increment` prints it. A splice whose lineage doesn't count every added Analysis is refused.
+  The entry also holds `eaf_baselines_filled` for an add and, for a drop, how many variants it left with
+  no observed cell.
+- **Exclusion columns.** `analyses.tsv` in OGS-00012 to OGS-00016 has no `exclude_from_build` or
+  `inclusion_reason`. The first drop's fold adds both, blank for every other row.
+- **Not carried:** an Increment's own `sidecars/not_imputed.json`. `complete-dense` takes no such table,
+  so the contract refuses one on a Dense bundle.

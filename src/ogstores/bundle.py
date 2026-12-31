@@ -15,7 +15,9 @@ from __future__ import annotations
 import csv
 import functools
 import hashlib
+import io
 import json
+import math
 import re
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -49,6 +51,22 @@ VALID_STATUSES: frozenset[str] = frozenset({
     "superseded",
     "withdrawn",
 })
+
+# What each Release Status means, in lifecycle order, for a reader who sees one on a Store
+# (og-dev-hub's Stores page reads it). docs/spec/store-release-workflow.md, "Status
+# lifecycle and transitions" and "The Release Status a Validation Record gives", is the
+# rule, with analysis_catalog.policy's for which releases are served; these are their
+# words for a reader. A GWAS Store has no "served" or "published" status: whether the
+# Data API serves it follows from these, and "published" is an Increment Bundle's. tests/bundle/test_status_meanings.py keeps the
+# keys equal to VALID_STATUSES.
+RELEASE_STATUS_MEANINGS: dict[str, str] = {
+    "candidate": "Proposed by Manifest Generation and still under evaluation; not yet accepted as the input to a build.",
+    "accepted": "Accepted by a person as the frozen input to a build; not built yet.",
+    "built": "Built by opengwasdb, but not served yet: the Analysis Catalog lists only validated releases. Moving it to validated is a reviewed step, so a built release may already have passed validation.",
+    "validated": "Built, passed opengwasdb validate (any warnings stay in its Validation Record), and moved to validated in review. The Analysis Catalog lists it, so the Data API serves it, unless it is a Trial release or embargoed.",
+    "superseded": "Replaced by a newer Store Release, which it names; the Analysis Catalog resolves its old identifiers to that successor.",
+    "withdrawn": "Retracted, for good: a withdrawn release is never built again.",
+}
 
 LEGAL_STATUS_TRANSITIONS: dict[str, frozenset[str]] = {
     "candidate": frozenset({"candidate", "accepted", "withdrawn", "superseded"}),
@@ -253,6 +271,12 @@ SUPERPOPULATIONS: tuple[str, ...] = (
     "SAS",
 )
 
+# Who may read a Store or an LD resource: the ``access_posture`` a release config
+# and an LD Store Registry record each declare. Here, not in ``manifest_generation``,
+# because ``ld_registry`` reads it too and must import from an installed copy, which
+# ``manifest_generation`` refuses (og-dev-hub reads the LD Store Registry that way).
+ACCESS_POSTURES: tuple[str, ...] = ("public", "controlled", "embargoed")
+
 # ``trait_ontology_id`` is a controlled-vocabulary term for a Trait, never a
 # gene or protein identifier. Issue #130 wrote an authority-qualified Ensembl
 # gene id (``ENSEMBL:ENSG...``) into it and named the authority in
@@ -365,6 +389,174 @@ EXCLUSIONS_SIDECAR: str = "sidecars/exclusions.tsv"
 #: completion then reads with no flag of its own. Absent: the build is planned
 #: with no regions, exactly as before #459.
 SPARSE_REGIONS_SIDECAR: str = "sidecars/sparse_regions.tsv"
+#: ``sidecars/not_imputed.json``: the Analyses a Hybrid completion of this release
+#: leaves Observed-Only, each with its reason (#618, opengwasdb #579). It is the
+#: engine's ``--not-imputed`` contract, a JSON object of ``analysis_id`` to reason,
+#: as Manifest Generation renders it from the release config's
+#: ``release_policy.not_imputed`` (:func:`render_not_imputed`). The Build Recipe
+#: binds its sha256 (``not_imputed``, :func:`not_imputed_binding`), so a table
+#: dropped, added or edited after generation is refused rather than changing which
+#: Analyses a completion fills. A completion phase is given its staged copy
+#: (``paths.not_imputed_path``) as ``--not-imputed``; the build phase never reads it.
+NOT_IMPUTED_SIDECAR: str = "sidecars/not_imputed.json"
+#: ``sidecars/source_repairs.tsv`` (ADR 0046 §9, #643): the repaired copies the bundle's rows read,
+#: one row per Analysis, each copy's checksum its row's ``checksum``. Manifest Generation writes it
+#: when any row reads one; an Increment's replacement from a repaired copy carries its row, and the
+#: fold creates the file in a bundle that has none. A forced rebuild of a release corrected by
+#: ``linear_0_1`` goes ahead only from the copy it names (``ogstores.amendment``).
+SOURCE_REPAIRS_SIDECAR: str = "sidecars/source_repairs.tsv"
+SOURCE_REPAIRS_COLUMNS: tuple[str, ...] = (
+    "analysis_id", "repair", "fault", "original_sha256", "sha256", "parameters",
+)
+#: ``sidecars/source_lifts.tsv`` (ADR 0046 §3, #643): the GRCh38 files lifted from a GRCh37 original
+#: that the bundle's rows read, one row per Analysis, each lifted file's checksum its row's
+#: ``checksum``: the original's, the chain's and both reference sequences' checksums, the converter,
+#: the rows read and lost, by reason (canonical JSON), and the conversion receipt's checksum. Carried
+#: like ``source_repairs.tsv``: the fold creates it in a bundle that has none.
+SOURCE_LIFTS_SIDECAR: str = "sidecars/source_lifts.tsv"
+SOURCE_LIFTS_COLUMNS: tuple[str, ...] = (
+    "analysis_id", "original_sha256", "sha256", "chain_sha256", "source_reference_sha256",
+    "target_reference_sha256", "converter", "rows_read", "rows_lost", "lost_by_reason", "receipt_sha256",
+)
+#: The keys of an Acquisition Manifest ``lift`` cell: the lift's facts, not the files' paths.
+LIFT_KEYS: tuple[str, ...] = (
+    "chain_sha256", "source_reference_sha256", "target_reference_sha256", "converter", "rows_read",
+    "rows_lost", "lost_by_reason", "receipt_sha256",
+)
+_LIFT_SHA256_KEYS = ("chain_sha256", "source_reference_sha256", "target_reference_sha256", "receipt_sha256")
+
+
+def lift_errors(lift: Any) -> list[str]:
+    """Why a lift record (:data:`LIFT_KEYS`) is not one: its keys, checksums and counts, which must add up."""
+    if not isinstance(lift, Mapping) or set(lift) != set(LIFT_KEYS):
+        return [f"a lift records exactly {', '.join(LIFT_KEYS)}"]
+    errors = [f"{key} {lift[key]!r} is not a lower-case sha256" for key in _LIFT_SHA256_KEYS
+              if not (isinstance(lift[key], str) and re.fullmatch(r"[0-9a-f]{64}", lift[key]))]
+    if not (isinstance(lift["converter"], str) and lift["converter"].strip()):
+        errors.append("converter is blank")
+    counts = (lift["rows_read"], lift["rows_lost"])
+    lost = lift["lost_by_reason"]
+    if not all(type(c) is int and c >= 0 for c in counts) or lift["rows_lost"] > lift["rows_read"]:
+        errors.append(f"rows_read {lift['rows_read']!r} and rows_lost {lift['rows_lost']!r} are not counts")
+    elif not (isinstance(lost, Mapping) and all(type(v) is int and v >= 0 for v in lost.values())):
+        errors.append("lost_by_reason is not a count per reason")
+    elif sum(lost.values()) != lift["rows_lost"]:
+        errors.append(f"lost_by_reason adds to {sum(lost.values())}, not rows_lost {lift['rows_lost']}")
+    return errors
+
+
+def source_lifts_errors(
+    where: str, header: Sequence[str], body: Sequence[Sequence[str]], checksums: Mapping[str, str], scope: str
+) -> list[str]:
+    """Why a ``source_lifts.tsv`` table does not describe the rows whose checksums are `checksums`."""
+    if tuple(header) != SOURCE_LIFTS_COLUMNS:
+        return [f"{where} has columns {list(header)}, not {list(SOURCE_LIFTS_COLUMNS)}"]
+    errors: list[str] = []
+    seen: set[str] = set()
+    for cells in body:
+        record = dict(zip(header, cells))
+        analysis_id = record["analysis_id"]
+        if analysis_id in seen:
+            errors.append(f"{where}: {analysis_id!r} is named twice")
+        seen.add(analysis_id)
+        if analysis_id not in checksums:
+            errors.append(f"{where}: {analysis_id!r} is not {scope}")
+        elif record["sha256"] != checksums[analysis_id]:
+            errors.append(f"{where}: {analysis_id!r} names the lifted file {record['sha256']!r}, not its row's "
+                          f"checksum {checksums[analysis_id]!r}")
+        if not re.fullmatch(r"[0-9a-f]{64}", record["original_sha256"]):
+            errors.append(f"{where}: {analysis_id!r} names no original checksum")
+        try:
+            lift = {key: record[key] for key in LIFT_KEYS} | {
+                "rows_read": int(record["rows_read"]), "rows_lost": int(record["rows_lost"]),
+                "lost_by_reason": json.loads(record["lost_by_reason"]),
+            }
+        except ValueError:
+            errors.append(f"{where}: {analysis_id!r} records counts that are not numbers or JSON")
+            continue
+        errors += [f"{where}: {analysis_id!r}: {problem}" for problem in lift_errors(lift)]
+    return errors
+
+
+def lift_row(analysis_id: str, original_sha256: str, sha256: str, lift: Mapping[str, Any]) -> str:
+    """One ``source_lifts.tsv`` line for a lifted file."""
+    cells = {"analysis_id": analysis_id, "original_sha256": original_sha256, "sha256": sha256,
+             **{key: lift[key] for key in LIFT_KEYS}}
+    cells["lost_by_reason"] = json.dumps(dict(lift["lost_by_reason"]), sort_keys=True, separators=(",", ":"))
+    return "\t".join(str(cells[column]) for column in SOURCE_LIFTS_COLUMNS)
+
+
+#: What a repaired copy was made with (#643), by name: the case fraction a ``linear_0_1`` or
+#: ``neff_z_to_log_or`` copy used, and the effective N the latter checked its SEs against. One
+#: canonical JSON object, the Acquisition Manifest's ``repair_parameters`` and this sidecar's
+#: ``parameters``, bound to the copy by its checksum, and compared with the reviewed counts
+#: before resolution and before a forced rebuild: a copy made with other counts carries
+#: effects on another scale than the counts it is emitted with.
+REPAIR_PARAMETERS: tuple[str, ...] = ("case_fraction", "neff_expected")
+#: The repairs whose copy depends on counts, and the parameters each must record. The two
+#: ``per_genotype_sd_*`` repairs (ADR 0046 §9, the owner's decision of 27 December 2026) scale a
+#: per-SD-of-genotype effect by sqrt(k(1-k)) or its inverse besides 1/sqrt(2p(1-p)).
+COUNTED_REPAIRS: Mapping[str, tuple[str, ...]] = {
+    "linear_0_1": ("case_fraction",),
+    "neff_z_to_log_or": ("case_fraction", "neff_expected"),
+    "per_genotype_sd_standardised": ("case_fraction",),
+    "per_genotype_sd_lmor": ("case_fraction",),
+}
+#: The tool records the fraction it computed from the same counts, so only rounding may differ.
+REPAIR_PARAMETER_TOLERANCE: float = 1e-9
+
+
+def repair_parameters_text(parameters: Mapping[str, float]) -> str:
+    """Repair parameters as a table cell holds them: one canonical JSON object."""
+    return json.dumps(dict(parameters), sort_keys=True, separators=(",", ":"))
+
+
+def parse_repair_parameters(text: str) -> dict[str, float]:
+    """A repair-parameters cell's object, or raise ``ValueError`` saying why it is not one."""
+    try:
+        parameters = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"repair parameters {text!r} are not JSON: {exc}") from None
+    if not isinstance(parameters, dict) or not parameters:
+        raise ValueError(f"repair parameters {text!r} are not a non-empty JSON object")
+    unknown = sorted(set(parameters) - set(REPAIR_PARAMETERS))
+    if unknown:
+        raise ValueError(f"repair parameters name {unknown}, not among {list(REPAIR_PARAMETERS)}")
+    for name, number in parameters.items():
+        if type(number) not in (int, float) or not math.isfinite(number) or number <= 0:
+            raise ValueError(f"repair parameter {name} {number!r} is not a positive finite number")
+    if parameters.get("case_fraction", 0.5) >= 1:
+        raise ValueError(f"repair parameter case_fraction {parameters['case_fraction']!r} is not below 1")
+    return {name: float(number) for name, number in parameters.items()}
+
+
+def expected_repair_parameters(repair: str, n_cases: str, n_controls: str) -> dict[str, float] | None:
+    """What a ``repair`` copy made from these counts records, or ``None`` for unusable counts."""
+    try:
+        cases, controls = float(n_cases), float(n_controls)
+    except ValueError:
+        return None
+    if not (cases > 0 and controls > 0 and math.isfinite(cases + controls)):
+        return None
+    expected = {"case_fraction": cases / (cases + controls),
+                "neff_expected": 4 * cases * controls / (cases + controls)}
+    return {name: expected[name] for name in COUNTED_REPAIRS[repair]}
+
+
+def repair_parameters_differences(
+    repair: str, recorded: Mapping[str, float], n_cases: str, n_controls: str
+) -> list[str] | None:
+    """Each recorded parameter these counts would not give, by name; ``None`` for unusable counts."""
+    expected = expected_repair_parameters(repair, n_cases, n_controls)
+    if expected is None:
+        return None
+    return [
+        f"{name} {recorded.get(name, math.nan):.6g}, not {value:.6g}"
+        for name, value in expected.items()
+        if not math.isclose(recorded.get(name, math.nan), value, rel_tol=REPAIR_PARAMETER_TOLERANCE)
+    ]
+#: The Build Recipe key binding it: ``not_imputed: {sha256: <64 lower-case hex>}``.
+NOT_IMPUTED_KEY: str = "not_imputed"
 #: How many row-level errors one sidecar reports before summarising the rest.
 _MAX_SIDECAR_ROW_ERRORS: int = 10
 
@@ -466,6 +658,11 @@ class Bundle:
     #: so ``check()`` reports it and `plan()` refuses it rather than planning the
     #: build without the regions the bundle meant to record.
     sparse_regions_defect: str | None = None
+    #: The bundle's carried ``sidecars/not_imputed.json``, or ``None`` when it
+    #: carries none (#618); read once by :func:`load`, as the regions table is.
+    not_imputed_path: Path | None = None
+    #: Why the entry at ``not_imputed_path`` is not a carried file, or ``None`` (#618).
+    not_imputed_defect: str | None = None
 
     @property
     def status(self) -> str | None:
@@ -594,6 +791,60 @@ def is_completion_pending(bundle: Bundle, published: str | None) -> bool:
     ADR 0037).
     """
     return bundle.completes_own_store and published == "observed_only"
+
+
+#: The completion states a Store can be published in, the only values the
+#: register-written `observed.completion_state` may take (#307, ADR 0037).
+PUBLISHED_COMPLETION_STATES: tuple[str, ...] = ("observed_only", "reference_completed")
+
+
+def published_completion_state(bundle: Bundle) -> str:
+    """The completion state of the Store users can query, never the bundle's declaration (#307).
+
+    `register` records it as `observed.completion_state` in the Validation Record of
+    each publication, so a release that completes its own Store reads `observed_only`
+    while completion runs and `reference_completed` after the swap (ADR 0037). The
+    master list and the Analysis Catalog both read it here (stores#611). A record
+    that contradicts its bundle, or names an undocumented state, raises ValueError.
+    """
+    store_id = bundle.store_id
+    declared = bundle.completion_state or ""
+    validation = bundle.validation or {}
+    observed = validation.get("observed", {})
+    if "completion_state" in observed:
+        recorded = observed["completion_state"]
+        if recorded not in PUBLISHED_COMPLETION_STATES:
+            raise ValueError(
+                f"{store_id}: validation.yaml records observed.completion_state "
+                f"{recorded!r}, not one of the documented states "
+                f"{sorted(PUBLISHED_COMPLETION_STATES)}"
+            )
+        # The record and the declaration differ only while a release that
+        # completes its own Store sits between its two publications (ADR 0037).
+        # Anything else -- a two-id child whose record claims an Observed-Only
+        # Store, say -- contradicts the bundle, so it is refused rather than
+        # rendered as a pending completion.
+        if recorded != declared and not is_completion_pending(bundle, recorded):
+            raise ValueError(
+                f"{store_id}: validation.yaml records observed.completion_state "
+                f"{recorded!r} but the bundle declares "
+                f"{declared!r}, and only a release that completes "
+                "its own Store can have an Observed-Only Store published under its id"
+            )
+        return str(recorded)
+    if bundle.completes_own_store and isinstance(observed, dict) and observed:
+        # A record that records a publication but predates #307 wrote no
+        # `completion_state`. ADR 0037's one amendment lets an accepted
+        # `observed_only` bundle gain a `complete` block, so such a bundle can
+        # declare `reference_completed` while its published Store is still the
+        # Observed-Only one. No `register` on `dev` ever wrote a field-less
+        # record for a completed single-id Store: #304 and #307 land together.
+        # Reporting the declaration would claim a completed Store that does not
+        # exist, so the record's own publication is what the row says.
+        return "observed_only"
+    # Two-id children and Observed-Only releases published before #307: the
+    # declaration is the state their Store was published in.
+    return declared
 
 
 def is_buildable(bundle: Bundle) -> bool:
@@ -796,6 +1047,16 @@ def partition_membership(
     return admitted, excluded
 
 
+def admitted_rows(bundle: Bundle) -> list[Mapping[str, str]]:
+    """The admitted rows of ``analyses.tsv``, every cell as written, from the one strict parse that admits them.
+
+    For a reader that needs the rows as well as membership (the licence listing, #647):
+    one read of the manifest, not :func:`membership_ids` and a second pass.
+    """
+    from opengwasdb.model import analyses as opengwasdb_analyses
+    return partition_membership(opengwasdb_analyses.read_analyses(bundle.analyses_path))[0]
+
+
 def membership_ids(bundle: Bundle) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Return ``(admitted analysis_ids, excluded analysis_ids)`` from ``analyses.tsv``.
 
@@ -968,7 +1229,15 @@ class _BuildRecipeLoader(yaml.SafeLoader):
         return super().construct_document(node)
 
 
-def _read_yaml(path: Path, *, loader: type[yaml.SafeLoader] = yaml.SafeLoader) -> dict[str, Any] | None:
+#: The loader a bundle document is read with unless a caller names its own: PyYAML's safe loader on
+#: libyaml's parser where PyYAML is built with it, which reads OGS-00009's 3.3 MB Validation Record
+#: about ten times faster (#643). It constructs with PyYAML's own `SafeConstructor`, so a document reads
+#: as it does with `yaml.SafeLoader`; a document libyaml refuses is read again by the pure-Python
+#: parser, so a malformed one is reported in its words (`_read_yaml`).
+BUNDLE_YAML_LOADER: type[Any] = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def _read_yaml(path: Path, *, loader: type[Any] | None = None) -> dict[str, Any] | None:
     """Read a mapping document, recording all read/shape failures as data."""
     try:
         if path.is_symlink():
@@ -976,8 +1245,10 @@ def _read_yaml(path: Path, *, loader: type[yaml.SafeLoader] = yaml.SafeLoader) -
         if not path.is_file():
             return None
         with path.open("r", encoding="utf-8") as handle:
-            document = yaml.load(handle, Loader=loader)
+            document = yaml.load(handle, Loader=loader or BUNDLE_YAML_LOADER)
     except yaml.YAMLError as exc:
+        if loader is None and BUNDLE_YAML_LOADER is not yaml.SafeLoader:
+            return _read_yaml(path, loader=yaml.SafeLoader)
         return {"__yaml_error__": str(exc)}
     except (OSError, UnicodeError) as exc:
         return {"__read_error__": f"{type(exc).__name__}: {exc}"}
@@ -1022,6 +1293,7 @@ def load(store_id: str, registry_root: Path | str | None = None) -> Bundle:
         analyses_path=root / "analyses.tsv",
         validation=_read_yaml(root / "validation.yaml"),
         **_carried_file(root, SPARSE_REGIONS_SIDECAR),
+        **_carried_file(root, NOT_IMPUTED_SIDECAR, "not_imputed"),
     )
 
 
@@ -1069,6 +1341,48 @@ def _check_identity(bundle: Bundle) -> list[str]:
             )
     except OSError as exc:
         errors.append(f"store directory {root} could not be inspected: {exc}")
+    return errors
+
+
+#: ``release.yaml`` ``shared_hybrid: {ancestry: <one superpopulation>}`` (ADR 0046 §1): the
+#: Store is a shared Hybrid, whose Increments may take Analyses from several Source
+#: Collections. A bundle without it keeps the one-source rule, whatever a config says.
+SHARED_HYBRID_KEY: str = "shared_hybrid"
+
+
+def shared_hybrid_ancestry(bundle: Bundle) -> str | None:
+    """The one ancestry a shared Hybrid's ``release.yaml`` declares, or ``None`` for any other Store."""
+    value = bundle.release.get(SHARED_HYBRID_KEY)
+    if isinstance(value, Mapping) and value.get("ancestry") in SUPERPOPULATIONS:
+        return value["ancestry"]
+    return None
+
+
+def _check_shared_hybrid(bundle: Bundle) -> list[str]:
+    """A shared Hybrid declaration names one ancestry, on a Hybrid, and the policy it pins (ADR 0046 §1, §2).
+
+    ``policy_digest`` is the shared policy every Source Collection's rows must meet: the
+    digest of the reviewed config's ``shared_policy`` when the Store was declared shared. A
+    Store made shared keeps it in its receipt too; one declared shared afterwards has only this.
+    """
+    if SHARED_HYBRID_KEY not in bundle.release:
+        return []
+    value = bundle.release[SHARED_HYBRID_KEY]
+    where = f"{bundle.store_id}: release.yaml {SHARED_HYBRID_KEY}"
+    errors = []
+    if not (isinstance(value, Mapping) and set(value) == {"ancestry", "policy_digest"}):
+        errors.append(f"{where} must be {{ancestry: <one superpopulation>, policy_digest: <sha256 of the shared "
+                      f"policy>}}, not {value!r}")
+    elif not (isinstance(value["policy_digest"], str) and re.fullmatch(r"[0-9a-f]{64}", value["policy_digest"])):
+        errors.append(f"{where}.policy_digest {value['policy_digest']!r} is not a sha256: it pins the admission policy "
+                      "every Source Collection's rows meet (ADR 0046 §2)")
+    elif value["ancestry"] not in SUPERPOPULATIONS:
+        errors.append(
+            f"{where}.ancestry is {value['ancestry']!r}: a shared Hybrid has one ancestry, one of "
+            f"{', '.join(SUPERPOPULATIONS)}, so a multi-ancestry Store is not shared (ADR 0046 §1)"
+        )
+    if bundle.layout != "hybrid":
+        errors.append(f"{where}: only a Hybrid may be shared, and build.yaml layout is {bundle.layout!r}")
     return errors
 
 
@@ -1455,6 +1769,10 @@ def clump_ld_store_mapping_problems(post: Mapping[str, Any]) -> list[str]:
             missing = sorted(declared.keys() - ordinary.keys())
             if missing:
                 errors.append(f"post.{key} requires an entry in post.ld_stores for {', '.join(missing)}")
+    # Analyses with a blank assigned_ancestry are clumped as this ancestry (opengwasdb#566).
+    unassigned = post.get("unassigned_ancestry")
+    if unassigned is not None and not (isinstance(ordinary, Mapping) and unassigned in ordinary):
+        errors.append(f"post.unassigned_ancestry {unassigned!r} has no entry in post.ld_stores")
     return errors
 
 
@@ -1477,11 +1795,28 @@ def _check_clumps(post: Mapping[str, Any]) -> list[str]:
     return errors
 
 
+#: Where `emit` stages a bundle before it checks it: `<registry>/.staging/<store>[.increment-<nnnn>]/<store>/`.
+STAGING_DIRNAME: str = ".staging"
+
+
+def registry_of(bundle: Bundle, registry_root: Path | str | None = None) -> Path:
+    """The registry ``bundle`` belongs to, staged or not: ``registry_root`` when given (a bundle's own
+    directory taken as its registry's), else its parent, or, for a bundle `emit` staged under
+    ``<registry>/.staging/``, that registry. A staged bundle's parent is a staging folder, which
+    holds no registry-wide file (the licence tables, #647)."""
+    if registry_root is not None:
+        root = Path(registry_root)
+        return root.parent if root.name == bundle.store_id else root
+    parent = Path(bundle.root).parent
+    if parent.name == STAGING_DIRNAME:  # a whole bundle, staged at <registry>/.staging/<store>
+        return parent.parent
+    if parent.parent.name == STAGING_DIRNAME:  # an Increment, staged at <registry>/.staging/<x>/<store>
+        return parent.parent.parent
+    return parent
+
+
 def _registry_directory(bundle: Bundle, registry_root: Path | str | None) -> Path:
-    if registry_root is None:
-        return Path(bundle.root).parent
-    root = Path(registry_root)
-    return root.parent if root.name == bundle.store_id else root
+    return registry_of(bundle, registry_root)
 
 
 def _check_lineage(
@@ -1576,6 +1911,77 @@ def _check_previous_status(
 # The Validation Record verdicts that give Release Status `validated` (#195,
 # decided 7 Oct 2026): warnings are non-blocking, so they stay in the record.
 VALIDATED_RECORD_STATUSES: frozenset[str] = frozenset({"passed", "passed_with_warnings"})
+#: The Validation Record's list of the effect-scale corrections the Store's releases carry, oldest
+#: first (`correction_review`); the Catalog reads it too (#643).
+EFFECT_SCALE_HISTORY: str = "effect_scale_corrections"
+#: What a `divide_sd` Analysis's new scale is, in the words every reader is given: its SD is the one the
+#: study's SEs imply, never the trait's own (opengwasdb ADR 0122, decision 15; #643).
+DIVIDE_SD_WORDS: str = "per SD, estimated from the study's SEs"
+#: What a `z_to_beta` Analysis's scale is, in the words every reader is given: its source held a
+#: Z-score, whose per-SD beta and SE were estimated from each row's frequency and n (ADR 0046 §9;
+#: #643). Taken from its repair record (`SOURCE_REPAIRS_SIDECAR`), never from its cells.
+Z_TO_BETA_WORDS: str = "per SD, estimated from Z-scores"
+
+
+def z_to_beta_ids(header: Sequence[str], body: Iterable[Sequence[str]]) -> list[str]:
+    """The Analyses a `source_repairs.tsv` table records as read from a `z_to_beta` copy."""
+    if "analysis_id" not in header or "repair" not in header:
+        return []
+    id_at, repair_at = header.index("analysis_id"), header.index("repair")
+    return [row[id_at] for row in body if len(row) > max(id_at, repair_at) and row[repair_at] == "z_to_beta"]
+
+#: The suffix of the release a release that completes its own Store publishes second (ADR 0037).
+COMPLETED_RELEASE_SUFFIX: str = "-completed"
+
+
+def _text(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def record_release_ids(bundle: Bundle, record: Mapping[str, Any]) -> list[str]:
+    """The `release_id`s a Validation Record of `bundle` names, the published one first (#627).
+
+    The record's own statements come first, and win: `observed.release_id`,
+    then a rewrite's `rewrite.release_id` (ADR 0043), then the last
+    Increment's (ADR 0045), then the last in-place addition's (ADR 0044). Each
+    block's predecessor ids follow. Only a record that states none, written
+    before #627 by a route that recorded nothing, is inferred: the plan then
+    always passed the first identities, so `observed.completion_state` names
+    the published one. A release that completes its own Store published its
+    build phase first, under the id without `-completed`.
+    `ogstores.release_identity` owns the identities; this is the one reader of
+    a record, shared with the Analysis Catalog.
+    """
+    observed = record.get("observed") if isinstance(record.get("observed"), Mapping) else {}
+    rewrite = record.get("rewrite") if isinstance(record.get("rewrite"), Mapping) else {}
+    increments = [e for e in record.get("increments") or [] if isinstance(e, Mapping)]
+    additions = [e for e in record.get("post_additions") or [] if isinstance(e, Mapping)]
+    stated = [
+        _text(observed.get("release_id")),
+        _text(rewrite.get("release_id")),
+        *(_text(e.get("release_id")) for e in reversed(increments)),
+        *(_text(e.get("release_id")) for e in reversed(additions)),
+    ]
+    ids = [rid for rid in stated if rid]
+    if not ids:
+        state = observed.get("completion_state") or record.get("completion_state")
+        if state == "reference_completed" and bundle.completes_own_store:
+            ids.append(f"{bundle.store_id}{COMPLETED_RELEASE_SUFFIX}")
+        else:
+            ids.append(bundle.store_id)
+    ids += [rid for rid in (_text(rewrite.get("source_release_id")),
+                            *(_text(e.get("source_release_id")) for e in increments)) if rid]
+    if bundle.completes_own_store:
+        ids += [rid[: -len(COMPLETED_RELEASE_SUFFIX)] for rid in list(ids) if rid.endswith(COMPLETED_RELEASE_SUFFIX)]
+    return list(dict.fromkeys(ids))
+
+
+def registered_release_id(bundle: Bundle) -> str | None:
+    """The `release_id` the bundle's registered Validation Record published, or None when it served none (#627)."""
+    record = bundle.validation
+    if not isinstance(record, Mapping) or record.get("status") not in VALIDATED_RECORD_STATUSES:
+        return None
+    return record_release_ids(bundle, record)[0]
 
 
 def _check_validation(bundle: Bundle) -> list[str]:
@@ -1606,7 +2012,7 @@ def _check_validation(bundle: Bundle) -> list[str]:
 def _check_analysis_ids(
     bundle: Bundle, table: opengwasdb_analyses.AnalysesTable
 ) -> tuple[list[str], list[ToleratedGap]]:
-    """Every row's ``analysis_id`` must be one path segment (issue #319).
+    """Every row's ``analysis_id`` must be one path segment (issue #319), on one row only.
 
     Callers split ``<store_id>:<analysis_id>`` on ``:``, so the value may not
     contain it -- nor anything else that would make the id two segments or no
@@ -1626,14 +2032,25 @@ def _check_analysis_ids(
         # per-row echo of it here would only be noise.
         return [], []
     offending: list[tuple[int, str | None]] = []
+    numbers: dict[str, list[int]] = {}
     for number, row in enumerate(table.rows, start=1):
         value = row.get("analysis_id")
         if not isinstance(value, str) or _ANALYSIS_ID_RE.fullmatch(value) is None:
             offending.append((number, value))
+        if isinstance(value, str) and value:
+            numbers.setdefault(value, []).append(number)
+    # A Store holds an Analysis once, so its Release Manifest lists it once, an
+    # excluded audit row included: a second row would leave the fold and the
+    # build to choose between them (#643).
+    repeated = [
+        f"analysis_id {value!r} is on analyses.tsv rows "
+        f"{', '.join(map(str, rows[:-1]))} and {rows[-1]}; a Release Manifest lists each Analysis once"
+        for value, rows in numbers.items() if len(rows) > 1
+    ]
     if not offending:
-        return [], []
+        return repeated, []
     if bundle.store_id in LEGACY_ANALYSIS_ID_RELEASES:
-        return [], [
+        return repeated, [
             ToleratedGap(
                 store_id=bundle.store_id,
                 count=len(offending),
@@ -1646,7 +2063,7 @@ def _check_analysis_ids(
         "segment; an Analysis is addressed as <store_id>:<analysis_id>, split on "
         f"':', so analysis_id must match {_ANALYSIS_ID_RE.pattern}"
         for number, value in offending
-    ], []
+    ] + repeated, []
 
 
 def _check_analyses(
@@ -1842,7 +2259,7 @@ def _resolves_inside(root: Path, path: Path) -> bool:
         return False
 
 
-def _carried_file(root: Path, relative: str) -> dict[str, Any]:
+def _carried_file(root: Path, relative: str, field: str = "sparse_regions") -> dict[str, Any]:
     """`Bundle`'s fields for the optional contract file ``root/relative`` (issue #459).
 
     One read at :func:`load`, so a planner or a guard can ask whether the bundle
@@ -1856,22 +2273,20 @@ def _carried_file(root: Path, relative: str) -> dict[str, Any]:
     """
     path = root / relative
     kind = _entry_kind(path)
+    found, defect = f"{field}_path", f"{field}_defect"
     if kind == "absent":
-        return {"sparse_regions_path": None, "sparse_regions_defect": None}
+        return {found: None, defect: None}
     if kind == "file" and _resolves_inside(root, path):
-        return {"sparse_regions_path": path, "sparse_regions_defect": None}
+        return {found: path, defect: None}
     if kind == "file":
         return {
-            "sparse_regions_path": None,
-            "sparse_regions_defect": (
+            found: None,
+            defect: (
                 f"{relative} resolves outside the bundle, to {path.resolve()}; "
                 "a bundle carries its own files, not one linked in from elsewhere"
             ),
         }
-    return {
-        "sparse_regions_path": None,
-        "sparse_regions_defect": f"{relative} must be a regular file, not a {kind} entry",
-    }
+    return {found: None, defect: f"{relative} must be a regular file, not a {kind} entry"}
 
 
 def _analyses_reader(bundle: Bundle) -> Callable[[], opengwasdb_analyses.AnalysesTable]:
@@ -1893,7 +2308,15 @@ def read_sidecar_rows(path: Path) -> tuple[list[str], list[list[str]]]:
     increment's tables through it too (ADR 0045).
     """
     with path.open(newline="", encoding="utf-8") as fh:
-        rows = list(csv.reader(fh, delimiter="\t", quoting=csv.QUOTE_NONE))
+        return _sidecar_rows(list(csv.reader(fh, delimiter="\t", quoting=csv.QUOTE_NONE)))
+
+
+def read_sidecar_text(text: str) -> tuple[list[str], list[list[str]]]:
+    """`read_sidecar_rows` of a table held in memory, at the same physical records."""
+    return _sidecar_rows(list(csv.reader(io.StringIO(text, newline=""), delimiter="\t", quoting=csv.QUOTE_NONE)))
+
+
+def _sidecar_rows(rows: list[list[str]]) -> tuple[list[str], list[list[str]]]:
     if not rows:
         raise ValueError("is empty; it needs at least a header")
     header, body = rows[0], rows[1:]
@@ -1931,6 +2354,67 @@ def _exclusion_reasons(bundle: Bundle) -> dict[str, str] | None:
         raise ValueError(f"{EXCLUSIONS_SIDECAR} needs analysis_id and reason columns")
     id_at, reason_at = header.index("analysis_id"), header.index("reason")
     return {row[id_at]: row[reason_at] for row in body}
+
+
+def source_repairs_errors(
+    where: str, header: Sequence[str], body: Sequence[Sequence[str]], checksums: Mapping[str, str], scope: str
+) -> list[str]:
+    """Why a ``source_repairs.tsv`` table does not describe the rows whose checksums are `checksums`.
+
+    Exactly :data:`SOURCE_REPAIRS_COLUMNS`; one row per Analysis, each one of `scope` (the rows that
+    table's checksums come from), naming a repair, and naming its row's ``checksum`` as the copy.
+    """
+    if tuple(header) != SOURCE_REPAIRS_COLUMNS:
+        return [f"{where} has columns {list(header)}, not {list(SOURCE_REPAIRS_COLUMNS)}"]
+    errors: list[str] = []
+    seen: set[str] = set()
+    for cells in body:
+        record = dict(zip(header, cells))
+        analysis_id = record["analysis_id"]
+        if analysis_id in seen:
+            errors.append(f"{where}: {analysis_id!r} is named twice")
+        seen.add(analysis_id)
+        if analysis_id not in checksums:
+            errors.append(f"{where}: {analysis_id!r} is not {scope}")
+        elif record["sha256"] != checksums[analysis_id]:
+            errors.append(f"{where}: {analysis_id!r} names the copy {record['sha256']!r}, not its row's checksum "
+                          f"{checksums[analysis_id]!r}")
+        if not record["repair"].strip() or not record["original_sha256"].strip():
+            errors.append(f"{where}: {analysis_id!r} names no repair or no original checksum")
+        if record["parameters"]:
+            try:
+                parse_repair_parameters(record["parameters"])
+            except ValueError as exc:
+                errors.append(f"{where}: {analysis_id!r}: {exc}")
+        elif record["repair"] in COUNTED_REPAIRS:
+            errors.append(f"{where}: {analysis_id!r} is a {record['repair']} copy that records no parameters")
+    return errors
+
+
+def _check_source_repairs(bundle: Bundle) -> list[str]:
+    """Validate ``sidecars/source_repairs.tsv`` against ``analyses.tsv`` when the bundle carries one (#643)."""
+    path = bundle.root / SOURCE_REPAIRS_SIDECAR
+    if not path.is_file():
+        return []
+    header, body = read_sidecar_rows(path)
+    rows_header, rows = read_sidecar_rows(bundle.analyses_path)
+    if "analysis_id" not in rows_header or "checksum" not in rows_header:
+        return [f"{SOURCE_REPAIRS_SIDECAR}: analyses.tsv has no analysis_id and checksum to hold it to"]
+    id_at, checksum_at = rows_header.index("analysis_id"), rows_header.index("checksum")
+    checksums = {r[id_at]: r[checksum_at] for r in rows}
+    return source_repairs_errors(SOURCE_REPAIRS_SIDECAR, header, body, checksums, "an analyses.tsv row")
+
+
+def _check_source_lifts(bundle: Bundle) -> list[str]:
+    """Validate ``sidecars/source_lifts.tsv`` against ``analyses.tsv`` when the bundle carries one (§3)."""
+    path = bundle.root / SOURCE_LIFTS_SIDECAR
+    if not path.is_file():
+        return []
+    header, body = read_sidecar_rows(path)
+    rows_header, rows = read_sidecar_rows(bundle.analyses_path)
+    id_at, checksum_at = rows_header.index("analysis_id"), rows_header.index("checksum")
+    return source_lifts_errors(SOURCE_LIFTS_SIDECAR, header, body,
+                               {r[id_at]: r[checksum_at] for r in rows}, "an analyses.tsv row")
 
 
 def _check_quality_checks(
@@ -2316,6 +2800,164 @@ def _check_sparse_regions(bundle: Bundle) -> list[str]:
     return [bundle.sparse_regions_defect] if bundle.sparse_regions_defect else []
 
 
+def render_not_imputed(named: Mapping[str, str]) -> bytes:
+    """``sidecars/not_imputed.json``'s bytes for ``named``: one canonical rendering (#618).
+
+    Keys sorted, so the same declaration always gives the same bytes and the
+    same binding; the engine records the names in ``analysis_index`` order
+    whatever order the file gives them.
+    """
+    return (json.dumps(dict(sorted(named.items())), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def not_imputed_binding(build: Mapping[str, Any]) -> str | None:
+    """The sha256 the Build Recipe binds ``sidecars/not_imputed.json`` to, or ``None`` (#618).
+
+    Reads the recorded field only, so the planner may call it. A binding that is
+    not exactly ``{sha256: <64 lower-case hex>}`` raises ``ValueError``.
+    """
+    if NOT_IMPUTED_KEY not in build:
+        return None
+    raw = build[NOT_IMPUTED_KEY]
+    if not (isinstance(raw, Mapping) and set(raw) == {"sha256"}
+            and isinstance(raw["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", raw["sha256"])):
+        raise ValueError(
+            f"build.yaml {NOT_IMPUTED_KEY} must be {{sha256: <64 lower-case hex>}}, the checksum of "
+            f"{NOT_IMPUTED_SIDECAR}, not {raw!r}"
+        )
+    return raw["sha256"]
+
+
+def not_imputed_agreement(bundle: Bundle) -> str | None:
+    """Why the bundle's carried table and its binding disagree in presence, or ``None`` (#618).
+
+    No file is read: a binding with no carried file, a carried file with no
+    binding, or an entry that is not a carried file. The bytes are compared
+    with the binding where they are read (:func:`check`, the staging).
+    """
+    if bundle.not_imputed_defect:
+        return bundle.not_imputed_defect
+    try:
+        bound = not_imputed_binding(bundle.build if isinstance(bundle.build, Mapping) else {})
+    except ValueError as exc:
+        return str(exc)
+    if bound is not None and bundle.not_imputed_path is None:
+        return f"build.yaml binds {NOT_IMPUTED_SIDECAR} ({NOT_IMPUTED_KEY}), which the bundle does not carry"
+    if bound is None and bundle.not_imputed_path is not None:
+        return (
+            f"the bundle carries {NOT_IMPUTED_SIDECAR}, which build.yaml does not bind ({NOT_IMPUTED_KEY}); "
+            "regenerate the bundle so the Build Recipe names the table it was made with"
+        )
+    return None
+
+
+def not_imputed_unbuilt(named: Iterable[str], rows: Iterable[Mapping[str, str]]) -> list[str]:
+    """The named Analyses that are not built from ``rows`` (``analyses.tsv``), in order (#618).
+
+    A completion holds only what the build built, so a name for an Analysis that
+    is excluded from the build, or not in the release at all, records a reason
+    for nothing; the engine would refuse it.
+    """
+    built = {
+        row.get("analysis_id", ""): None
+        for index, row in enumerate(rows, 1)
+        if not classify_exclusion(row.get("exclude_from_build"), index, row.get("analysis_id", ""))
+    }
+    return sorted(set(named) - set(built))
+
+
+def declares_not_imputed(bundle: Bundle) -> bool:
+    """Whether the bundle declares a not-imputed table: it carries ``sidecars/not_imputed.json`` or binds one (#618).
+
+    The declaration, not a path, says whether ``work/not_imputed.json`` in a
+    plan is the staged carried table: a bundle that declares none may still name
+    a file there through ``complete.options.not-imputed``, its own input, which
+    nothing stages over, strips or holds to a binding. One without the other is
+    a disagreement :func:`not_imputed_agreement` names.
+    """
+    return bundle.not_imputed_path is not None or bundle.build.get(NOT_IMPUTED_KEY) is not None
+
+
+def read_not_imputed_table(path: Path | str) -> dict[str, str]:
+    """The ``{analysis_id: reason}`` JSON object at ``path``, the engine's ``--not-imputed`` file contract (#618).
+
+    The file is the engine command line's input, so it is read here by its
+    documented format, not by importing the engine's reader
+    (docs/architecture/engine-imports-baseline.yaml only shrinks):
+    ``complete-hybrid`` reads it again when it runs. Refused, by ``ValueError``
+    naming why: unreadable or malformed JSON, anything but a non-empty object,
+    a key named more than once, and a blank or non-text id or reason.
+    """
+    def once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        keys = [key for key, _value in pairs]
+        twice = sorted({key for key in keys if keys.count(key) > 1})
+        if twice:
+            raise ValueError(f"names {', '.join(map(repr, twice))} more than once: each Analysis is left "
+                             "uncompleted once, for one reason")
+        return dict(pairs)
+
+    try:
+        named = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=once)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+    if not isinstance(named, dict) or not named:
+        raise ValueError(f"{path}: not a JSON object of analysis_id to reason, or empty")
+    unreasoned = sorted(
+        str(aid) for aid, reason in named.items()
+        if not aid.strip() or not isinstance(reason, str) or not reason.strip()
+    )
+    if unreasoned:
+        raise ValueError(f"{path}: {', '.join(map(repr, unreasoned))} named with no reason; each Analysis "
+                         "left uncompleted records why")
+    return dict(named)
+
+
+def bound_not_imputed(bundle: Bundle) -> dict[str, str] | None:
+    """The ``{analysis_id: reason}`` the bundle's bound table names, or ``None`` when it carries none (#618).
+
+    Raises ``ValueError`` naming why unless the table and its binding agree,
+    its bytes are the ones build.yaml binds, and they are the engine's
+    ``--not-imputed`` contract. Whether each name is built is
+    :func:`check`'s to say.
+    """
+    disagreement = not_imputed_agreement(bundle)
+    if disagreement:
+        raise ValueError(disagreement)
+    if bundle.not_imputed_path is None:
+        return None
+    path = bundle.not_imputed_path
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    bound = not_imputed_binding(bundle.build)
+    if actual != bound:
+        raise ValueError(f"{NOT_IMPUTED_SIDECAR} has sha256 {actual}, but build.yaml binds {bound}")
+    try:
+        return read_not_imputed_table(path)
+    except ValueError as exc:
+        raise ValueError(f"{NOT_IMPUTED_SIDECAR}: {exc}") from exc
+
+
+def _check_not_imputed(bundle: Bundle) -> list[str]:
+    """``sidecars/not_imputed.json`` is bound, unchanged, the engine's contract, and names built Analyses (#618).
+
+    Absent and unbound is valid: a completion then leaves no Analysis
+    Observed-Only by name, as before #618.
+    """
+    try:
+        named = bound_not_imputed(bundle)
+    except ValueError as exc:
+        return [str(exc)]
+    if named is None:
+        return []
+    with bundle.analyses_path.open(newline="", encoding="utf-8") as handle:
+        unbuilt = not_imputed_unbuilt(named, csv.DictReader(handle, delimiter="\t"))
+    if unbuilt:
+        return [
+            f"{NOT_IMPUTED_SIDECAR} names {', '.join(unbuilt)}, which this release does not build: a "
+            "completion holds only built Analyses"
+        ]
+    return []
+
+
 def _check_increments(bundle: Bundle, registry_root: Path | str | None) -> list[str]:
     """The Increment Bundles under ``increments/`` (ADR 0045); imported here, as it imports this module."""
     from ogstores import increment
@@ -2359,6 +3001,7 @@ def check(
     ] = (
         ("bundle identity", lambda: (_check_identity(bundle), [])),
         ("release.yaml", lambda: (_check_release(bundle), [])),
+        (SHARED_HYBRID_KEY, lambda: (_check_shared_hybrid(bundle), [])),
         ("build.yaml", lambda: (_check_build(bundle), [])),
         ("Release Status transition", lambda: (_check_previous_status(bundle, previous_status), [])),
         ("Release Lineage", lambda: (_check_lineage(bundle, registry_root), [])),
@@ -2366,6 +3009,9 @@ def check(
         ("analyses.tsv", lambda: _check_analyses(bundle, analyses)),
         (QUALITY_CHECKS_SIDECAR, lambda: (_check_quality_checks(bundle, analyses), [])),
         (SPARSE_REGIONS_SIDECAR, lambda: (_check_sparse_regions(bundle), [])),
+        (NOT_IMPUTED_SIDECAR, lambda: (_check_not_imputed(bundle), [])),
+        (SOURCE_REPAIRS_SIDECAR, lambda: (_check_source_repairs(bundle), [])),
+        (SOURCE_LIFTS_SIDECAR, lambda: (_check_source_lifts(bundle), [])),
         ("Column Map", lambda: _check_column_map(bundle, analyses)),
         ("increments", lambda: (_check_increments(bundle, registry_root), [])),
         ("increment transitions", lambda: (_check_increment_transitions(bundle, previous_status), [])),
@@ -2382,6 +3028,9 @@ def check(
 
 
 __all__ = [
+    "COMPLETED_RELEASE_SUFFIX",
+    "record_release_ids",
+    "registered_release_id",
     "ASSOCIATION_COVERAGES",
     "read_sidecar_rows",
     "BUILDABLE_STATUSES",
@@ -2399,13 +3048,39 @@ __all__ = [
     "LEGACY_ANALYSIS_ID_RELEASES",
     "LEGACY_BLANK_ANALYSIS_RELEASES",
     "LEGAL_STATUS_TRANSITIONS",
+    "PUBLISHED_COMPLETION_STATES",
     "QUALITY_CHECKS_SIDECAR",
     "QUALITY_CHECK_LEADING_COLUMNS",
     "QUALITY_CHECK_MEASURED_SUFFIX",
     "QUALITY_CHECK_RESULTS",
     "NotBuildableError",
     "RELEASE_REQUIRED_KEYS",
+    "SHARED_HYBRID_KEY",
+    "shared_hybrid_ancestry",
     "SPARSE_REGIONS_SIDECAR",
+    "SOURCE_REPAIRS_COLUMNS",
+    "COUNTED_REPAIRS",
+    "REPAIR_PARAMETERS",
+    "parse_repair_parameters",
+    "repair_parameters_differences",
+    "repair_parameters_text",
+    "SOURCE_REPAIRS_SIDECAR",
+    "SOURCE_LIFTS_COLUMNS",
+    "SOURCE_LIFTS_SIDECAR",
+    "LIFT_KEYS",
+    "lift_errors",
+    "lift_row",
+    "source_lifts_errors",
+    "source_repairs_errors",
+    "NOT_IMPUTED_SIDECAR",
+    "NOT_IMPUTED_KEY",
+    "render_not_imputed",
+    "not_imputed_binding",
+    "not_imputed_agreement",
+    "bound_not_imputed",
+    "declares_not_imputed",
+    "read_not_imputed_table",
+    "not_imputed_unbuilt",
     "STORE_PRODUCING_STEPS",
     "SUPERPOPULATIONS",
     "TRAIT_ONTOLOGY_ID_SEPARATOR",
@@ -2429,6 +3104,7 @@ __all__ = [
     "membership_ids",
     "observed_flag",
     "partition_buildable",
+    "published_completion_state",
     "partition_membership",
     "refuse_unbuildable",
     "reserved_options",

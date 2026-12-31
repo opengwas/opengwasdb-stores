@@ -5,10 +5,10 @@ the committed Release Bundles and the Artifact Root on the host below. Do not
 edit by hand; the same run writes `docs/artifact-root-check.json`. It is read-only:
 fixing a finding (rebuild, withdraw, finish a publication) is the operator's decision.
 
-- Checked at: 2026-11-27T09:35:02Z
+- Checked at: 2026-12-08T08:02:50Z
 - Host: `app-dc3-ogws-p0.services.bris.ac.uk`
-- Artifact Root: `/data/opengwasdb/stores`
-- Registry revision: `b6806c08b3c2743cbc6fa798d837675b487e5e47` (with uncommitted changes)
+- Artifact Root: `/data/opengwasdb/stores-0.4.0`
+- Registry revision: `843ef5b46cb57ee6d30ca110e875e801a9a96dea` (clean)
 - Release Bundles: 24; release directories: 22
 - Result: passes, exit status 0 (categories 1 and 4 fail the check)
 
@@ -16,7 +16,7 @@ fixing a finding (rebuild, withdraw, finish a publication) is the operator's dec
 |---:|:---|---:|
 | 1 | registered but missing | 0 |
 | 2 | on disk but unregistered | 0 |
-| 3 | status disagreement | 3 |
+| 3 | status disagreement | 1 |
 | 4 | broken by-label link | 0 |
 | 5 | stray state | 0 |
 
@@ -25,5 +25,3 @@ fixing a finding (rebuild, withdraw, finish a publication) is the operator's dec
 | # | Category | Store | Release Status | Finding |
 |---:|:---|:---|:---|:---|
 | 3 | status disagreement | `OGS-00008` | `candidate` | the Store is present while the Release Status is `candidate` |
-| 3 | status disagreement | `OGS-00032` | `candidate` | the Store is present while the Release Status is `candidate` |
-| 3 | status disagreement | `OGS-00033` | `candidate` | the Store is present while the Release Status is `candidate` |

@@ -13,6 +13,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -327,6 +328,136 @@ class SourceMetadataTableTest(unittest.TestCase):
         rows = with_value("study_design", "binary")
         rows[1]["source_superpopulation"] = "Europe"
         self.assertRefused(write_table(self.tmp, rows), "study_design", "source_superpopulation")
+
+
+class LegacyOpenGwasAdapterTest(unittest.TestCase):
+    """The legacy OpenGWAS adapter: the data session's snapshot -> Source Metadata Table (#647).
+
+    The splice list's ``in`` studies are the rows; the legacy JSON, then the public catalogue,
+    then a found PubMed ID of ``sure`` or ``likely`` confidence supply the facts. A value the
+    source does not give stays missing and is listed, never defaulted.
+    """
+
+    SPLICE = {"set": "ieu", "status": "in", "unit": ""}
+    LEGACY = {"json": "yes", "ncase": "", "ncontrol": "", "sample_size": "", "population": "European",
+              "pmid": "", "doi": "", "author": "", "consortium": "", "ontology": "", "year": "", "sex": "",
+              "unit": "", "trait": ""}
+
+    def snapshot(self, splice, legacy, triage=(), papers=(), pmids=()):
+        from manifest_generation.providers.opengwas.legacy_inputs import Snapshot
+
+        return Snapshot(Path("/fixture"), {"taken_on": "2026-12-27"}, "0" * 64, {
+            "splice-list.tsv": [{**self.SPLICE, **row} for row in splice],
+            "ieu-ab-legacy-metadata.tsv": [{**self.LEGACY, **row} for row in legacy],
+            "ieu-ab-triage.tsv": list(triage), "ieu-b-papers.tsv": list(papers),
+            "pmids.tsv": [{"basis": "found", **row} for row in pmids]})
+
+    def derive(self, *args, **kwargs):
+        from manifest_generation.providers.opengwas.source_metadata_adapter import legacy_metadata
+        from manifest_generation.source_ancestry import load_source_label_translation
+        from manifest_generation import REPO_ROOT
+
+        return legacy_metadata(self.snapshot(*args, **kwargs), load_source_label_translation(REPO_ROOT))
+
+    def test_ontology_lists_on_either_separator_become_curies(self) -> None:
+        derived = self.derive([{"analysis_id": "ieu-a-1"}, {"analysis_id": "ieu-a-2"}],
+                              [{"id": "ieu-a-1", "ontology": "EFO:0003761;MONDO_0002009"},
+                               {"id": "ieu-a-2", "ontology": "EFO_0004465"}])
+        self.assertEqual([row["source_trait_ontology_id"] for row in derived.rows],
+                         ["EFO:0003761, MONDO:0002009", "EFO:0004465"])
+
+    def test_a_pubmed_id_of_0_is_none_and_only_a_sure_or_likely_find_fills_it(self) -> None:
+        derived = self.derive(
+            [{"analysis_id": "ieu-b-1"}, {"analysis_id": "ieu-b-2"}],
+            [{"id": "ieu-b-1", "pmid": "0"}, {"id": "ieu-b-2", "pmid": "NA"}],
+            papers=[{"id": "ieu-b-1", "pmid": "123", "confidence": "likely"},
+                    {"id": "ieu-b-2", "pmid": "456", "confidence": "check"}])
+        self.assertEqual([row["publication_pmid"] for row in derived.rows], ["123", ""])
+        self.assertEqual(derived.from_papers, {"ieu-b-1": "likely"})
+        self.assertEqual(derived.missing["publication_pmid"], ["ieu-b-2"])
+
+    def test_the_reviewed_pmids_fill_only_what_is_still_missing_and_a_malformed_one_is_refused(self) -> None:
+        """reviewed-rows/legacy/pmids.tsv: a sure or likely PubMed ID for a study that has none (#647)."""
+        splice = [{"analysis_id": f"ieu-b-{n}"} for n in (1, 2, 3)]
+        legacy = [{"id": "ieu-b-1", "pmid": "111"}, {"id": "ieu-b-2"}, {"id": "ieu-b-3"}]
+        derived = self.derive(splice, legacy, pmids=[
+            {"analysis_id": "ieu-b-1", "pmid": "999", "confidence": "sure"},
+            {"analysis_id": "ieu-b-2", "pmid": "222", "confidence": "likely"},
+            {"analysis_id": "ieu-b-3", "pmid": "333", "confidence": "check"}])
+        self.assertEqual([row["publication_pmid"] for row in derived.rows], ["111", "222", ""])
+        self.assertEqual(derived.from_reviewed_pmids, {"ieu-b-2": "likely"})
+        self.assertEqual(derived.missing["publication_pmid"], ["ieu-b-3"])
+        for rows, message in (
+            ([{"analysis_id": "ieu-b-2", "pmid": "PMC22", "confidence": "sure"}], "'PMC22' is not a positive integer"),
+            ([{"analysis_id": "ieu-b-2", "pmid": "2", "confidence": "sure"}] * 2, "ieu-b-2 is listed twice"),
+            ([{"analysis_id": "ieu-b-9", "pmid": "9", "confidence": "sure"}], "ieu-b-9 is not on the splice list"),
+        ):
+            with self.subTest(message), self.assertRaisesRegex(ValueError, re.escape(message)):
+                self.derive(splice, legacy, pmids=rows)
+        with self.assertRaisesRegex(ValueError, "ieu-b-2: pmids.tsv gives 222, ieu-b-papers.tsv 555"):
+            self.derive(splice, legacy, papers=[{"id": "ieu-b-2", "pmid": "555", "confidence": "sure"}],
+                        pmids=[{"analysis_id": "ieu-b-2", "pmid": "222", "confidence": "likely"}])
+
+    def test_case_control_needs_both_counts_and_a_missing_n_is_their_sum(self) -> None:
+        derived = self.derive([{"analysis_id": "ieu-a-1"}, {"analysis_id": "ieu-a-2"}],
+                              [{"id": "ieu-a-1", "ncase": "10", "ncontrol": "30"},
+                               {"id": "ieu-a-2", "ncase": "10", "ncontrol": "NA", "sample_size": "50"}])
+        self.assertEqual([(row["study_design"], row["sample_size"], row["n_cases"]) for row in derived.rows],
+                         [("case-control", "40", "10"), ("quantitative", "50", "")])
+
+    def test_a_log_odds_study_without_counts_is_case_control_and_listed(self) -> None:
+        """The screen tested it on log odds, so the tier that stores it must be case-control's."""
+        derived = self.derive([{"analysis_id": "ieu-b-1", "unit": "log odds"}, {"analysis_id": "ieu-b-2"}],
+                              [{"id": "ieu-b-1", "sample_size": "900"}, {"id": "ieu-b-2", "sample_size": "800"}])
+        self.assertEqual([(row["study_design"], row["declared_effect_scale"], row["n_cases"], row["sample_size"])
+                          for row in derived.rows],
+                         [("case-control", "log_or", "", "900"), ("quantitative", "", "", "800")])
+        self.assertEqual(derived.missing["case_control_counts"], ["ieu-b-1"])
+
+    def test_the_unit_of_the_original_effects_is_the_sources_and_never_a_default(self) -> None:
+        """ieu-b-38 is in mm Hg: its original effects are not SD, whatever is stored (#647 review).
+
+        A unit the source does not give, or gives unreadably, is written as what is known, "not
+        stated" -- never ``sd`` -- and still listed (#647 fix round 2)."""
+        units = {"ieu-b-1": "mm Hg", "ieu-b-2": "SD (cm)", "ieu-b-3": "log odds", "ieu-b-4": "",
+                 "ieu-b-5": "arbitrary score", "ieu-b-6": "years", "ieu-b-7": "beta_bolt",
+                 "ieu-b-8": "standardised rank-transformed difference score", "ieu-b-9": "ratio"}
+        derived = self.derive([{"analysis_id": a} for a in units], [{"id": a, "unit": u} for a, u in units.items()])
+        self.assertEqual({row["source_analysis_id"]: row["original_effect_scale"] for row in derived.rows},
+                         {"ieu-b-1": "mmHg", "ieu-b-2": "sd", "ieu-b-3": "log_or", "ieu-b-4": "not stated",
+                          "ieu-b-5": "not stated", "ieu-b-6": "years", "ieu-b-7": "not stated",
+                          "ieu-b-8": "standardised rank-transformed difference score", "ieu-b-9": "not stated"})
+        self.assertEqual(derived.missing["original_effect_scale"], ["ieu-b-4", "ieu-b-5", "ieu-b-7", "ieu-b-9"])
+
+    def test_only_a_targeted_array_or_a_marked_subset_is_left_not_imputed(self) -> None:
+        """ADR 0046 §3: Metabochip and the splice list's marks; ieu-b-43's 'not imputed' genotypes are not (#647)."""
+        from manifest_generation.providers.opengwas.legacy import not_imputed_table
+
+        snapshot = self.snapshot(
+            [{"analysis_id": "ieu-a-780"}, {"analysis_id": "ieu-b-114", "not_imputed": "yes"},
+             {"analysis_id": "ieu-b-43"}, {"analysis_id": "ieu-a-1019"}],
+            [{"id": "ieu-a-780", "note": "Metabo-chip"}, {"id": "ieu-b-114"},
+             {"id": "ieu-b-43", "imputation_panel": "not imputed"}, {"id": "ieu-a-1019"}],
+            triage=[{"id": "ieu-b-114", "reason": "sparse: 64,432 variants; name in --not-imputed"},
+                    {"id": "ieu-a-1019", "reason": "sparse: 500,000 variants"}])
+        table = not_imputed_table(snapshot)
+        self.assertEqual(sorted(table), ["ieu-a-780", "ieu-b-114"])
+        self.assertIn("targeted array", table["ieu-a-780"])
+
+    def test_a_study_without_json_takes_the_catalogue_and_one_in_neither_is_named(self) -> None:
+        derived = self.derive([{"analysis_id": "ieu-b-9"}], [],
+                              triage=[{"id": "ieu-b-9", "population": "European", "author": "Doe J",
+                                       "sample_size": "1000"}])
+        self.assertEqual((derived.rows[0]["first_author"], derived.rows[0]["source_superpopulation"]),
+                         ("Doe J", "EUR"))
+        self.assertEqual(derived.from_catalogue, ["ieu-b-9"])
+        with self.assertRaisesRegex(ValueError, "ieu-b-8: neither"):
+            self.derive([{"analysis_id": "ieu-b-8"}], [])
+
+    def test_a_study_the_splice_list_holds_or_leaves_out_is_no_row(self) -> None:
+        derived = self.derive([{"analysis_id": "ieu-a-1", "status": "hold"}, {"analysis_id": "ieu-a-2"}],
+                              [{"id": "ieu-a-1"}, {"id": "ieu-a-2"}])
+        self.assertEqual([row["source_analysis_id"] for row in derived.rows], ["ieu-a-2"])
 
 
 if __name__ == "__main__":

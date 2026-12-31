@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
-"""Verify the maintained HapMap3 GRCh38 variant list (stores#208, epic #214).
+"""Verify the maintained HapMap3 GRCh38 CPRA list (stores #208, #607).
 
 The list is a Reference Resource: a large build input that lives outside Git at
-``/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt`` and is consumed
-by ``opengwasdb build-indexed-subset --variant-list``. This tool answers the one
-question an operator has before a build: *is the local copy the expected one?*
+``/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.cpra.txt`` and is consumed
+by ``opengwasdb build-indexed-subset --variant-list`` on a 0.4.0 Store. This tool
+answers the one question an operator has before a build: *is the local copy the
+expected one?*
 
     pixi run python tools/reference-resources/hapmap3-hg38/verify_hm3_resource.py
 
 It refuses loudly -- naming the path and, for a bad line, its number -- when the
-list is missing, malformed, duplicated, non-canonical, the wrong length, or does
-not match the declared SHA-256. It also checks that the declared source
-checksum and the rsID reconciliation balance, so a list that no longer matches
-its recorded provenance cannot pass.
+list is missing, malformed, duplicated, not a normal CPRA, the wrong length, or
+does not match the declared SHA-256. It also checks that the declared source
+checksum and the rsid reconciliation balance (named plus every drop reason equals
+the source's rsids), so a list that no longer matches its recorded provenance
+cannot pass.
 
-The canonical-ALID rule is the pinned opengwasdb ``parse_canonical_alid``
-round-trip, not a private copy: a candidate is accepted only if it is already
-canonical, so ``chr1:...``, ``23:...``, lower-case alleles and unsorted allele
-pairs are all refused. Alt contigs such as ``8_KI270821v1_alt`` are canonical
-and allowed; the list is in coordinate order, not lexicographic, and order is
-not constrained here because the subset builder sorts Store indices itself.
+The CPRA rule is ogquery's ``parse_cpra``, the parse the engine applies to a
+0.4.0 variant list, not a private copy: a line is accepted only when it is
+already the normal CPRA, so ``chr1:...``, lower-case alleles, a trimmable allele
+pair and a contig off the 25 primary ones are all refused.
 """
 
 from __future__ import annotations
@@ -31,14 +31,7 @@ import sys
 from pathlib import Path
 
 import yaml
-
-# The pinned opengwasdb owns the canonical-ALID convention. Import it from the
-# repository root so the verifier reads the same rule the consumer applies; the
-# repository pin predates `build-indexed-subset`, so the round-trip is built
-# from `parse_canonical_alid` rather than importing the newer
-# `read_variant_list` (opengwas/opengwasdb#264). stores#209 advances the pin.
-
-from opengwasdb.variants.axis import parse_canonical_alid
+from ogquery.cpra_query import parse_cpra
 
 # The declaration it verifies: an input, so under resources/ (ADR 0038).
 DEFAULT_RESOURCE = (
@@ -66,21 +59,20 @@ def md5_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def canonical_alid_or_none(candidate: str) -> str | None:
-    """``candidate`` in canonical form, or ``None`` when it is not canonical.
+def normal_cpra_or_none(candidate: str) -> str | None:
+    """``candidate`` when it is already a normal CPRA, else ``None``.
 
-    Mirrors ``opengwasdb``'s variant-list reader: parse, reorder the allele pair
-    lexically, and require the rebuilt string to equal the candidate exactly. A
-    parse that only succeeds through normalisation (a ``chr`` prefix, a numeric
-    chromosome alias, lower-case alleles) therefore fails, which is the point.
+    ogquery's ``parse_cpra`` refuses what is no CPRA and normalises the spelling
+    of what is (``chr1`` is ``1``, alleles upper-cased); the verifier requires the
+    line to be that normal spelling exactly, so a list the engine would only
+    accept after normalising is refused here.
     """
 
-    parsed = parse_canonical_alid(candidate)
-    if parsed is None:
+    try:
+        normal = parse_cpra(candidate).cpra
+    except ValueError:
         return None
-    a1, a2 = sorted((parsed.effect_allele, parsed.other_allele))
-    canonical = f"{parsed.chromosome}:{parsed.position}:{a1}:{a2}"
-    return canonical if canonical == candidate else None
+    return normal if normal == candidate else None
 
 
 def read_expected(resource_path: Path) -> dict:
@@ -104,7 +96,7 @@ def read_expected(resource_path: Path) -> dict:
     return document
 
 
-def verify_alid_file(
+def verify_cpra_file(
     path: Path,
     *,
     expected_sha256: str | None,
@@ -118,7 +110,7 @@ def verify_alid_file(
     """
 
     if not path.is_file():
-        raise VerificationError(f"ALID list not found: {path}")
+        raise VerificationError(f"CPRA list not found: {path}")
     raw = path.read_bytes()
 
     actual_sha256 = hashlib.sha256(raw).hexdigest()
@@ -142,12 +134,12 @@ def verify_alid_file(
         candidate = line.strip()
         if not candidate:
             continue
-        canonical = canonical_alid_or_none(candidate)
-        if canonical is None:
-            raise VerificationError(f"{path}:{number}: {candidate!r} is not a canonical ALID")
-        if canonical in seen:
-            raise VerificationError(f"{path}:{number}: duplicate ALID {canonical!r}")
-        seen.add(canonical)
+        normal = normal_cpra_or_none(candidate)
+        if normal is None:
+            raise VerificationError(f"{path}:{number}: {candidate!r} is not a normal CPRA")
+        if normal in seen:
+            raise VerificationError(f"{path}:{number}: duplicate CPRA {normal!r}")
+        seen.add(normal)
         rows += 1
 
     if expected_rows is not None and rows != expected_rows:
@@ -195,29 +187,37 @@ def verify_source(
     return rsid_rows
 
 
+#: Why an rsid of the source is not carried across (build_hm3_cpra.DROP_REASONS).
+DROP_REASONS: tuple[str, ...] = (
+    "absent_from_dbsnp",
+    "off_primary_contigs",
+    "several_cpras",
+    "allele_disagreement",
+)
+
+
 def verify_reconciliation(document: dict, *, row_count: int) -> dict:
+    """Named plus every drop reason must equal the source's rsids, and named the rows."""
     derivation = document.get("derivation")
     if not isinstance(derivation, dict):
         raise VerificationError("resource declaration has no derivation block")
-    requested = derivation.get("rsids_requested")
-    resolved = derivation.get("resolved")
-    absent = derivation.get("absent_from_store_axis")
-    incompatible = derivation.get("allele_incompatible")
-    if not all(isinstance(value, int) for value in (requested, resolved, absent, incompatible)):
-        raise VerificationError("derivation counts must be integers")
-    if absent < 0 or incompatible < 0 or requested <= 0:
-        raise VerificationError("derivation counts must be non-negative")
-    if requested - absent - incompatible != resolved:
+    counts = derivation.get("counts")
+    if not isinstance(counts, dict):
+        raise VerificationError("derivation has no counts block")
+    fields = ("source_rsids", "named", *DROP_REASONS)
+    missing = [name for name in fields if not isinstance(counts.get(name), int) or counts[name] < 0]
+    if missing:
+        raise VerificationError(f"derivation counts {missing} must be non-negative integers")
+    dropped = sum(counts[reason] for reason in DROP_REASONS)
+    if counts["named"] + dropped != counts["source_rsids"]:
         raise VerificationError(
             "derivation does not balance: "
-            f"{requested} requested - {absent} absent - {incompatible} incompatible != {resolved} resolved"
+            f"{counts['named']} named + {dropped} dropped != {counts['source_rsids']} source rsids"
         )
-    if resolved != row_count:
+    if counts["named"] != row_count:
         raise VerificationError(
-            f"derivation resolved {resolved} but the list has {row_count} rows"
+            f"derivation named {counts['named']} rsids but the list has {row_count} rows"
         )
-    if derivation.get("duplicate_alids") != 0:
-        raise VerificationError("derivation records duplicate ALIDs; the maintained list must have none")
     return derivation
 
 
@@ -227,8 +227,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--resource", type=Path, default=DEFAULT_RESOURCE,
                         help=f"resource.yaml to read (default: {DEFAULT_RESOURCE})")
-    parser.add_argument("--alid-file", type=Path, default=None,
-                        help="override the declared ALID list location")
+    parser.add_argument("--cpra-file", type=Path, default=None,
+                        help="override the declared CPRA list location")
     parser.add_argument("--source", type=Path, default=None,
                         help="LDSC source snapshot to verify (default: the declared snapshot when present)")
     parser.add_argument("--require-source", action="store_true",
@@ -239,17 +239,18 @@ def main(argv: list[str] | None = None) -> int:
     try:
         document = read_expected(args.resource)
         checksums = document["checksums"]
-        alid_path = args.alid_file or Path(document["location"])
-        rows = verify_alid_file(
-            alid_path,
-            expected_sha256=checksums.get("alid_sha256"),
-            expected_bytes=checksums.get("alid_bytes"),
+        cpra_path = args.cpra_file or Path(document["location"])
+        rows = verify_cpra_file(
+            cpra_path,
+            expected_sha256=checksums.get("cpra_sha256"),
+            expected_bytes=checksums.get("cpra_bytes"),
             expected_rows=document["row_count"],
         )
         verify_reconciliation(document, row_count=rows)
 
         source = document.get("source") or {}
         source_path = args.source or (Path(source["snapshot"]) if source.get("snapshot") else None)
+        expected_rsids = document["derivation"]["counts"]["source_rsids"]
         source_rows = None
         if source_path is not None and source_path.is_file():
             source_rows = verify_source(
@@ -257,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
                 expected_md5=checksums.get("source_md5"),
                 expected_sha256=checksums.get("source_sha256"),
                 expected_bytes=source.get("bytes"),
-                expected_rsid_rows=source.get("rsid_rows"),
+                expected_rsid_rows=expected_rsids,
             )
         elif args.require_source:
             raise VerificationError(f"HapMap3 source snapshot not found: {source_path}")
@@ -270,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.quiet:
         print(
             f"OK: {document['resource_id']} ({document['genome_build']}) "
-            f"{rows:,} canonical ALIDs, 0 duplicates, sha256={checksums.get('alid_sha256')}"
+            f"{rows:,} normal CPRAs, 0 duplicates, sha256={checksums.get('cpra_sha256')}"
         )
         if source_rows is not None:
             print(f"    source verified: {source_rows:,} rsIDs, md5={checksums.get('source_md5')}")

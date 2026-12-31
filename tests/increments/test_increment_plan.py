@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import json
+import shutil
 import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
 from ogstores import bundle, increment, paths, run
-from ogstores.increment_plan import IncrementPlan, declared_increment_references, plan_increment
-from test_cpra_source_record import DBSNP_PINS, FINGERPRINT, FORM, SHA, TABLE
-from test_increments import SOURCE_RECORD, STORE_ID, accept, materialise_work, row, write_hybrid_bundle, write_increment
+from ogstores.increment_plan import (
+    IncrementPlan, declared_increment_references, plan_increment, same_but_build_workers,
+)
+from test_cpra_source_record import DBSNP_PINS, FINGERPRINT, FORM, SHA, TABLE, dense_attestation
+from test_increments import (
+    ERRATUM, FAULT, SOURCE_RECORD, STORE_ID, accept, dense_validation, materialise_work, repaired, row, write_hybrid_bundle, write_increment, write_mixed_increment,
+)
 
 
 class TestIncrementPlan(unittest.TestCase):
@@ -29,6 +35,7 @@ class TestIncrementPlan(unittest.TestCase):
         self.panel = self.root / "reference-panel"
         self.ld = {key: self.root / key for key in ("ordinary", "y", "mt")}
         self.recipe["build"]["options"] = {
+            "source-assembly": "hg38",
             "variant-reference": str(self.variant_reference),
             "on-rsid-conflict": "drop",
         }
@@ -96,6 +103,163 @@ class TestIncrementPlan(unittest.TestCase):
         self.assertTrue(all(path in splice.inputs for path in self.ld.values()))
         self.assertEqual(planned.splice_plan_argv, [*splice.argv, "--plan"])
         self.assertNotIn("validate", [step.argv[1] for step in planned.steps])
+
+    def carry_not_imputed(self, named: dict[str, str], *, table: bytes | None = None) -> None:
+        """The parent bundle carries a bound `sidecars/not_imputed.json` (#618); `table` replaces its bytes after binding."""
+        import hashlib
+
+        data = bundle.render_not_imputed(named)
+        (self.bundle_root / "sidecars").mkdir(exist_ok=True)
+        (self.bundle_root / bundle.NOT_IMPUTED_SIDECAR).write_bytes(data if table is None else table)
+        self.recipe[bundle.NOT_IMPUTED_KEY] = {"sha256": hashlib.sha256(data).hexdigest()}
+        self.write_recipe()
+
+    def test_an_increments_build_may_run_at_the_workers_given_for_the_run(self) -> None:
+        """Only the build's `--n-workers` follows a count given for the run; every other argument of every
+        step, and the Bundle, stay as published, and the plan's comparison ignores that count alone."""
+        self.recipe["build"]["options"]["n-workers"] = 10
+        self.write_recipe()
+        accept(write_increment(self.bundle_root, drops=[{"analysis_id": "A2", "reason": "fixture", "defect": False}]))
+        before = {path: path.read_bytes() for path in self.registry.rglob("*") if path.is_file()}
+        published = self.plan()
+        ordinary = published.steps[0]
+        self.assertEqual(ordinary.argv[ordinary.argv.index("--n-workers") + 1], "10")
+        for workers in (32, 1):
+            with self.subTest(workers=workers):
+                planned = plan_increment(self.load(), 1, self.artifacts, source_format="0.3.0", build_workers=workers)
+                build = planned.steps[0]
+                self.assertEqual(build.argv[build.argv.index("--n-workers") + 1], str(workers))
+                self.assertEqual(build.argv.count("--n-workers"), 1)
+                self.assertTrue(same_but_build_workers(build.argv, ordinary.argv))
+                self.assertNotEqual(build.argv, ordinary.argv)
+                self.assertEqual([s.argv for s in planned.steps[1:]], [s.argv for s in published.steps[1:]])
+                self.assertEqual(planned.splice_plan_argv, published.splice_plan_argv)
+        self.assertEqual(plan_increment(self.load(), 1, self.artifacts, source_format="0.3.0", build_workers=None).steps,
+                         published.steps)
+        # Any other difference is a difference: another argument, or a count beside another step's command.
+        changed = [*ordinary.argv]
+        changed[changed.index("--on-rsid-conflict") + 1] = "keep"
+        self.assertFalse(same_but_build_workers(changed, ordinary.argv))
+        complete = published.steps[1].argv
+        self.assertFalse(same_but_build_workers([*complete, "--n-workers", "3"], complete))
+        for bad in (0, -4):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "build workers"):
+                plan_increment(self.load(), 1, self.artifacts, source_format="0.3.0", build_workers=bad)
+        # A published build that named no count is given one only for the run.
+        del self.recipe["build"]["options"]["n-workers"]
+        self.write_recipe()
+        bare = self.plan().steps[0]
+        given = plan_increment(self.load(), 1, self.artifacts, source_format="0.3.0", build_workers=32).steps[0]
+        self.assertEqual(given.argv, [*bare.argv, "--n-workers", "32"])
+        self.assertTrue(same_but_build_workers(given.argv, bare.argv))
+        self.recipe["build"]["options"]["n-workers"] = 10
+        self.write_recipe()
+        self.assertEqual({path: path.read_bytes() for path in self.registry.rglob("*") if path.is_file()}, before)
+
+    def test_a_replacement_is_planned_apart_from_the_drops(self) -> None:
+        shutil.rmtree(self.bundle_root)
+        self.bundle_root = write_hybrid_bundle(self.registry, rows=[
+            row("A1"), row("A2"), row("A3"), row("X1", excluded="no_build_eligible_rows"),
+            row("X2", excluded="ancestry_unassigned"),
+        ])
+        self.write_recipe()
+        materialise_work(self.bundle_root, self.artifacts)
+        accept(write_mixed_increment(self.bundle_root))
+        planned = self.plan()
+        self.assertEqual((planned.drops, planned.replaced, planned.readmitted), (("A2",), ("A1",), ("X1",)))
+        splice = planned.steps[-1]
+        dropped = [splice.argv[i + 1] for i, flag in enumerate(splice.argv) if flag == "--drop"]
+        # The engine reads an add whose id is also dropped as a replacement (ADR 0112 §1).
+        self.assertEqual(dropped, ["A2", "A1"])
+        self.assertIn("--add", splice.argv)
+
+    def test_a_replacement_of_a_name_the_parents_table_holds_is_refused_by_name(self) -> None:
+        shutil.rmtree(self.bundle_root)
+        self.bundle_root = write_hybrid_bundle(self.registry, rows=[
+            row("A1"), row("A2"), row("A3"), row("X1", excluded="no_build_eligible_rows"),
+        ])
+        self.write_recipe()
+        self.carry_not_imputed({"A1": "sparse source (fixture)"})
+        materialise_work(self.bundle_root, self.artifacts)
+        accept(write_mixed_increment(self.bundle_root))
+        with self.assertRaises(ValueError) as raised:
+            self.plan()
+        self.assertIn("replaces A1", str(raised.exception))
+
+    def test_an_increment_disjoint_from_the_parents_table_is_planned_without_it(self) -> None:
+        """The parent's table describes the parent: an Increment admitting none of its names is not given it (#618)."""
+        accept(write_increment(self.bundle_root))
+        without = self.plan()
+        self.carry_not_imputed({"A1": "n column counts studies (fixture)"})
+        planned = self.plan()
+        staged = paths.not_imputed_path(STORE_ID, self.artifacts)
+        for step in planned.steps:
+            self.assertNotIn("--not-imputed", step.argv)
+            self.assertNotIn(staged, step.inputs)
+        self.assertEqual(planned, without)
+
+    def test_an_increment_admitting_a_name_the_parents_table_holds_is_refused(self) -> None:
+        """An overlap is never resolved by copying the parent's decision to the Increment (#618)."""
+        self.carry_not_imputed({"A1": "n column counts studies (fixture)", "N1": "n column counts studies (fixture)"})
+        accept(write_increment(self.bundle_root))
+        with self.assertRaisesRegex(ValueError, r"admits N1.*not_imputed.json"):
+            self.plan()
+
+    def test_a_name_for_an_increments_excluded_row_is_refused_by_the_folded_contract(self) -> None:
+        """R1 is an excluded audit row: nothing builds it, so the folded bundle's own check refuses the name."""
+        self.carry_not_imputed({"A1": "n column counts studies (fixture)", "R1": "n column counts studies (fixture)"})
+        accept(write_increment(self.bundle_root))
+        with self.assertRaisesRegex(ValueError, "names R1, which this release does not build"):
+            self.plan()
+
+    def test_the_parents_binding_is_validated_before_anything_is_planned(self) -> None:
+        for name, carry, refusal in (
+            ("edited table", lambda: self.carry_not_imputed({"A1": "r"}, table=b'{"A1": "edited"}\n'), "binds"),
+            ("blank reason", lambda: self.carry_not_imputed({"A1": "r"}, table=b'{"A1": " "}\n'), "binds"),
+            ("unbound table", lambda: self.unbind(), "does not bind"),
+        ):
+            with self.subTest(name):
+                carry()
+                accept(write_increment(self.bundle_root, drops=[{"analysis_id": "A2", "reason": "fixture",
+                                                                 "defect": False}], rows=[]))
+                with self.assertRaisesRegex(ValueError, refusal):
+                    self.plan()
+                shutil.rmtree(self.bundle_root / "increments")
+
+    def unbind(self) -> None:
+        self.carry_not_imputed({"A1": "r"})
+        del self.recipe[bundle.NOT_IMPUTED_KEY]
+        self.write_recipe()
+
+    def test_an_explicit_not_imputed_option_at_the_staged_path_reaches_the_increment(self) -> None:
+        """Only the bundle's declaration makes the staged path carried: an explicit file there is kept (#618)."""
+        staged = paths.not_imputed_path(STORE_ID, self.artifacts)
+        self.recipe["complete"]["options"]["not-imputed"] = str(staged)
+        self.write_recipe()
+        accept(write_increment(self.bundle_root))
+        complete = next(step for step in self.plan().steps if step.name.endswith("-complete"))
+        at = complete.argv.index("--not-imputed")
+        self.assertEqual(complete.argv[at + 1], str(staged))
+        self.assertIn(staged, complete.inputs)
+
+    def test_an_accepted_drop_of_a_named_analysis_is_planned(self) -> None:
+        """ADR 0045: any admitted Analysis may be dropped; the fold takes it out of the table (#618)."""
+        drops = [{"analysis_id": "A1", "reason": "fixture", "defect": False}]
+        accept(write_increment(self.bundle_root, rows=[], drops=drops))
+        without = self.plan()
+        shutil.rmtree(self.bundle_root / "increments")
+        self.carry_not_imputed({"A1": "n column counts studies (fixture)"})
+        accept(write_increment(self.bundle_root, rows=[], drops=drops))
+        self.assertEqual(self.plan(), without)
+
+    def test_a_drop_only_increment_with_a_valid_table_is_planned_as_before(self) -> None:
+        drops = [{"analysis_id": "A2", "reason": "fixture", "defect": False}]
+        accept(write_increment(self.bundle_root, rows=[], drops=drops))
+        without = self.plan()
+        shutil.rmtree(self.bundle_root / "increments")
+        self.carry_not_imputed({"A1": "n column counts studies (fixture)"})
+        accept(write_increment(self.bundle_root, rows=[], drops=drops))
+        self.assertEqual(self.plan(), without)
 
     def test_drop_without_admitted_additions_has_no_build_completion_or_check(self) -> None:
         directory = write_increment(
@@ -280,6 +444,128 @@ class TestIncrementPlan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "resolves outside"):
             self.plan()
         self.assertEqual(list(elsewhere.iterdir()), [])
+
+
+class TestDenseIncrementPlan(unittest.TestCase):
+    """The Increment of a Reference-Completed Dense Store, on the Store's own axis (opengwasdb ADR 0125)."""
+
+    DROP = {"analysis_id": "A2", "reason": "fixture", "defect": False}
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.artifacts, self.registry = self.root / "artifacts", self.root / "stores"
+        self.bundle_root = write_hybrid_bundle(self.registry, layout="dense")
+        dense_validation(self.bundle_root)
+        self.genome, self.dbsnp, self.panel = (self.root / name for name in ("genome", "dbsnp", "panel"))
+        self.ld = {key: self.root / key for key in ("ordinary", "y", "mt")}
+        recipe = yaml.safe_load((self.bundle_root / "build.yaml").read_text())
+        for phase in ("build", "complete"):
+            recipe[phase]["options"].update({"byte-genome": str(self.genome), "dbsnp": str(self.dbsnp)})
+        recipe["build"]["options"].update({"variant-reference": str(self.root / "axis.txt"), "n-workers": 16})
+        recipe["build"]["variant_reference"] = {"output": str(self.root / "axis.txt")}  # extracted before the build
+        recipe["complete"]["options"]["ld-panel"] = str(self.panel)
+        recipe["post"].update({"clumps": True, "ld_stores": {"EUR": str(self.ld["ordinary"])},
+                               "ld_stores_y": {"EUR": str(self.ld["y"])}, "ld_stores_mt": {"EUR": str(self.ld["mt"])}})
+        (self.bundle_root / "build.yaml").write_text(yaml.safe_dump(recipe))
+        materialise_work(self.bundle_root, self.artifacts)
+        self.parent = paths.store_path(STORE_ID, self.artifacts)
+        self.own_record = paths.admission_record_path(STORE_ID, self.artifacts)
+        self.write_admission(self.own_record)
+
+    @staticmethod
+    def write_admission(path: Path) -> None:
+        path.mkdir(parents=True)
+        (path / "admission.json").write_text("{}")
+
+    def accepted(self, **change: object) -> Path:
+        directory = write_increment(self.bundle_root, **change)
+        (directory / increment.SOURCE_RECORD_FILE).write_text(json.dumps({**dense_attestation(), "indexed_subsets": {
+            "hm3": {"variant_list_path": "/data/hm3.txt", "overflow_only": "refuse"}}}))
+        accept(directory)
+        return directory
+
+    def plan(self, **options: object) -> IncrementPlan:
+        return plan_increment(bundle.load(STORE_ID, registry_root=self.registry), 1, self.artifacts,
+                              **{"source_format": "0.4.0", **options})
+
+    @staticmethod
+    def values(argv: list[str], flag: str) -> list[str]:
+        return [argv[i + 1] for i, token in enumerate(argv) if token == flag]
+
+    def test_an_add_is_built_completed_and_spliced_on_the_stores_own_axis(self) -> None:
+        directory = self.accepted()
+        build, complete, check, splice = self.plan().steps
+        observed, completed = build.outputs[0], complete.outputs[0]
+        self.assertEqual(build.argv[:4], ["opengwasdb", "build-dense-vcf", str(self.plan().build_manifest), str(observed)])
+        self.assertEqual(complete.argv[:4], ["opengwasdb", "complete-dense", str(observed), str(completed)])
+        self.assertEqual(check.argv[:4], ["opengwasdb", "check-observed-view", str(observed), str(completed)])
+        for step in (build, complete):
+            self.assertEqual(self.values(step.argv, "--increment-of"), [str(self.parent)])
+            self.assertIn(self.parent, step.inputs)
+        # The axis is the Store's own, so the Variant Reference its build took is not given again.
+        self.assertNotIn("--variant-reference", build.argv)
+        self.assertNotIn(self.root / "axis.txt", build.inputs)
+        self.assertIn(self.panel, complete.inputs)
+        for flag, expected in (
+            ("--add", str(completed)), ("--source-record", str(directory / increment.SOURCE_RECORD_FILE)),
+            ("--indexed-subset", "hm3=/data/hm3.txt,refuse"), ("--byte-genome", str(self.genome)),
+            ("--dbsnp", str(self.dbsnp)), ("--ld-store", f"EUR={self.ld['ordinary']}"),
+            ("--ld-store-y", f"EUR={self.ld['y']}"), ("--ld-store-mt", f"EUR={self.ld['mt']}"),
+        ):
+            self.assertEqual(self.values(splice.argv, flag), [expected])
+        self.assertEqual(self.values(splice.argv, "--admission-record"), [])  # an add takes the totals as they are
+        given = self.plan(build_workers=40).steps[0].argv
+        self.assertEqual(self.values(given, "--n-workers"), ["40"])
+        self.assertTrue(same_but_build_workers(given, build.argv))
+        self.assertFalse(same_but_build_workers(["opengwasdb", "build-hybrid", *build.argv[2:]], build.argv))
+        with self.assertRaisesRegex(ValueError, "splices a Dense release of format 0.4.0 only"):
+            self.plan(source_format="0.3.0")
+
+    def test_an_increment_brings_the_first_sidecars_of_a_bundle_that_has_none(self) -> None:
+        """OGS-00009's bundle has no `sidecars/`, so the fold's private copy makes the directory (#647)."""
+        shutil.rmtree(self.bundle_root / "sidecars")
+        directory = write_increment(self.bundle_root)
+        shutil.rmtree(directory / "sidecars")
+        (directory / "sidecars").mkdir()
+        (directory / "sidecars" / increment.SOURCE_LIFTS_NAME).write_text("\t".join(bundle.SOURCE_LIFTS_COLUMNS) + "\n")
+        (directory / increment.SOURCE_RECORD_FILE).write_text(json.dumps({**dense_attestation(), "indexed_subsets": {
+            "hm3": {"variant_list_path": "/data/hm3.txt", "overflow_only": "refuse"}}}))
+        accept(directory)
+        self.assertEqual(len(self.plan().steps), 4)
+        self.assertFalse((self.bundle_root / "sidecars").exists())
+
+    def test_a_drop_or_a_replacement_takes_every_builds_admission_record_oldest_first(self) -> None:
+        """A Dense release holds only its Admission totals, so the records its builds wrote say whose they are."""
+        register = paths.record_path(STORE_ID, "completion-register", self.artifacts)
+        register.parent.mkdir(parents=True)
+        register.write_text(json.dumps({"step": "completion-register", "increments": [
+            {"increment": 1, "added": ["A1"]}, {"increment": 2, "added": []}, {"increment": 3, "added": ["A2"]}]}))
+        kept = [paths.work_dir(STORE_ID, self.artifacts) / "increments" / n / "admission" for n in ("0001", "0003")]
+        records = patch("ogstores.amendment.increment_changes", return_value=[])  # those Increments' bundles are not here
+        self.enterContext(records)
+        self.accepted(rows=[], drops=[self.DROP])
+        with self.assertRaises(ValueError) as refused:
+            self.plan()
+        for number, path in (("0001", kept[0]), ("0003", kept[1])):
+            self.assertIn(f"Increment {number}'s build: {path}", str(refused.exception))
+        self.assertNotIn("0002", str(refused.exception))  # it added nothing, so no build of it counted anything
+        self.assertNotIn(str(self.own_record), str(refused.exception))
+        for path in kept:
+            self.write_admission(path)
+        (splice,) = self.plan().steps
+        self.assertEqual(self.values(splice.argv, "--admission-record"), [str(p) for p in (self.own_record, *kept)])
+        self.assertTrue({self.own_record, *kept} <= set(splice.inputs))
+        # A forced rebuild folds them all into one build, and its register record lists no increment.
+        register.write_text(json.dumps({"step": "completion-register", "inputs": []}))
+        self.assertEqual(self.values(self.plan().steps[-1].argv, "--admission-record"), [str(self.own_record)])
+        shutil.rmtree(self.own_record)
+        with self.assertRaisesRegex(ValueError, f"there is none for {STORE_ID}'s own build"):
+            self.plan()
+
+        shutil.rmtree(self.bundle_root / "increments")
+        self.write_admission(self.own_record)
+        self.accepted(rows=[repaired("A1")], erratum=ERRATUM, replacements=[{**FAULT, "analysis_ids": ["A1"]}])
+        self.assertEqual(self.values(self.plan().steps[-1].argv, "--admission-record"), [str(self.own_record)])
 
 
 if __name__ == "__main__":

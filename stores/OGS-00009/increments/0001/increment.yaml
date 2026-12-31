@@ -1,0 +1,1872 @@
+increment: 1
+store_id: OGS-00009
+status: accepted
+reason: Add the UK Biobank studies of legacy ukb-a and ukb-d, Mbatchou 2021 and Zoodsma 2025 (#647)
+created_at: '2026-12-31T03:24:39Z'
+generator:
+  version: sha256:6635b7362b67934d16c58b748286754d22c496b6f599b8e17c4ac281f29f146e
+  commands:
+  - python3 -m manifest_generation.providers.ukb_b.increment --table resources/generators/ukb-b/splice-0001/analyses.tsv
+    --work-dir /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/work --out /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/rendered
+    --resolver /data/opengwasdb/work/legacy-migration/env-0571/.pixi/envs/default/bin/opengwasdb --hash-cache
+    /data/opengwasdb/work/legacy-migration/ogs00009-increment/full/work/hashes.tsv --reason 'Add the UK
+    Biobank studies of legacy ukb-a and ukb-d, Mbatchou 2021 and Zoodsma 2025 (#647)' --workers 80 &&
+    python3 -m manifest_generation.emit OGS-00009 --increment --from /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/rendered
+    --selection /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/work/roster.tsv
+source_snapshot:
+  sources:
+  - source_collection_id: opengwas-gwas-vcf
+    inventory_snapshot_id: ogs-00009-splice-dea95cf0b1c0
+    inventory_tsv_sha256: dea95cf0b1c0ca089b3ea772759ff66bb6f1370059f4365e348c36b423e63de1
+    preflight_report: /data/opengwasdb/work/resolution/opengwas-gwas-vcf/evidence/7f7d3c5cd9a225c39ad651fa89a34baf1291952a43a9f5f42ae32f06078c4e4b.json
+    resolver:
+      argv:
+      - /data/opengwasdb/work/legacy-migration/env-0571/.pixi/envs/default/bin/opengwasdb
+      - resolve-analyses
+      - /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/work/opengwas-gwas-vcf/analyses.tsv
+      - /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/work/opengwas-gwas-vcf/records
+      - --ancestry-reference
+      - /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+      - --ancestry-groups
+      - /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+      - --reference-build
+      - GRCh38
+      - --default-source-reader-capability
+      - opengwasdb.gwas-ssf
+      - --maf-floor
+      - '0.01'
+      - --tau
+      - '0.5'
+      - --delta
+      - '0.2'
+      - --n-min
+      - '5000'
+      - --residual-max
+      - '0.06'
+      - --n-workers
+      - '80'
+      - --resume
+      settings_digest: 9dd0cea83a35cc4dd68872177996a405de1db0b339921d7b073884244f8fdb67
+      settings_formula: 2
+    resolver_receipt: /data/opengwasdb/work/resolution/opengwas-gwas-vcf/evidence/25a78f592521402787eda8ffbbbc09a336c3e9cc3c33c559aeb76e775b0a79b8.json
+    resolver_receipt_sha256: 25a78f592521402787eda8ffbbbc09a336c3e9cc3c33c559aeb76e775b0a79b8
+    collection_policy_digest: 4162bccf1831a788d2cf409a74adb4233c9278915c54130534f1aa289ccd4b3d
+    redistribution:
+      terms: Legacy OpenGWAS copies of the Neale Lab's public UK Biobank results. The owner ruled redistribution
+        permitted on 27 December 2026.
+      url: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8130376157
+      read_on: '2026-12-27'
+      status: permitted
+    rows: 773
+  - source_collection_id: gwas-catalog-ssf
+    inventory_snapshot_id: ogs-00009-splice-c28a4420ddcf
+    inventory_tsv_sha256: c28a4420ddcf59927f733d45a17c91c91806e650b694bb5ab945e0396ac3f3d6
+    preflight_report: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/93d0551427ef21a7c6a88f1694f8860e3550311044a7621d6ae616d6a543d1b4.json
+    resolver:
+      argv:
+      - /data/opengwasdb/work/legacy-migration/env-0571/.pixi/envs/default/bin/opengwasdb
+      - resolve-analyses
+      - /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/work/gwas-catalog-ssf/analyses.tsv
+      - /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/work/gwas-catalog-ssf/records
+      - --ancestry-reference
+      - /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+      - --ancestry-groups
+      - /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+      - --reference-build
+      - GRCh38
+      - --default-source-reader-capability
+      - opengwasdb.gwas-ssf
+      - --maf-floor
+      - '0.01'
+      - --tau
+      - '0.5'
+      - --delta
+      - '0.2'
+      - --n-min
+      - '5000'
+      - --residual-max
+      - '0.06'
+      - --n-workers
+      - '80'
+      - --resume
+      settings_digest: 9dd0cea83a35cc4dd68872177996a405de1db0b339921d7b073884244f8fdb67
+      settings_formula: 2
+    resolver_receipt: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/24ff874fc7b00d6cd9f09159d05670580be52873668c857404e016230b0f0286.json
+    resolver_receipt_sha256: 24ff874fc7b00d6cd9f09159d05670580be52873668c857404e016230b0f0286
+    collection_policy_digest: 4162bccf1831a788d2cf409a74adb4233c9278915c54130534f1aa289ccd4b3d
+    redistribution:
+      terms: 'NHGRI-EBI GWAS Catalog summary statistics: CC0 1.0 (Zoodsma 2025), or, submitted before
+        March 2021, the EMBL-EBI Terms of Use (Mbatchou 2021). The owner ruled these terms permitted on
+        27 December 2026.'
+      url: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8131260403
+      read_on: '2026-12-27'
+      status: permitted
+    rows: 353
+selection:
+  path: /data/opengwasdb/work/legacy-migration/ogs00009-increment/official/work/roster.tsv
+  sha256: 0315dc64c25151cb37375dfd455e3b3c9b418c176de41ead9fa0eed89ee4b762
+  n: 1126
+resolver:
+  opengwasdb_version: 0.57.1
+  opengwasdb_git_hash: c883a11439d4ac02c61d2a64c87a5cc66fa50b64
+require_added: []
+drops: []
+erratum: null
+acceptance:
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator'
+  accepted_at: '2026-12-31T07:59:24Z'
+  reviewed_analysis_ids:
+  - ukb-a-35
+  - ukb-a-36
+  - ukb-a-37
+  - ukb-a-54
+  - ukb-a-56
+  - ukb-a-60
+  - ukb-a-98
+  - ukb-a-111
+  - ukb-a-112
+  - ukb-a-114
+  - ukb-a-115
+  - ukb-a-119
+  - ukb-a-120
+  - ukb-a-123
+  - ukb-a-125
+  - ukb-a-127
+  - ukb-a-130
+  - ukb-a-133
+  - ukb-a-134
+  - ukb-a-137
+  - ukb-a-140
+  - ukb-a-144
+  - ukb-a-147
+  - ukb-a-152
+  - ukb-a-157
+  - ukb-a-163
+  - ukb-a-166
+  - ukb-a-173
+  - ukb-a-174
+  - ukb-a-178
+  - ukb-a-181
+  - ukb-a-184
+  - ukb-a-185
+  - ukb-a-186
+  - ukb-a-187
+  - ukb-a-189
+  - ukb-a-192
+  - ukb-a-224
+  - ukb-a-225
+  - ukb-a-226
+  - ukb-a-227
+  - ukb-a-228
+  - ukb-a-229
+  - ukb-a-237
+  - ukb-a-238
+  - ukb-a-257
+  - ukb-a-260
+  - ukb-a-301
+  - ukb-a-302
+  - ukb-a-303
+  - ukb-a-314
+  - ukb-a-327
+  - ukb-a-333
+  - ukb-a-334
+  - ukb-a-335
+  - ukb-a-358
+  - ukb-a-477
+  - ukb-a-510
+  - ukb-a-517
+  - ukb-a-518
+  - ukb-a-519
+  - ukb-a-522
+  - ukb-a-523
+  - ukb-a-524
+  - ukb-a-525
+  - ukb-a-526
+  - ukb-a-527
+  - ukb-a-528
+  - ukb-a-529
+  - ukb-a-530
+  - ukb-a-531
+  - ukb-a-532
+  - ukb-a-533
+  - ukb-a-534
+  - ukb-a-535
+  - ukb-a-537
+  - ukb-a-538
+  - ukb-a-539
+  - ukb-a-541
+  - ukb-a-542
+  - ukb-a-543
+  - ukb-a-545
+  - ukb-a-546
+  - ukb-a-547
+  - ukb-a-548
+  - ukb-a-549
+  - ukb-a-550
+  - ukb-a-551
+  - ukb-a-552
+  - ukb-a-553
+  - ukb-a-554
+  - ukb-a-555
+  - ukb-a-556
+  - ukb-a-557
+  - ukb-a-558
+  - ukb-a-559
+  - ukb-a-560
+  - ukb-a-561
+  - ukb-a-562
+  - ukb-a-563
+  - ukb-a-564
+  - ukb-a-565
+  - ukb-a-566
+  - ukb-a-567
+  - ukb-a-569
+  - ukb-a-570
+  - ukb-a-572
+  - ukb-a-573
+  - ukb-a-574
+  - ukb-a-575
+  - ukb-a-577
+  - ukb-a-579
+  - ukb-a-580
+  - ukb-a-581
+  - ukb-a-582
+  - ukb-a-584
+  - ukb-a-589
+  - ukb-a-590
+  - ukb-a-591
+  - ukb-a-592
+  - ukb-a-594
+  - ukb-a-595
+  - ukb-a-596
+  - ukb-d-670_1
+  - ukb-d-670_2
+  - ukb-d-680_1
+  - ukb-d-680_2
+  - ukb-d-680_3
+  - ukb-d-680_4
+  - ukb-d-680_6
+  - ukb-d-1150_1
+  - ukb-d-1150_2
+  - ukb-d-1150_3
+  - ukb-d-1418_1
+  - ukb-d-1418_2
+  - ukb-d-1418_3
+  - ukb-d-1418_4
+  - ukb-d-1418_5
+  - ukb-d-1418_6
+  - ukb-d-1428_0
+  - ukb-d-1428_1
+  - ukb-d-1428_2
+  - ukb-d-1428_3
+  - ukb-d-1448_1
+  - ukb-d-1448_2
+  - ukb-d-1448_3
+  - ukb-d-1448_4
+  - ukb-d-1468_1
+  - ukb-d-1468_2
+  - ukb-d-1468_3
+  - ukb-d-1468_4
+  - ukb-d-1468_5
+  - ukb-d-1508_1
+  - ukb-d-1508_2
+  - ukb-d-1508_3
+  - ukb-d-1508_4
+  - ukb-d-1538_0
+  - ukb-d-1538_1
+  - ukb-d-1538_2
+  - ukb-d-1707_1
+  - ukb-d-1747_1
+  - ukb-d-1747_2
+  - ukb-d-1747_3
+  - ukb-d-1747_4
+  - ukb-d-1747_5
+  - ukb-d-1747_6
+  - ukb-d-2247_0
+  - ukb-d-2395_1
+  - ukb-d-2654_2
+  - ukb-d-2654_4
+  - ukb-d-2654_6
+  - ukb-d-2654_7
+  - ukb-d-2654_8
+  - ukb-d-2654_9
+  - ukb-d-2664_1
+  - ukb-d-2664_2
+  - ukb-d-2664_4
+  - ukb-d-2664_5
+  - ukb-d-2877_1
+  - ukb-d-2877_2
+  - ukb-d-2956
+  - ukb-d-3160_irnt
+  - ukb-d-3446_1
+  - ukb-d-3446_2
+  - ukb-d-3446_3
+  - ukb-d-3859_1
+  - ukb-d-3859_3
+  - ukb-d-3859_5
+  - ukb-d-3942
+  - ukb-d-4012_irnt
+  - ukb-d-4056_irnt
+  - ukb-d-4067
+  - ukb-d-4294_0
+  - ukb-d-4294_1
+  - ukb-d-4700_irnt
+  - ukb-d-4803_0
+  - ukb-d-4803_11
+  - ukb-d-4803_12
+  - ukb-d-4803_13
+  - ukb-d-4803_14
+  - ukb-d-4849_0
+  - ukb-d-4849_1
+  - ukb-d-4946
+  - ukb-d-4957
+  - ukb-d-4968
+  - ukb-d-4979
+  - ukb-d-4990
+  - ukb-d-5001
+  - ukb-d-5012
+  - ukb-d-5182_1
+  - ukb-d-5324_0
+  - ukb-d-5325_0
+  - ukb-d-5325_4
+  - ukb-d-5327_0
+  - ukb-d-5328_0
+  - ukb-d-5540_0
+  - ukb-d-5556
+  - ukb-d-5610_1
+  - ukb-d-5610_2
+  - ukb-d-5610_3
+  - ukb-d-5674
+  - ukb-d-5699
+  - ukb-d-5779
+  - ukb-d-5832_1
+  - ukb-d-5832_2
+  - ukb-d-5832_3
+  - ukb-d-5843_1
+  - ukb-d-5843_2
+  - ukb-d-5843_3
+  - ukb-d-5855_1
+  - ukb-d-5855_2
+  - ukb-d-5855_3
+  - ukb-d-5959
+  - ukb-d-6020_1
+  - ukb-d-6020_33
+  - ukb-d-6070_1
+  - ukb-d-6070_6
+  - ukb-d-6070_7
+  - ukb-d-6072_1
+  - ukb-d-6072_6
+  - ukb-d-6072_7
+  - ukb-d-12336_irnt
+  - ukb-d-12338_irnt
+  - ukb-d-12340_irnt
+  - ukb-d-20002_1278
+  - ukb-d-20079_1
+  - ukb-d-20079_2
+  - ukb-d-20079_3
+  - ukb-d-20079_4
+  - ukb-d-20079_5
+  - ukb-d-20079_6
+  - ukb-d-20090_367
+  - ukb-d-20112_101
+  - ukb-d-20113_100
+  - ukb-d-20113_101
+  - ukb-d-20114_100
+  - ukb-d-20114_101
+  - ukb-d-20116_0
+  - ukb-d-20117_2
+  - ukb-d-20118_5
+  - ukb-d-20118_6
+  - ukb-d-20118_8
+  - ukb-d-20118_12
+  - ukb-d-20118_13
+  - ukb-d-20118_16
+  - ukb-d-20126_0
+  - ukb-d-20126_3
+  - ukb-d-20126_4
+  - ukb-d-20126_5
+  - ukb-d-20401
+  - ukb-d-20405_0
+  - ukb-d-20405_1
+  - ukb-d-20405_2
+  - ukb-d-20406
+  - ukb-d-20411_0
+  - ukb-d-20411_1
+  - ukb-d-20415
+  - ukb-d-20417
+  - ukb-d-20419
+  - ukb-d-20420_irnt
+  - ukb-d-20421
+  - ukb-d-20422
+  - ukb-d-20423
+  - ukb-d-20425
+  - ukb-d-20426
+  - ukb-d-20427
+  - ukb-d-20428
+  - ukb-d-20429
+  - ukb-d-20431
+  - ukb-d-20433_irnt
+  - ukb-d-20434_irnt
+  - ukb-d-20435
+  - ukb-d-20437
+  - ukb-d-20441
+  - ukb-d-20445
+  - ukb-d-20446
+  - ukb-d-20447
+  - ukb-d-20448
+  - ukb-d-20449
+  - ukb-d-20450
+  - ukb-d-20455_irnt
+  - ukb-d-20463
+  - ukb-d-20471
+  - ukb-d-20477
+  - ukb-d-20480
+  - ukb-d-20483
+  - ukb-d-20486
+  - ukb-d-20493
+  - ukb-d-20499
+  - ukb-d-20500
+  - ukb-d-20501
+  - ukb-d-20502
+  - ukb-d-20526
+  - ukb-d-20527
+  - ukb-d-20528
+  - ukb-d-20530
+  - ukb-d-20532
+  - ukb-d-20533
+  - ukb-d-20534
+  - ukb-d-20535
+  - ukb-d-20536_0
+  - ukb-d-20536_1
+  - ukb-d-20536_2
+  - ukb-d-20536_3
+  - ukb-d-20538
+  - ukb-d-20540
+  - ukb-d-20541
+  - ukb-d-20542
+  - ukb-d-20543
+  - ukb-d-20544_1
+  - ukb-d-20544_5
+  - ukb-d-20544_6
+  - ukb-d-20544_11
+  - ukb-d-20544_15
+  - ukb-d-20546_1
+  - ukb-d-20546_3
+  - ukb-d-20546_4
+  - ukb-d-20547_1
+  - ukb-d-20547_3
+  - ukb-d-20548_1
+  - ukb-d-20548_2
+  - ukb-d-20548_3
+  - ukb-d-20548_5
+  - ukb-d-20548_6
+  - ukb-d-20548_7
+  - ukb-d-20548_8
+  - ukb-d-20548_9
+  - ukb-d-20549_1
+  - ukb-d-20549_3
+  - ukb-d-20549_4
+  - ukb-d-20550_1
+  - ukb-d-20550_3
+  - ukb-d-20552_2
+  - ukb-d-20553_4
+  - ukb-d-20553_5
+  - ukb-d-20554_1
+  - ukb-d-20554_3
+  - ukb-d-20554_5
+  - ukb-d-20554_6
+  - ukb-d-22503_irnt
+  - ukb-d-22506_111
+  - ukb-d-22506_112
+  - ukb-d-22506_114
+  - ukb-d-22604_1
+  - ukb-d-22604_2
+  - ukb-d-22604_3
+  - ukb-d-22604_4
+  - ukb-d-22605_irnt
+  - ukb-d-22606_0
+  - ukb-d-22606_1
+  - ukb-d-22606_2
+  - ukb-d-22607_0
+  - ukb-d-22607_1
+  - ukb-d-22607_2
+  - ukb-d-22608_0
+  - ukb-d-22608_1
+  - ukb-d-22608_2
+  - ukb-d-22609_0
+  - ukb-d-22609_1
+  - ukb-d-22609_2
+  - ukb-d-22610_0
+  - ukb-d-22610_1
+  - ukb-d-22610_2
+  - ukb-d-22611_0
+  - ukb-d-22611_1
+  - ukb-d-22611_2
+  - ukb-d-22612_0
+  - ukb-d-22612_1
+  - ukb-d-22612_2
+  - ukb-d-22613_0
+  - ukb-d-22613_1
+  - ukb-d-22613_2
+  - ukb-d-22614_0
+  - ukb-d-22614_1
+  - ukb-d-22615_0
+  - ukb-d-22615_1
+  - ukb-d-22615_2
+  - ukb-d-22616_0
+  - ukb-d-22616_1
+  - ukb-d-22618_0
+  - ukb-d-22618_1
+  - ukb-d-22619_0
+  - ukb-d-22620_0
+  - ukb-d-22620_1
+  - ukb-d-22630_0
+  - ukb-d-22630_1
+  - ukb-d-22630_9
+  - ukb-d-22640_0
+  - ukb-d-22640_1
+  - ukb-d-22640_9
+  - ukb-d-22641_irnt
+  - ukb-d-22643_irnt
+  - ukb-d-22644_irnt
+  - ukb-d-22650_1
+  - ukb-d-22650_9
+  - ukb-d-22660_101
+  - ukb-d-22660_102
+  - ukb-d-22660_103
+  - ukb-d-22660_105
+  - ukb-d-22660_106
+  - ukb-d-22660_107
+  - ukb-d-22660_108
+  - ukb-d-22702_irnt
+  - ukb-d-22704_irnt
+  - ukb-d-24012_irnt
+  - ukb-d-30000_irnt
+  - ukb-d-30010_irnt
+  - ukb-d-30020_irnt
+  - ukb-d-30030_irnt
+  - ukb-d-30040_irnt
+  - ukb-d-30050_irnt
+  - ukb-d-30060_irnt
+  - ukb-d-30070_irnt
+  - ukb-d-30080_irnt
+  - ukb-d-30090_irnt
+  - ukb-d-30100_irnt
+  - ukb-d-30110_irnt
+  - ukb-d-30120_irnt
+  - ukb-d-30130_irnt
+  - ukb-d-30140_irnt
+  - ukb-d-30180_irnt
+  - ukb-d-30190_irnt
+  - ukb-d-30200_irnt
+  - ukb-d-30210_irnt
+  - ukb-d-30220_irnt
+  - ukb-d-30240_irnt
+  - ukb-d-30250_irnt
+  - ukb-d-30260_irnt
+  - ukb-d-30270_irnt
+  - ukb-d-30280_irnt
+  - ukb-d-30290_irnt
+  - ukb-d-30300_irnt
+  - ukb-d-30500_irnt
+  - ukb-d-30600_irnt
+  - ukb-d-30610_irnt
+  - ukb-d-30620_irnt
+  - ukb-d-30630_irnt
+  - ukb-d-30640_irnt
+  - ukb-d-30650_irnt
+  - ukb-d-30660_irnt
+  - ukb-d-30670_irnt
+  - ukb-d-30680_irnt
+  - ukb-d-30690_irnt
+  - ukb-d-30700_irnt
+  - ukb-d-30710_irnt
+  - ukb-d-30720_irnt
+  - ukb-d-30730_irnt
+  - ukb-d-30740_irnt
+  - ukb-d-30750_irnt
+  - ukb-d-30760_irnt
+  - ukb-d-30770_irnt
+  - ukb-d-30780_irnt
+  - ukb-d-30790_irnt
+  - ukb-d-30800_irnt
+  - ukb-d-30810_irnt
+  - ukb-d-30820_irnt
+  - ukb-d-30830_irnt
+  - ukb-d-30840_irnt
+  - ukb-d-30850_irnt
+  - ukb-d-30860_irnt
+  - ukb-d-30870_irnt
+  - ukb-d-30880_irnt
+  - ukb-d-30890_irnt
+  - ukb-d-30897_irnt
+  - ukb-d-40001_C349
+  - ukb-d-41215_0
+  - ukb-d-41215_1
+  - ukb-d-41218_1
+  - ukb-d-41219_2
+  - ukb-d-41219_3
+  - ukb-d-41219_7
+  - ukb-d-41220_7
+  - ukb-d-41221_8
+  - ukb-d-41231_1
+  - ukb-d-100920_0
+  - ukb-d-100920_2102
+  - ukb-d-100920_2103
+  - ukb-d-100920_2104
+  - ukb-d-100920_2105
+  - ukb-d-A41
+  - ukb-d-AB1_INTESTINAL_INFECTIONS
+  - ukb-d-AB1_OTHER_BACTERIAL
+  - ukb-d-AB1_OTHER_VIRAL
+  - ukb-d-ASTHMA_EOSINOPHIL_SUGG
+  - ukb-d-ASTHMA_HOSPITAL1
+  - ukb-d-ASTHMA_MEDICATIO_COMORB
+  - ukb-d-BRONCHITIS
+  - ukb-d-C3_BREAST_3
+  - ukb-d-C3_BRONCHUS_LUNG
+  - ukb-d-C3_COLON
+  - ukb-d-C3_CORPUS_UTERI
+  - ukb-d-C3_MELANOMA_SKIN
+  - ukb-d-C3_PRIMARY_LYMPHOID_HEMATOPOIETIC
+  - ukb-d-C3_PROSTATE
+  - ukb-d-C18
+  - ukb-d-C34
+  - ukb-d-C43
+  - ukb-d-C67
+  - ukb-d-C78
+  - ukb-d-C79
+  - ukb-d-CARDIAC_ARRHYTM
+  - ukb-d-COLITNONINFNAS
+  - ukb-d-COPD_EARLYANDLATER
+  - ukb-d-COX_ARTHROSIS
+  - ukb-d-C_DIGESTIVE_ORGANS
+  - ukb-d-C_FEMALE_GENITAL
+  - ukb-d-C_LYMPHOMA
+  - ukb-d-C_MALE_GENITAL
+  - ukb-d-C_OTHER_SKIN
+  - ukb-d-C_PRIMARY_LYMPHOID_HEMATOPOIETIC
+  - ukb-d-C_RECTUM
+  - ukb-d-C_RESPIRATORY_INTRATHORACIC
+  - ukb-d-C_SKIN
+  - ukb-d-C_STROKE
+  - ukb-d-C_URINARY_TRACT
+  - ukb-d-D3_ANAEMIANAS
+  - ukb-d-D05
+  - ukb-d-D12
+  - ukb-d-D17
+  - ukb-d-D22
+  - ukb-d-D23
+  - ukb-d-D50
+  - ukb-d-D64
+  - ukb-d-F5_DEPRESSIO
+  - ukb-d-F5_MOOD
+  - ukb-d-FIBRO_COMORB
+  - ukb-d-G6_CARPTU
+  - ukb-d-G6_EPIPAROX
+  - ukb-d-G6_NERPLEX
+  - ukb-d-G6_SLEEPAPNO
+  - ukb-d-G43
+  - ukb-d-G45
+  - ukb-d-G57
+  - ukb-d-H00
+  - ukb-d-H02
+  - ukb-d-H04
+  - ukb-d-H7_CHALAZION
+  - ukb-d-H7_EYELIDDIS
+  - ukb-d-H7_EYELIDNAS
+  - ukb-d-H7_LENS
+  - ukb-d-H7_MACULADEGEN
+  - ukb-d-H7_RETINALDETACH
+  - ukb-d-H7_RETINALDETACHBREAK
+  - ukb-d-H7_RETINALDISOTH
+  - ukb-d-H33
+  - ukb-d-H35
+  - ukb-d-H40
+  - ukb-d-HEARTFAIL
+  - ukb-d-I9_ARTOTH
+  - ukb-d-I9_CHD
+  - ukb-d-I9_CONDUCTIO
+  - ukb-d-I9_CORATHER
+  - ukb-d-I9_DISVEINLYMPH
+  - ukb-d-I9_DVTANDPULM
+  - ukb-d-I9_HYPERTENSION
+  - ukb-d-I9_HYPTENS
+  - ukb-d-I9_IHD
+  - ukb-d-I9_INTRACRA
+  - ukb-d-I9_K_CARDIAC
+  - ukb-d-I9_MI
+  - ukb-d-I9_NONRHEVALV
+  - ukb-d-I9_PAD
+  - ukb-d-I9_PHLETHROMBDVTLOW
+  - ukb-d-I9_STR
+  - ukb-d-I9_STR_EXH
+  - ukb-d-I9_STR_SAH
+  - ukb-d-I9_UAP
+  - ukb-d-I9_VTE
+  - ukb-d-I26
+  - ukb-d-I47
+  - ukb-d-I50
+  - ukb-d-I63
+  - ukb-d-ICDMAIN_ANY_ENTRY
+  - ukb-d-III_BLOOD_IMMUN
+  - ukb-d-II_NEOPLASM
+  - ukb-d-ILD_DIFF_DG
+  - ukb-d-IV_ENDOCRIN_NUTRIT
+  - ukb-d-IX_CIRCULATORY
+  - ukb-d-I_INFECT_PARASIT
+  - ukb-d-J10_ASTHMA
+  - ukb-d-J18
+  - ukb-d-J32
+  - ukb-d-J38
+  - ukb-d-J45
+  - ukb-d-K01
+  - ukb-d-K02
+  - ukb-d-K04
+  - ukb-d-K08
+  - ukb-d-K11_APPENDIX
+  - ukb-d-K11_BARRET
+  - ukb-d-K11_CHRONGASTR
+  - ukb-d-K11_GALLBILPANC
+  - ukb-d-K11_GASTRODUOULC
+  - ukb-d-K11_GIBLEEDING
+  - ukb-d-K11_HERNIA
+  - ukb-d-K11_ILEUS
+  - ukb-d-K11_LIVER
+  - ukb-d-K11_OESULC
+  - ukb-d-K11_OTHDIG
+  - ukb-d-K11_OTHDISOES
+  - ukb-d-K11_OTHGASTR
+  - ukb-d-K11_OTHILEUS
+  - ukb-d-K13
+  - ukb-d-K25
+  - ukb-d-K26
+  - ukb-d-K31
+  - ukb-d-K42
+  - ukb-d-K56
+  - ukb-d-K58
+  - ukb-d-K59
+  - ukb-d-K61
+  - ukb-d-K63
+  - ukb-d-K81
+  - ukb-d-K92
+  - ukb-d-KNEE_ARTHROSIS
+  - ukb-d-KRA_PSY_ANXIETY
+  - ukb-d-KRA_PSY_ANYMENTAL
+  - ukb-d-L02
+  - ukb-d-L12_ACTINKERA
+  - ukb-d-L12_SCARCONDITIONS
+  - ukb-d-L12_SKINSUBCUTISNAS
+  - ukb-d-L57
+  - ukb-d-L72
+  - ukb-d-L90
+  - ukb-d-L98
+  - ukb-d-LUNG_CANCER_MESOT
+  - ukb-d-M06
+  - ukb-d-M13
+  - ukb-d-M13_ADHCAPSULITIS
+  - ukb-d-M13_ARTHRITISNAS
+  - ukb-d-M13_ARTHROSIS
+  - ukb-d-M13_ARTHROSIS_OTH
+  - ukb-d-M13_CERVICALGIA
+  - ukb-d-M13_DORSALGIA
+  - ukb-d-M13_DORSALGIANAS
+  - ukb-d-M13_DUPUTRYEN
+  - ukb-d-M13_ENTESOPATHYOTH
+  - ukb-d-M13_FIBROBLASTIC
+  - ukb-d-M13_GANGLION
+  - ukb-d-M13_HALLUXRIGIDUS
+  - ukb-d-M13_HALLUXVALGUS
+  - ukb-d-M13_IMPINGEMENT
+  - ukb-d-M13_JOINTOTH
+  - ukb-d-M13_LIMBPAIN
+  - ukb-d-M13_LOWBACKPAIN
+  - ukb-d-M13_MENISCUSDERANGEMENTS
+  - ukb-d-M13_OTHERJOINT
+  - ukb-d-M13_POLYARTHROPATHIES
+  - ukb-d-M13_RHEUMA
+  - ukb-d-M13_ROTATORCUFF
+  - ukb-d-M13_SCIATICA
+  - ukb-d-M13_SHOULDER
+  - ukb-d-M13_SOFTOVERUSE
+  - ukb-d-M13_SOFTTISSUENAS
+  - ukb-d-M13_SPINSTENOSIS
+  - ukb-d-M13_SPONDYLOPATHY
+  - ukb-d-M13_SYNOTEND
+  - ukb-d-M13_TRIGGERFINGER
+  - ukb-d-M15
+  - ukb-d-M19
+  - ukb-d-M25
+  - ukb-d-M47
+  - ukb-d-M48
+  - ukb-d-M51
+  - ukb-d-M65
+  - ukb-d-M70
+  - ukb-d-M75
+  - ukb-d-M79
+  - ukb-d-M84
+  - ukb-d-N13
+  - ukb-d-N30
+  - ukb-d-N31
+  - ukb-d-N35
+  - ukb-d-N39
+  - ukb-d-N48
+  - ukb-d-N50
+  - ukb-d-N60
+  - ukb-d-N80
+  - ukb-d-N83
+  - ukb-d-N84
+  - ukb-d-N85
+  - ukb-d-N87
+  - ukb-d-N90
+  - ukb-d-N92
+  - ukb-d-N93
+  - ukb-d-N94
+  - ukb-d-N95
+  - ukb-d-O02
+  - ukb-d-O03
+  - ukb-d-O26
+  - ukb-d-O36
+  - ukb-d-O63
+  - ukb-d-O68
+  - ukb-d-O70
+  - ukb-d-O80
+  - ukb-d-OTHER_ILD_CVD_COMORB
+  - ukb-d-PNEUMONIA
+  - ukb-d-PULM_MEDICATIO_COMORB
+  - ukb-d-R00
+  - ukb-d-R06
+  - ukb-d-R19
+  - ukb-d-R22
+  - ukb-d-R39
+  - ukb-d-R50
+  - ukb-d-R56
+  - ukb-d-R59
+  - ukb-d-R63
+  - ukb-d-R79
+  - ukb-d-R87
+  - ukb-d-R93
+  - ukb-d-RHEUMA_NOS
+  - ukb-d-S01
+  - ukb-d-S02
+  - ukb-d-S42
+  - ukb-d-S61
+  - ukb-d-S62
+  - ukb-d-S72
+  - ukb-d-S82
+  - ukb-d-SLEEP
+  - ukb-d-STILL_ADULT
+  - ukb-d-T39
+  - ukb-d-T81
+  - ukb-d-T82
+  - ukb-d-T84
+  - ukb-d-T85
+  - ukb-d-ULCERNAS
+  - ukb-d-VIII_EAR_MASTOID
+  - ukb-d-VII_EYE_ADNEXA
+  - ukb-d-VI_NERVOUS
+  - ukb-d-V_MENTAL_BEHAV
+  - ukb-d-XIII_MUSCULOSKELET
+  - ukb-d-XII_SKIN_SUBCUTAN
+  - ukb-d-XIV_GENITOURINARY
+  - ukb-d-XIX_INJURY_POISON
+  - ukb-d-XI_DIGESTIVE
+  - ukb-d-XVIII_MISCFINDINGS
+  - ukb-d-XVII_MALFORMAT_ABNORMAL
+  - ukb-d-XV_PREGNANCY_BIRTH
+  - ukb-d-XXI_HEALTHFACTORS
+  - ukb-d-X_RESPIRATORY
+  - ukb-d-Z01
+  - ukb-d-Z03
+  - ukb-d-Z08
+  - ukb-d-Z12
+  - ukb-d-Z13
+  - ukb-d-Z30
+  - ukb-d-Z42
+  - ukb-d-Z43
+  - ukb-d-Z45
+  - ukb-d-Z46
+  - ukb-d-Z53
+  - ukb-d-age
+  - ukb-d-is_female
+  - GCST90497049
+  - GCST90497065
+  - GCST90497074
+  - GCST90497095
+  - GCST90497109
+  - GCST90497120
+  - GCST90497142
+  - GCST90497154
+  - GCST90497174
+  - GCST90497190
+  - GCST90497203
+  - GCST90497220
+  - GCST90497226
+  - GCST90497248
+  - GCST90497265
+  - GCST90497278
+  - GCST90497295
+  - GCST90497308
+  - GCST90497330
+  - GCST90497348
+  - GCST90497356
+  - GCST90497376
+  - GCST90497392
+  - GCST90497408
+  - GCST90497422
+  - GCST90497440
+  - GCST90497461
+  - GCST90497483
+  - GCST90497496
+  - GCST90497512
+  - GCST90497524
+  - GCST90497540
+  - GCST90497560
+  - GCST90497573
+  - GCST90497590
+  - GCST90497605
+  - GCST90497636
+  - GCST90497645
+  - GCST90497660
+  - GCST90497674
+  - GCST90497691
+  - GCST90497715
+  - GCST90497722
+  - GCST90497744
+  - GCST90497765
+  - GCST90497782
+  - GCST90497799
+  - GCST90497819
+  - GCST90497831
+  - GCST90497854
+  - GCST90497860
+  - GCST90497883
+  - GCST90497903
+  - GCST90497918
+  - GCST90497937
+  - GCST90497942
+  - GCST90497961
+  - GCST90497978
+  - GCST90497997
+  - GCST90498019
+  - GCST90498026
+  - GCST90498055
+  - GCST90498065
+  - GCST90498089
+  - GCST90498103
+  - GCST90498118
+  - GCST90498138
+  - GCST90498147
+  - GCST90498163
+  - GCST90498173
+  - GCST90498194
+  - GCST90498206
+  - GCST90498220
+  - GCST90498239
+  - GCST90498256
+  - GCST90498276
+  - GCST90498285
+  - GCST90498310
+  - GCST90498326
+  - GCST90498335
+  - GCST90498358
+  - GCST90498364
+  - GCST90498391
+  - GCST90498409
+  - GCST90498422
+  - GCST90498435
+  - GCST90498449
+  - GCST90498464
+  - GCST90498485
+  - GCST90498507
+  - GCST90498520
+  - GCST90498537
+  - GCST90498553
+  - GCST90498568
+  - GCST90498589
+  - GCST90498601
+  - GCST90498623
+  - GCST90498630
+  - GCST90498652
+  - GCST90498662
+  - GCST90498687
+  - GCST90498704
+  - GCST90498727
+  - GCST90498743
+  - GCST90498759
+  - GCST90498772
+  - GCST90498790
+  - GCST90498802
+  - GCST90498822
+  - GCST90498842
+  - GCST90498857
+  - GCST90498877
+  - GCST90498888
+  - GCST90498906
+  - GCST90498922
+  - GCST90498940
+  - GCST90498952
+  - GCST90498970
+  - GCST90498981
+  - GCST90499002
+  - GCST90499018
+  - GCST90499030
+  - GCST90499049
+  - GCST90499054
+  - GCST90499077
+  - GCST90499095
+  - GCST90499102
+  - GCST90499128
+  - GCST90499136
+  - GCST90499157
+  - GCST90499178
+  - GCST90499196
+  - GCST90499213
+  - GCST90499217
+  - GCST90499236
+  - GCST90499261
+  - GCST90499279
+  - GCST90499295
+  - GCST90499312
+  - GCST90499326
+  - GCST90499341
+  - GCST90499349
+  - GCST90499365
+  - GCST90499388
+  - GCST90499400
+  - GCST90499418
+  - GCST90499434
+  - GCST90499457
+  - GCST90499475
+  - GCST90499489
+  - GCST90499507
+  - GCST90499511
+  - GCST90499531
+  - GCST90499546
+  - GCST90499566
+  - GCST90499576
+  - GCST90499592
+  - GCST90499614
+  - GCST90499626
+  - GCST90499655
+  - GCST90499663
+  - GCST90499676
+  - GCST90499705
+  - GCST90499708
+  - GCST90499724
+  - GCST90499741
+  - GCST90499761
+  - GCST90499785
+  - GCST90499791
+  - GCST90499810
+  - GCST90499830
+  - GCST90499853
+  - GCST90499869
+  - GCST90499880
+  - GCST90499900
+  - GCST90499919
+  - GCST90499935
+  - GCST90499945
+  - GCST90499965
+  - GCST90499980
+  - GCST90499984
+  - GCST90500004
+  - GCST90500025
+  - GCST90500033
+  - GCST90500054
+  - GCST90500064
+  - GCST90500089
+  - GCST90500109
+  - GCST90500120
+  - GCST90500131
+  - GCST90500144
+  - GCST90500164
+  - GCST90500187
+  - GCST90500197
+  - GCST90500202
+  - GCST90500220
+  - GCST90500231
+  - GCST90500249
+  - GCST90500265
+  - GCST90500275
+  - GCST90500299
+  - GCST90500315
+  - GCST90500326
+  - GCST90500343
+  - GCST90500363
+  - GCST90500376
+  - GCST90500396
+  - GCST90500409
+  - GCST90500438
+  - GCST90500456
+  - GCST90500470
+  - GCST90500487
+  - GCST90500495
+  - GCST90500521
+  - GCST90500536
+  - GCST90500548
+  - GCST90500559
+  - GCST90500583
+  - GCST90500592
+  - GCST90500616
+  - GCST90500623
+  - GCST90500641
+  - GCST90500662
+  - GCST90500670
+  - GCST90500688
+  - GCST90500713
+  - GCST90500722
+  - GCST90500743
+  - GCST90500763
+  - GCST90500783
+  - GCST90500794
+  - GCST90500815
+  - GCST90500827
+  - GCST90500844
+  - GCST90500861
+  - GCST90500880
+  - GCST90500894
+  - GCST90500908
+  - GCST90500925
+  - GCST90500944
+  - GCST90500962
+  - GCST90500976
+  - GCST90500989
+  - GCST90500997
+  - GCST90501016
+  - GCST90501043
+  - GCST90501056
+  - GCST90501069
+  - GCST90501086
+  - GCST90013862
+  - GCST90013863
+  - GCST90013864
+  - GCST90013865
+  - GCST90013873
+  - GCST90013874
+  - GCST90013875
+  - GCST90013876
+  - GCST90013877
+  - GCST90013878
+  - GCST90013879
+  - GCST90013880
+  - GCST90013881
+  - GCST90013882
+  - GCST90013883
+  - GCST90013884
+  - GCST90013885
+  - GCST90013886
+  - GCST90013887
+  - GCST90013888
+  - GCST90013889
+  - GCST90013890
+  - GCST90013891
+  - GCST90013892
+  - GCST90013893
+  - GCST90013894
+  - GCST90013895
+  - GCST90013896
+  - GCST90013897
+  - GCST90013898
+  - GCST90013899
+  - GCST90013900
+  - GCST90013901
+  - GCST90013902
+  - GCST90013903
+  - GCST90013904
+  - GCST90013905
+  - GCST90013906
+  - GCST90013907
+  - GCST90013908
+  - GCST90013909
+  - GCST90013910
+  - GCST90013911
+  - GCST90013912
+  - GCST90013913
+  - GCST90013914
+  - GCST90013915
+  - GCST90013916
+  - GCST90013917
+  - GCST90013918
+  - GCST90013919
+  - GCST90013920
+  - GCST90013921
+  - GCST90013922
+  - GCST90013973
+  - GCST90013974
+  - GCST90013975
+  - GCST90013976
+  - GCST90013977
+  - GCST90013978
+  - GCST90013979
+  - GCST90013980
+  - GCST90013981
+  - GCST90013982
+  - GCST90013983
+  - GCST90013984
+  - GCST90013985
+  - GCST90013986
+  - GCST90013987
+  - GCST90013988
+  - GCST90013989
+  - GCST90013990
+  - GCST90013991
+  - GCST90013992
+  - GCST90013993
+  - GCST90013994
+  - GCST90013995
+  - GCST90013996
+  - GCST90013997
+  - GCST90013998
+  - GCST90013999
+  - GCST90014000
+  - GCST90014001
+  - GCST90014002
+  - GCST90014003
+  - GCST90014004
+  - GCST90014005
+  - GCST90014006
+  - GCST90014007
+  - GCST90014008
+  - GCST90014009
+  - GCST90014010
+  - GCST90014011
+  - GCST90014012
+  - GCST90014013
+  - GCST90014014
+  - GCST90014015
+  - GCST90014016
+  - GCST90014017
+  - GCST90014018
+  - GCST90014019
+  - GCST90014020
+  - GCST90014021
+  - GCST90014022
+  content_sha256: 93177b4317d5bcab6b0d66947e8cf053c957742772ec368b831addb3afefef8d
+accepted_warnings:
+- message: analysis 'GCST90013862' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-20145 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013863' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-1315 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013864' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-1668 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013865' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-17324 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013873' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-14180 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013874' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-18994 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013875' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-13745 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013876' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-4063 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013877' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-3422 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013878' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-12064 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013879' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-7007 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013880' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-12040 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013881' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-14486 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013882' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-10912 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013883' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-1315 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013884' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-3957 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013885' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-10537 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013886' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-8650 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013887' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-16048 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013888' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-18113 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013889' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-18700 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013890' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-8814 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013891' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-15445 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013892' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-970 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013893' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-19732 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013894' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-10212 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013895' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-16309 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013896' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-8637 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013897' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-9306 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013898' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-18235 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013899' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-9039 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013900' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-3467 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013901' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-20189 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013902' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-11550 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013903' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-9419 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013904' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-13651 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013905' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-17194 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013906' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-11908 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013907' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-10169 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013908' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-14147 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013909' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-6991 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013910' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-18336 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013911' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-18275 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013912' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-10591 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013913' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-13346 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013914' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-6353 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013915' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-8329 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013916' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-14177 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013917' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-12181 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013918' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-7289 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013919' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-11740 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013920' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-16499 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013921' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-14699 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013922' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-14521 at 1195686 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013973' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-10011 at 1195657 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013974' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-19953 at 1195657 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013975' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-8909 at 1195658 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013976' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30000_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013977' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30010_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013978' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30020_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013979' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30040_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013980' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30080_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013981' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30100_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013982' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30120_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013983' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30130_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013984' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30140_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013985' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-18113 at 1195657 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013986' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against GCST004618 at 1524314 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013987' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-12039 at 1195658 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013988' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-12039 at 1195658 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013989' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: related_only
+    against ukb-b-8121 at 1195658 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013990' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30600_irnt at 114549 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013991' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30610_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013992' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30620_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013993' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30630_irnt at 114549 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013994' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30640_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013995' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-12019 at 1195657 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013996' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30650_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013997' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30660_irnt at 114549 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013998' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30670_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90013999' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30680_irnt at 114549 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014000' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30690_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014001' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30700_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014002' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30710_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014003' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30720_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014004' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30730_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014005' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30740_irnt at 114549 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014006' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30750_irnt at 114546 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014007' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30760_irnt at 114549 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014008' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30770_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014009' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30780_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014010' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30810_irnt at 114549 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014011' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30830_irnt at 114548 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014012' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30840_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014013' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30850_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014014' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30870_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014015' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30880_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014016' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-d-30890_irnt at 114547 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014017' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-7992 at 1195657 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014018' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-20175 at 1195657 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014019' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-7478 at 1195657 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014020' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-9405 at 1195657 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014021' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-15590 at 1195657 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+- message: analysis 'GCST90014022' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647:
+    issuecomment-8248288207; entered by the orchestrator; direction-checks.tsv: passed
+    against ukb-b-8875 at 1195656 variants'
+  accepted_at: '2026-12-31T07:59:24Z'
+published: null

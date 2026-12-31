@@ -17,7 +17,18 @@ provides, and what upgrading it does **not** do.
 
 `pixi.toml` follows opengwasdb's `main`. Every merge there has been a tagged
 release since `v0.3.0` (epic #385), so the tip of `main` is always a version,
-and the installed version names the release it was built from. `pixi.lock`
+and the installed version names the release it was built from. For now, and
+only until epic #579 merges, it follows #579's integration branch
+`orch/579-per-variant-n` instead, with ogquery on its own integration branch
+(#627). The checks that the lock follows `main` (`tests/runtime`) fail until
+then, by design. Returning to `main`, and reviewing that release pin, is a
+gate of #579's merge.
+
+A Hybrid completion also needs its engine named in the review receipt
+`docs/data/reviewed-producers.json`, for the rule that it applies
+(`release_identity.REVIEW_RECEIPT`). The lock names the engine that runs; it
+never stands in for a review. So moving the engine to a commit no review
+names refuses every Hybrid completion until its review is recorded there. `pixi.lock`
 records the exact commit the solve resolved, and that is the only place the
 commit is written: the release guard, Manifest Generation's resolve stage
 and `env-check` read it from there (`ogstores.engine.locked_commit`). Each proves the engine it runs from that
@@ -51,7 +62,7 @@ both formats and hosted releases stay `0.2.x`.
 ### Engines within a phase
 
 Only a step that continues another engine's output is held to that engine. An
-interrupted `complete-dense`, `complete-hybrid` or `complete-ragged` (a Hybrid only from Store format 0.4.0, which first keeps a checkpoint) resumes only under the engine that started it, as
+interrupted `complete-dense` resumes only under the engine that started it, as
 `complete.started.json` names it. A start record written before #410 names
 none: its checkpoint resumes only when every step record of its phase names one
 engine and that engine is installed, and is otherwise refused, naming both.
@@ -167,15 +178,20 @@ Before the entry point snapshots anything or a build writes a Store,
    silently become the factory runtime;
 3. the runtime does not provide every subcommand the *scheduled* jobs will run
    (probed with `--help`); or
-4. a **scheduled** `complete` job would consume an existing parent Store whose
-   declared `format_version` the pinned builders do not write: anything but
-   `0.2.2`, `0.2.3` or `0.3.0` (`ogstores.runtime.WRITABLE_FORMAT_VERSIONS`). The refusal
-   says to rebuild the parent with the pinned engine, or rewrite it to `0.3.0`.
+4. a **scheduled** `complete` job lacks a compatible parent Store. The
+   serving 0.3.0 writer accepts
+   `0.2.2`, `0.2.3` or `0.3.0` for a separate parent
+   (`ogstores.runtime.WRITABLE_FORMAT_VERSIONS`). The refusal directs operators
+   to rebuild the parent with the pinned engine or publish a 0.3.0 rewrite.
 
-When `REQUIRED_FORMAT_VERSION` is `0.4.0`, the guard also requires
-`--byte-genome` and `--dbsnp` in each scheduled writer's phase and a
-validation step in that phase (#572). A validation-only run on an existing
-Store uses the references its recipe declares. The `--dbsnp` table is the
+When `REQUIRED_FORMAT_VERSION` is `0.4.0`, scheduled completion requires a
+0.4.0 Observed-Only parent, whether the release completes its own Store or
+derives from another Store ID (#572). For a reused parent, the runtime
+must report `completion_state: observed_only`. Rebuild older parents from
+source with the pinned 0.4.0 writer. The guard also requires `--byte-genome` and `--dbsnp`
+in each scheduled writer's phase and a validation Step in that phase. A
+validation-only run on an existing Store uses the references its recipe
+declares. The `--dbsnp` table is the
 version-2 derived table (`format_version: 2`, #541), which the engine alone
 reads: it names a disputed CPRA by its lowest rsid, and a version-1 table is
 refused. The engine checks that table and the Byte Genome once, at derivation,
@@ -191,14 +207,23 @@ proof that the Store is rebuilt. `workflow/release.py` and the Snakefile
 * the parent format is gated only when the child's own `complete` job will run;
   an enhancement-only rerun of an existing completed Store (build its HM3
   subset, validate, overview) never consults its unused completion recipe;
-* a same-run `build` or `complete` job for the parent produces a fresh
-  0.2.3 Store, so the stale on-disk artifact is not consumed and is not gated;
-* a parent that is neither on disk nor scheduled to be produced is refused
-  loudly before Snakemake starts.
+* the serving guard accepts a same-run `build` or `complete` for a separate
+  parent. With a 0.4.0 writer, a scheduled `build` supplies a fresh
+  Observed-Only parent in either lineage. Run the child while a distinct
+  parent is still Observed-Only, or use an Observed-Only source release.
+  The guard refuses a run that also schedules the distinct parent's
+  `complete` job or a retry of its replacement publication
+  (`completion-register`). [ADR 0034](adr/0034-indexed-variant-subsets-in-release-planning.md)
+* for a pending 0.4.0 build registration, the guard checks
+  `store.opengwasdb.partial` if it exists as a directory. Otherwise it checks
+  the canonical Store, which is also the source when ordinary registration
+  is absent from the schedule;
+* a missing parent with no scheduled producer is refused before snapshots
+  and Store-writing jobs.
 
-The parent's declared format is read through `opengwasdb info --format json` --
-the core's supported reporting interface -- not by opening the Store in this
-repository. The run prints the resolved identity it will use, and every Step's
+The guard reads the parent's declared format and completion state through the
+engine's reporting interface, `opengwasdb info --format json`. The run
+prints the resolved identity it will use, and every Step's
 durable record already carries the exact `opengwasdb` revision and executable
 that ran.
 
@@ -374,6 +399,7 @@ min). A Hybrid checkpoint was format 9 here; it is format 12 now (#542, #543), a
 | #542 | `hm_unplaced_verified` | Rules `admission/18`. A GWAS Catalog `hm_code` 14, 15 or 16 row from a GRCh38 source is kept where its raw position and alleles form a CPRA dbSNP names and its rsid is dbSNP's for it; any other such row is still dropped as `hm_unplaced`. Hybrid checkpoint format 11. |
 | #543 | `lift_rsid_disagrees` | Rules `admission/18`. A lifted site whose source rsid dbSNP places 100 kb or more away, or only on another chromosome, is dropped (the owner's ruling, 2 Dec 2026). Dense and Hybrid judge a site by its first-ranked hg19 source's rsid. Hybrid checkpoint format 12. |
 | #545 | `completion.recorded_total` | `complete-hybrid` records the imputed total after the Overflow fold. The rule checks it against the mask: a warning on a 0.3.x Store, an error from 0.4.0. |
+| #613 | `associations.every_analysis` | opengwasdb v0.46.0 (#615). A Dense or Hybrid build, and a splice's recorded routing, refuse an Analysis Admission left with no row, naming each and why its rows went; `validate` fails a Dense or Hybrid GWAS release holding one. Ragged releases are exempt. Every published Dense and Hybrid Store has at least one association per Analysis (27 Dec 2026). |
 | #544 | `rsid_absent`, `cpra_absent` | Not Admission reasons: a 0.4.0 query names each miss and alias on stderr and exits 1 on a miss (see the [query walkthrough](reports/query-walkthrough.qmd)). |
 
 `opengwasdb convert-variant-reference SOURCE OUTPUT --byte-genome GENOME` (stores#577)

@@ -43,6 +43,7 @@ left every other key of theirs unchanged.
 | `description` | Yes | Prose for `release.yaml`. |
 | `notes` | No | Prose; the candidate's own evidence notes follow it in `release.yaml`. |
 | `source_collection` | Yes | The Source Collection and its files (below). |
+| `shared_hybrid` | No | `true` declares a Shared Hybrid (ADR 0046 §1): a Hybrid of unrelated studies in one ancestry, whose Increments may take Analyses from several Source Collections, each through its own release config that also declares it (`generate-candidate --increment --collection-config`). A YAML boolean, and refused unless `build.layout` is `hybrid` and `release_policy.selection_superpopulation` is one superpopulation: a Shared Hybrid has one ancestry, so a `multi-ancestry` one is refused by name. Absent or `false` keeps the one-source rule. The emitted `release.yaml` records it as `shared_hybrid: {ancestry: <superpopulation>}`, and that record, not the config, is what `bundle-check` and an Increment are held to. It changes no resolver setting, so declaring it leaves the bundle's settings digest as it was; its receipt contract gains `shared_policy_digest`, `collection_policy` and `redistribution`. |
 | `selection` | Yes | The Selection, in #283's grammar: exactly one of `all: true`, `analyses: [...]` or `where: {...}`, with an optional `expect_rows` membership bound. |
 | `build` | Yes | The Build Recipe shape `build.yaml` carries (below). |
 | `completion` | No | For a reference-completed release, the recipe and the LD panel it completes against (below, #340, ADR 0037). |
@@ -56,6 +57,7 @@ left every other key of theirs unchanged.
 | `trait_ontology_mapping` | Yes | The Canonical Trait Mapping Table (below). |
 | `column_map` | No; required exactly when `build.options.source-reader-capability` is `opengwasdb.column-map` | The Column Map the release reads its sources through: `builtin: <name>` or `path: <file>`, one of the two (below, #292). |
 | `region_policy` | No | For a region-filtered release, the regions acquisition filters its files to (below, #300). |
+| `resolver` | No | For a release that keeps an earlier resolution, the resolver its Resolution Records come from: `executable`, `commit` and an optional `variant-reference` (below, #557). |
 | `runtime` | No | `cores` (default 1, capped at 64 by preflight) and `min_free_gb` (default 0). |
 | `output` | Yes | `work_root`: the root of the Store Release's Work Root, absolute or repository-relative like every path here. The resolution root is deployment configuration and `output.resolution_root` is refused (#284). |
 
@@ -67,6 +69,50 @@ left every other key of theirs unchanged.
 | `connectors.source_metadata_table`, `connectors.acquisition_manifest` | No; both or neither | The connector files freeze reads. Absent when the config names only an already frozen inventory. |
 | `inventory.snapshot_id` | Yes | The frozen Source Inventory's snapshot id. |
 | `inventory.directory` | Yes | Where it is: `<directory>/<snapshot_id>.tsv`, `.meta.yaml` and the two frozen connector files ([freeze](source-connectors.md#freeze)). |
+| `licences` | No | The collection's Licence Table (`resources/annotations/licences/<source_collection_id>.tsv`, `ogstores.licences`, #647), absolute or repository-relative. When named, every row's `license` is its study's licence from the table, keyed by the source's id, in place of `defaults.license` and the Source Metadata Table's cell, and a study the run takes with no row refuses it before anything is resolved: every ready study of a full generation, and only the roster's (each collection's share of it) for an Increment. No other column changes, and the table is not in the resolver's settings or the receipt's contract: a licence changes no resolution. |
+| `redistribution` | No; required of every collection a Shared Hybrid's Increment takes rows from | The collection's redistribution terms (ADR 0046 §6): `terms` (what they are, or the written permission that is the evidence), `url`, `read_on` (the date they were read, `YYYY-MM-DD`) and `status`, one of `permitted`, `refused` or `unknown`. Only `permitted` enters a public Store: generation refuses any other status, and a `read_on` still to come, when the destination bundle's `release.yaml` `access_posture` is public, whatever the config says, and having been in legacy OpenGWAS is not evidence. |
+
+**A Shared Hybrid's sources share one policy** (ADR 0046 §2). Each
+`--collection-config` must equal the bundle's own config in every setting
+`candidate_workflow.shared_policy` names: each resolver flag but `--column-map`
+(with the checksum of each file it names), the resolver's identity,
+`access_posture`, `association_coverage`, `build`, `indexed_subsets`,
+`completion`, `region_policy`, `release_policy.selection_superpopulation`,
+`store_composition.require_maf_filtered`, `trust_source_ancestry_without_af`,
+`keep_unassigned_ancestry_as_warning`, `maf_filter_exempt_genotyping_technologies`,
+`defaults.maf_threshold` and `info_score_threshold`, `quality_checks`,
+`effect_scale_validation` and its resources, and the Canonical Trait Mapping
+Table. A difference is refused, naming each setting. What it may declare for
+itself, and is recorded by `collection_policy_digest`: its `source_collection`,
+`selection`, `column_map`, text `defaults` and method tiers, and its reviewed
+per-Analysis tables (`imputation_score_declarations`, `maf_filter_exempt_analyses`,
+`effect_placeholder_exclusions`, `p_value_tests`, `sample_size_column_exclusions`,
+`maf_threshold_overrides`, `case_count_overrides`, `not_imputed`,
+`effect_scale_decisions`, `hits_decisions`, `reviewed_exclusions`, `direction_checks`,
+`effect_scale_screen`, `ancestry_admissions`). `ancestry_admissions` is recorded
+only where a release names it, so a collection that names none keeps the digest its
+receipts carry. Its `label`, `description`, `notes`
+and `output` are not read by an Increment.
+
+A render is bound to the reviewed decisions its rows were rendered under: each
+Resolution Receipt's contract records every row's `reviewed_exclusions`,
+`effect_scale_decisions` (scale, repair and counts), `hits_decisions` and `direction_checks` entry.
+Each row's recorded entries are compared with the ones the release config now
+gives (`manifest_generation.render_decisions`) before `emit --from` stages a saved
+render (a one-source candidate's or an Increment's), while `bundle-check` meets a
+candidate or accepted Store Release or an open Increment, and before
+`pixi run publish-increment` publishes an accepted Increment or `pixi run release`
+builds a candidate or accepted release, fresh, dry, forced or on a staged retry
+(`manifest_generation.render_gate`). With no resolution root on the host, as in CI,
+`bundle-check` reports these checks `UNCHECKED` and passes; the others run them. The config is the resolved path the receipt records as `resolver.config`
+(relative to the checkout when inside it), so a path holding a space is found again;
+a receipt from before that names the `--config` and `--collection-config` of its
+`invocation`. A difference, or a config that cannot be loaded, refuses the render
+and asks for a fresh one. So does a receipt whose contract does not list every
+decision table in `reviewed_decision_tables`: it was made before they were all
+recorded, and nothing shows its rows current. A built release, a published
+Increment and a publication whose Store is already swapped are history and are not
+compared.
 
 The pipeline's `freeze` stage writes the inventory from the connectors when it
 does not exist, and otherwise checks that the existing one was frozen for this
@@ -114,7 +160,7 @@ owns this vocabulary.
 | `reference.qualification` | Yes | The owner's: `qualified`, `pending`, `hold` or `not_applicable`. |
 | `reference.activation` | Yes | The panel's usability on this host: `active`, `pending` or `blocked`. |
 | `command` | Yes | `complete-dense`. ADR 0037's Observed-View Check also covers the Dense Component of Hybrid Stores; this pipeline emits Dense completion only so far, which is why no other command is accepted here. |
-| `options` | No | The `complete-dense` flags beside the panel, passed through verbatim (ADR 0023). `ld-panel` and `ancestry` are refused here: they are the Reference Resource's. A 0.4.0 completion takes an optional `--r2-gram-cache DIR`, the panel's precomputed per-block Gram matrices for the `r2_pred` score (store format §12.2); a cache is bound to its panel (it is refused if it names another's eigendecomposition) and changes no value beyond rounding. |
+| `options` | No | The `complete-dense` flags beside the panel, passed through verbatim (ADR 0023). `ld-panel` and `ancestry` are refused here: they are the Reference Resource's. |
 
 The reference's *declared status* is not a key here. It is the Reference
 Resource declaration's own `status` (`available`), read from its `resource.yaml`
@@ -238,6 +284,59 @@ fallback (opengwasdb#277).
 | `effect_placeholder_exclusions` | No | The reviewed effect-placeholder listing the `effect_placeholder_rows` Quality Check reads (#285). |
 | `p_value_tests` | No | The reviewed per-Analysis p-value tests (opengwasdb#371, ADR 0085): a TSV of exactly `analysis_id`, `p_value_test` (`wald_1df`, `joint_2df` or `mr_mega`) and a non-empty `reason`. The resolver manifest's required `p_value_test` column takes the listed value. An unlisted Analysis is `wald_1df`, except that one whose Source Trait Label names a 2-df test or MR-MEGA is refused until the table lists it. The resolver refuses `mr_mega` unread and skips its p-value check for `joint_2df`. The rows and reasons are recorded in the resolution receipt's contract. |
 | `maf_threshold_overrides` | No | The reviewed per-Analysis MAF floors that replace `defaults.maf_threshold` (opengwasdb#371): a TSV of exactly `analysis_id`, `maf_threshold` (in (0, 0.5]) and a non-empty `reason`. It needs a `defaults.maf_threshold`. An Analysis that is also MAF-exempt is refused. The rows and reasons are recorded in the resolution receipt's contract. |
+| `sample_size_column_exclusions` | No | The reviewed per-Analysis sample-size-column exclusions (opengwasdb ADR 0117 decision 6): a TSV of exactly `analysis_id` and a non-empty `reason`. A listed Analysis emits `sample_size_column_exclusion_reason`, so an N-aware build stores no per-variant N for it. It decides the N column only, never whether a completion imputes the Analysis. |
+| `case_count_overrides` | No | The reviewed per-Analysis `n_cases` for a source whose `n` column is the case count (opengwasdb#579; owner ruling 24 Dec 2026): a TSV of `analysis_id` (the Store's id, as for every reviewed table), `n_cases` (a positive whole number) and `reason`. The value is the Analysis's `n_cases` in `analyses.tsv`, `n_controls` stays the metadata's, and `sample_size` is `n_cases + n_controls` in the resolver manifest and `analyses.tsv`; the reasons are carried in the resolution receipt's contract. An Analysis outside the release, a bad value, an Analysis that is not case-control or has no whole-number `n_controls` (`4000.0` counts; the recorded cell is kept), or one **not** also listed in `sample_size_column_exclusions` (its `n` is not a sample size) is refused. |
+| `effect_scale_decisions` | No | The reviewed per-Analysis effect scale (ADR 0046 §9, #643): a TSV of exactly `analysis_id`, `scale` (`sd`, `log_or` or `log_hazard`), `repair` (blank, or one of `source_repair.REPAIRS`), `n_cases`, `n_controls` (both blank or both positive whole numbers), `source` (non-empty) and `reason`. A listed Analysis is built on its scale through the one method tier that stores it, so a decided `log_or` takes the case-control tier's `binary_trait` and `case_control`; a log scale no tier stores (a `log_hazard` in a release of odds ratios) takes what `opengwasdb rescale-effects` writes for it, that scale on both sides with `binary_trait` and `case_control`. Its counts, when given, are `n_cases` and `n_controls`, and `sample_size` stays the metadata's. A rebuild from source therefore gives what the rescale gave: `undo_sd` is log odds with no SD. `linear_0_1`, `neff_z_to_log_or`, `per_genotype_sd_standardised` and `per_genotype_sd_lmor` need `log_or` and the counts; `or_to_log_or` needs `log_or`; `z_to_beta` needs `sd` and no counts, and builds the Analysis `declared_standardised` with `original_effect_scale` `z_score`, since its copy is per SD of the trait already. The file is also what `effect-scale-screen --decisions` reads, so the screen and the release cannot disagree. A decided repair the Analysis's Acquisition Manifest row does not carry, a repair on the row that no decision names, an Analysis outside the release, or counts given here and in `case_count_overrides` are refused; a repair is refused only for the rows a run resolves. The decisions are carried in the resolution receipt's contract, not the settings digest, so an Analysis with no decision keeps its fingerprint. OGS-00011's table is derived from `effect-scale-review/` by `derive_effect_scale_decisions`. |
+| `hits_decisions` | No | The reviewed Analyses whose Top Hits by beta/SE and by P disagree and which are kept (opengwasdb ADR 0124, #643): a TSV of exactly `analysis_id`, `source` and `reason`, the format `effect-scale-screen --hits-decisions` reads. A Resolution Record that says `diagnostics.effect_consistency.hits_disagree: true` excludes its Analysis as `hits_disagree_unreviewed`, its counts in the detail, unless this table lists it. A scale decision never settles a hits hold. An Analysis outside the release is refused. |
+| `reviewed_exclusions` | No | The owner's removals (#643): a TSV of exactly `analysis_id`, `source` and `reason`. A listed Analysis is excluded as `reviewed_exclusion` (category `review`), its reason and source in the detail, before anything its Resolution Record says is read, so a joint test whose hits the engine never measures goes as surely as one it measured. An Analysis it lists may have no `effect_scale_decisions` or `hits_decisions` row: one review decides each Analysis. An Analysis outside the release is refused. OGS-00011's is derived by `derive_effect_scale_decisions` from the reviews' removals and the owner's 33 joint tests, frozen in `effect-scale-review/joint-tests.tsv`. |
+| `direction_checks` | No | The reviewed effect direction of each Analysis whose frequencies are the LD panel's (ADR 0046 §8, #640, #643): a TSV of exactly `analysis_id`, `source_sha256` (the sha256 of the file it is resolved from, a filled file or its repaired copy), `compared_with`, `variants`, `correlation`, `outcome` (`passed`, `failed`, `related_only` or `none_exists`), `negative_expected` (`yes` or blank), `source` and `reason`. `passed` and `failed` compare with an independent study of the same trait, and `related_only` with a related trait, not the same one; each names what was compared and a positive variant count; `correlation` is optional, in [-1, 1], and its sign is read against what it was compared with, which may itself be reversed. `related_only` also gives its correlation, and a negative one is refused unless `negative_expected` is `yes`, the reason then saying why the inverse relation is expected; the reason's words are never read for it. `negative_expected` is refused on any other row. `none_exists` leaves the three comparison cells blank. The engine marks every panel-filled Analysis `unverified`, so this table decides its `eaf_orientation` Quality Check: `passed` passes and the ancestry sidecar records `passed` with the correlation; `related_only` and `none_exists` pass and record `unverified`; `failed` excludes it as `orientation_failure`; no row, or a row for other bytes, excludes it as `orientation_unreviewed`. A study's own frequencies are the engine's to test and the table is never read for them. An Analysis outside the release is refused. |
+| `ancestry_admissions` | No | The reviewed admissions of Analyses whose Source Ancestry Label disagrees with a single-ancestry Hybrid's Selection (ADR 0046 §5, #647): a TSV of exactly `analysis_id`, `source_sha256` (the sha256 of the file it is resolved from), `source` and `reason`, every cell non-empty. In a Hybrid whose `selection_superpopulation` is one ancestry, an Analysis whose label is mixed (an imprecise label other than `NR/Unknown` and `Other`, which say nothing of the sample) or translates to another super-population is excluded as `ancestry_label_unreviewed`, whatever its fit, unless its row names the file read. A row for other bytes does not admit it. An Analysis the published Store already admits is not judged again. An Analysis outside the release is refused. |
+| `sample_size_overrides` | No | The reviewed total of an Analysis whose recorded `sample_size` is wrong and whose file is right (#647): a TSV of exactly `analysis_id`, `sample_size` (a positive whole number), `source` (where the corrected total was agreed) and `reason`, every cell non-empty. The value replaces the metadata's total in the resolver manifest and `analyses.tsv`, so the engine's phenotype SD (`opengwasdb/build/resolve.py`, which reads only that total) is the sample's. A case-control Analysis's cases and controls must add to it: the metadata's, or those `case_count_overrides` or an `effect_scale_decisions` row corrects. Refused: a value that repeats the recorded total, one beside a `case_count_overrides` row that derives another total, an Analysis outside the release. Carried in the resolution receipt's contract only where a release names the table, and recorded in a shared Hybrid's collection policy only then, so a collection that names none keeps its digest. A published Analysis's total is not changed here (ADR 0046 §11). |
+| `sample_size_confirmations` | No | A file whose `n` the effect-scale screen flagged against its recorded total, looked at, and both found right (#647): a TSV of exactly `analysis_id`, `source_sha256` (the sha256 of the file read), `source` (non-empty) and `reason`. It settles the flag for those bytes only and changes no number. An Analysis outside the release is refused. Recorded like `sample_size_overrides`, only where a release names it. |
+| `effect_scale_screen` | No | `effect-scale-screen`'s output (ADR 0046 §9): its `analysis_id`, `checksum`, `declared_scale` and `measured_status` columns are read, never `scale_status`; `n_status` and `n_reason` where the screen wrote them. See [the screen gate](#the-effect-scale-screen-gate). |
+| `not_imputed` | No | The reviewed Analyses a Hybrid completion leaves Observed-Only (#618; opengwasdb #579): a JSON object of `analysis_id` to a non-empty reason, the engine's `complete-hybrid --not-imputed` file contract. It is read by its documented format (`bundle.read_not_imputed_table`), not through an engine import, and the engine reads it again when it completes (a duplicate key, a blank id or reason, or an empty object is refused). Every name must be an Analysis the release builds. The bundle carries it as `sidecars/not_imputed.json`, and `build.yaml` binds its sha256 (`not_imputed: {sha256}`). The build phase never reads it. A later `complete-hybrid` is given its staged copy as `--not-imputed` ([Not-imputed table](store-release-workflow.md#not-imputed-table)). It is declared apart from `sample_size_column_exclusions`, and neither is inferred from the other. |
+
+#### The effect-scale screen gate
+
+A new Analysis is resolved only on a scale verdict for the file it is read from (ADR 0046 §9). The
+gate applies to a release that names `effect_scale_decisions` or `effect_scale_screen`, to a shared
+Hybrid, and to every Increment. Each row the resolver manifest would carry must have one of:
+
+- a row of the release's own, current `effect_scale_decisions`, on the scale it decides, whatever
+  the screen said;
+- the destination Store's published row (admitted or excluded, its published Increments folded in)
+  with the same `checksum` and `stored_effect_scale`, so a rebuild from source is unaffected. Only a
+  `built` or `validated` release publishes: a Candidate Bundle, an accepted release not yet built and
+  an open Increment exempt nothing, not even their own rows;
+- an `effect_scale_screen` row whose `checksum` is the file's sha256, whose `declared_scale` is the
+  scale the row is declared on, and whose `measured_status` is `pass`.
+
+`measured_status` is the verdict the file gave. `effect-scale-screen --decisions` settles a hold in
+`scale_status` and leaves `measured_status` as measured, so a decision the screen was given, perhaps
+one the release has since dropped, never stands in for one in the release's current table.
+
+`effect-scale-screen` writes `checksum` itself, hashing the bytes as it reads them. A row with none
+of these refuses the resolver manifest, naming what was found: no screen, no screen row, other
+bytes, another scale or a measured verdict other than `pass`. A candidate that passes on another
+scale than the release declares is refused too, so it needs an `effect_scale_decisions` row: OGS-00011's
+GCST90000512 (log odds, declared `sd`) has one.
+
+The same gate holds a new Analysis whose screen row, for the file's bytes, has `n_status` `flag`: the
+file's `n` disagrees with the recorded total (ADR 0046 §9, #647). It is resolved once a reviewed row
+settles which is right: a `sample_size_overrides` row correcting the total, a
+`sample_size_column_exclusions` row setting the file's `n` aside, or a `sample_size_confirmations`
+row finding both right for those bytes. A screen row for the bytes with no `n_status` was written
+before the check and compared no `n`: it holds the Analysis as out of date until the file is screened
+again. Only what the Store holds is exempt: a published row on the same bytes, never an excluded audit
+row, which a re-admission is judged like a new Analysis. The screen finds the `n` column by the
+engine's own header rules (`n` or `N`, never both), and the typical `n` is the median over every row.
+
+Every reviewed table that decides one Analysis's row is declared once
+(`candidate_workflow.ROW_DECISION_TABLES`, the rest in `OUTSIDE_ROW_DECISIONS` with why): the
+receipt's contract records each, and `emit --from`, `bundle-check`, `release` and
+`publish-increment` refuse a saved render whose rows were made under another value of any, the
+screen's `n` flags included. A count that cannot stand (a total its counts do not add to, an override
+that repeats it) is that Analysis's refusal, so it stops only a run that selects it.
 
 ### `region_policy`
 
@@ -289,6 +388,66 @@ contract: a changed map makes every Resolution Record stale and the resolver
 re-resolves them. The Column Map's contract and how Store Release Build uses it
 are in [Source connectors](source-connectors.md) and the
 [release metadata schema](../release-metadata-schema.md#column-map-binding).
+
+### `resolver`
+
+A release resolves with the pinned engine, and its resolver measures overlap
+against the build's `variant-reference`. A release that keeps an earlier
+resolution names the resolver its Resolution Records come from instead (#557):
+
+- `executable` is the absolute path of an `opengwasdb` launcher, used
+  read-only. Its install is the parent of the directory the path names, as
+  written: a symlink's target does not move it. The launcher must be an
+  executable file that resolves inside that install, and its `#!` line must
+  name an interpreter in the install's `bin/` that is itself an executable
+  file.
+- `commit` is the exact 40-character commit that executable's install records
+  (`direct_url.json`).
+- `variant-reference` (optional) is the Variant Reference the resolver is
+  passed, when it is not the build's: an older engine reads only the format it
+  was released with. `build.yaml` keeps the build's own, and
+  `sidecars/reference_overlap.tsv` names the one the resolver measured against.
+
+`executable` and `commit` come together or not at all. A block with only
+`variant-reference` resolves with the pinned engine against that list: a Store
+whose records were resolved against it keeps it, since it is part of the
+settings (#643, OGS-00011). Its Increments then resolve with a build other than
+the receipt's, which is refused unless a review in
+`docs/data/reviewed-resolvers.json` names both builds (ADR 0045 §1).
+
+An explicit `null` for the block or for `variant-reference` is refused. Omit
+the key instead.
+
+The settings digest takes the engine version and the `resolve_manifest.py`
+digest from that install, not from the interpreter that runs Manifest
+Generation. So a run finds the checkpoint those records were resolved into and
+reuses every record whose fingerprint still matches. Before the resolver starts,
+the resolve stage refuses:
+
+- a missing executable;
+- a launcher that resolves outside the declared install, or whose interpreter
+  is outside its `bin/` or missing;
+- an install recording another commit.
+
+The receipt is refused if the resolver's index reports another commit. The
+contract adds `opengwasdb_executable`, `opengwasdb_commit`,
+`resolver_variant_reference` and `resolver_variant_reference_sha256`, so
+`verify` and `emit` refuse a candidate when:
+
+- that executable is missing, resolves outside the install, or names a
+  missing interpreter or one outside the install's `bin/`;
+- the install records another commit or holds another `resolve_manifest.py`;
+- the Variant Reference's path or bytes have changed, or the file is missing;
+- the run's resolver index reports a version or commit other than the
+  receipt's.
+
+The launcher's and the interpreter's own bytes are not hashed: the identity
+is the install's recorded version and commit and its `resolve_manifest.py`.
+
+A config without the block composes exactly the settings digest and contract
+it did before (`tests/release-config/test_resolver_settings_digests.py` pins
+them). ADR 0035's #557 note records why this exception to the locked engine
+exists: the owner's Gate A ruling of 4 Dec 2026.
 
 ### Reference Resources
 

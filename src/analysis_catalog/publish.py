@@ -15,13 +15,15 @@ nothing. A new version is written under `.partial`, renamed, and only then does
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.metadata
 import json
 import os
 import shutil
 import sqlite3
-from collections.abc import Iterable
+import subprocess
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 
 import ld_registry
@@ -29,10 +31,12 @@ from ld_registry.index import resources_root_of
 from ld_registry.panels import declaration_files
 from ld_registry.record import LD_ROOT
 from ogstores import bundle as release_bundle
-from ogstores import paths
+from ogstores import licences, paths
 
-from analysis_catalog import BUILDER_VERSION, summary
+from analysis_catalog import BUILDER_VERSION, descriptions, summary
+from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import POLICY
+from analysis_catalog.store_snapshot import StoreSnapshot
 
 KEEP_VERSIONS = 5
 PARTIAL_SUFFIX = ".partial"
@@ -125,7 +129,12 @@ def _feed_tree(digest: "hashlib._Hash", prefix: str, root: Path) -> None:
         _feed_file(digest, f"{prefix}/{path.relative_to(root)}", path)
 
 
-def compute_version(registry: Path, store_ids: Iterable[str]) -> str:
+def compute_version(
+    registry: Path,
+    store_ids: Iterable[str],
+    *,
+    store_snapshots: Mapping[str, StoreSnapshot] | None = None,
+) -> str:
     """Hash of everything a decision depends on, and the builder that reads it.
 
     Decisions are a pure function of: the registered store ids; every file of
@@ -135,7 +144,11 @@ def compute_version(registry: Path, store_ids: Iterable[str]) -> str:
     `partition_membership`) and of `ld_registry` (what a row's values are);
     every file of the LD Store Registry's records (`<registry>/ld/`, #537) and
     every `ld_panel` declaration the panel rows come from; the installed
-    opengwasdb, whose reader parses the manifest; and the summary template, which shapes `summary.html`. They are not
+    opengwasdb, whose reader parses the manifest; the pinned bytes of each
+    built Store's metadata snapshots when supplied (#616); every file of the
+    licence tables beside the registry (`ogstores.licences`, #647) and of the
+    description tables (`analysis_catalog.descriptions`, #696, #698); and the
+    summary template, which shapes `summary.html`. They are not
     hashed themselves, so no manifest row is read to know the version. The build
     time and the registry commit are left out.
     """
@@ -156,8 +169,20 @@ def compute_version(registry: Path, store_ids: Iterable[str]) -> str:
     panels = resources_root_of(registry / LD_DIRNAME)
     for declaration in declaration_files(panels):
         _feed_file(digest, f"ld_panel/{declaration.parent.name}", declaration)
+    # Each row's licence and commercial use where its cell is the blanket text (#647).
+    _feed_tree(digest, "licences", licences.directory_of_registry(registry))
+    # Reviewed labels and ancestry mixtures (#696, #698).
+    _feed_tree(digest, "descriptions", descriptions.directory_of_registry(registry))
     for store_id in ids:
         _feed_tree(digest, store_id, registry / store_id)
+        if store_snapshots is not None:
+            snapshot = store_snapshots[store_id]
+            _feed(digest, f"store-analyses/{store_id}", snapshot.analyses)
+            # The table is used only when this physical release is the one the
+            # Validation Record served, so its identity is an input too (#616).
+            _feed(digest, f"store-manifest/{store_id}", snapshot.manifest)
+            if snapshot.error is not None:
+                _feed(digest, f"store-snapshot-error/{store_id}", snapshot.error.encode("utf-8"))
     return digest.hexdigest()[:16]
 
 
@@ -197,6 +222,64 @@ def swap_current(root: Path | str, version: str, *, staged: bool = False) -> Non
     os.symlink(f"versions/{version}", temporary)
     os.replace(temporary, catalog / "current")
     fsync_path(catalog)
+
+
+#: The lock every catalogue build holds from reading `current` to promoting its version (#619 review).
+PROMOTION_LOCK: str = ".promotion.lock"
+
+
+@contextlib.contextmanager
+def promotion_lock(root: Path | str) -> Iterator[None]:
+    """Hold the Artifact Root's catalogue promotion lock; a concurrent build waits here for its turn."""
+    import fcntl
+
+    catalog = catalog_dir(root)
+    catalog.mkdir(parents=True, exist_ok=True)
+    with open(catalog / PROMOTION_LOCK, "a+") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def recorded_commit(version_dir: Path) -> str | None:
+    """The registry commit a published version records, or None when it records none."""
+    try:
+        connection = sqlite3.connect(f"file:{version_dir / 'catalog.sqlite'}?mode=ro", uri=True)
+        try:
+            row = connection.execute("SELECT value FROM catalog_meta WHERE key = 'registry_commit'").fetchone()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return None
+    return row[0] if row and row[0] else None
+
+
+def require_forward(root: Path | str, registry: Path, commit: str | None) -> None:
+    """Refuse to promote a version built from a registry that lacks what `current` was built from.
+
+    Two builds from two checkouts can race: one after a Store's release lands,
+    one from a checkout made before it. Promoting the second would drop the
+    first's release from the catalogue. So a version is promoted only when its
+    registry commit contains the commit `current` records (`git merge-base
+    --is-ancestor`). Without a commit on either side (a registry outside git)
+    there is nothing to order, and nothing is checked.
+    """
+    current = current_target(root)
+    if current is None or commit is None:
+        return
+    then = recorded_commit(versions_dir(root) / current)
+    if then is None or then == commit:
+        return
+    ancestor = subprocess.run(["git", "-C", str(registry), "merge-base", "--is-ancestor", then, commit],
+                              capture_output=True, text=True)
+    if ancestor.returncode != 0:
+        raise CatalogError(
+            f"the current catalogue version {current} was built from registry commit {then}, which this registry "
+            f"(commit {commit}) does not contain: promoting would drop what that commit published. Build from a "
+            "checkout that contains it. Nothing was promoted."
+        )
 
 
 def _built_at(version_dir: Path) -> str:

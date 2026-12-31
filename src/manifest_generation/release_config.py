@@ -8,7 +8,11 @@ one, written for each Store Release. It says, and nothing else says:
 - the release's **identity** (``label``, ``access_posture``, ``trial``,
   ``description``, ``notes``), which ``release.yaml`` carries;
 - the **Source Collection** (``source_collection``): its id, the paths of its
-  two connector files, and the frozen Source Inventory the release reads;
+  two connector files, the frozen Source Inventory the release reads and, where
+  recorded, its redistribution terms (ADR 0046 §6);
+- whether the release is a **shared Hybrid** (``shared_hybrid``, ADR 0046 §1),
+  whose Increments may take Analyses from several Source Collections, each
+  through its own release config;
 - the **Selection** (``selection``), in #283's grammar
   (``manifest_generation.selection``);
 - the **Build Recipe shape** (``build``, ``indexed_subsets``), which
@@ -28,7 +32,11 @@ one, written for each Store Release. It says, and nothing else says:
   (ADR 0037);
 - for a region-filtered release, the **region policy** acquisition filters its
   files to (``region_policy``, #300), with the QC panel it always keeps;
-- the run's **runtime** and **Work Root** (``runtime``, ``output``).
+- the run's **runtime** and **Work Root** (``runtime``, ``output``);
+- for a release that keeps an earlier resolution, the **resolver** it was
+  resolved by (``resolver``, #557): its executable, the commit its install
+  records and the Variant Reference it measures overlap against, when these are
+  not the pinned engine and the build's own.
 
 Loading is a gate: an unknown key at any level, a missing required field, a
 value outside its vocabulary and the legacy Selection grammar are refused,
@@ -40,6 +48,7 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import dataclass, field
+from datetime import date as _date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Mapping
@@ -65,6 +74,7 @@ from manifest_generation.source_inventory import (
     ReferenceResource,
 )
 from ogstores.bundle import (
+    ACCESS_POSTURES,
     ASSOCIATION_COVERAGES,
     CLUMP_LD_STORE_FLAGS,
     INDEXED_SUBSET_OPTIONAL_KEYS,
@@ -72,6 +82,9 @@ from ogstores.bundle import (
     SUPERPOPULATIONS,
     clump_ld_store_mapping_problems,
 )
+#: What a Source Collection's redistribution terms say of republishing its data (ADR 0046 §6):
+#: the registry's vocabulary, which its Increment check holds a shared Hybrid's sources to.
+from ogstores.increment import REDISTRIBUTION_STATUSES
 
 __all__ = [
     "ACCESS_POSTURES",
@@ -79,6 +92,9 @@ __all__ = [
     "RELEASE_CONFIG_VERSION",
     "BuildRecipeShape",
     "Connectors",
+    "DeclaredResolver",
+    "REDISTRIBUTION_STATUSES",
+    "Redistribution",
     "ReleaseConfig",
     "ReleaseConfigError",
     "load_release_config",
@@ -87,8 +103,6 @@ __all__ = [
 #: The schema this module reads. A config states it, so a later schema can
 #: refuse an older config by name rather than misread it.
 RELEASE_CONFIG_VERSION: int = 1
-
-ACCESS_POSTURES: tuple[str, ...] = ("public", "controlled", "embargoed")
 
 #: The registry's post-processing switches and explicit LD Store mappings.
 #: Store Release Build uses the same bundle mapping declaration (#572).
@@ -131,6 +145,24 @@ class Connectors:
 
 
 @dataclass(frozen=True)
+class Redistribution:
+    """A Source Collection's redistribution terms, as read on one date (ADR 0046 §6).
+
+    ``status`` is ``permitted`` (the terms, or written permission, allow a public
+    Store to republish the data), ``refused`` or ``unknown``. Having been in legacy
+    OpenGWAS is not evidence; a permission legacy held is, and ``terms`` names it.
+    """
+
+    terms: str
+    url: str
+    read_on: str
+    status: str
+
+    def as_dict(self) -> dict[str, str]:
+        return {"terms": self.terms, "url": self.url, "read_on": self.read_on, "status": self.status}
+
+
+@dataclass(frozen=True)
 class BuildRecipeShape:
     """What ``build.yaml`` carries: a registry fact plus ``opengwasdb`` flags (ADR 0023)."""
 
@@ -139,6 +171,24 @@ class BuildRecipeShape:
     command: str
     options: Mapping[str, Any]
     post: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class DeclaredResolver:
+    """The resolver a release's Resolution Records come from, when it is not the pinned engine's default (#557).
+
+    ``executable`` is an absolute path to an ``opengwasdb`` executable whose
+    install records ``commit``; both ``None`` for the pinned engine, which then
+    reads the release's own ``variant_reference`` (#643: OGS-00011's records,
+    resolved against a list the build no longer names, resolved again by the
+    pinned engine under a reviewed comparison). ``variant_reference`` is the
+    Variant Reference the resolver is passed, or ``None`` for the build's own
+    (``build.options.variant-reference``).
+    """
+
+    executable: str | None
+    commit: str | None
+    variant_reference: str | None = None
 
 
 @dataclass(frozen=True)
@@ -189,9 +239,15 @@ class ReleaseConfig:
     #: The reviewed per-Analysis p-value tests (``release_policy.p_value_tests``,
     #: opengwasdb#371), or ``None``: every Analysis is then ``wald_1df``.
     p_value_tests_path: Path | None
+    #: The reviewed per-Analysis sample-size-column exclusions
+    #: (``release_policy.sample_size_column_exclusions``, opengwasdb ADR 0117), or ``None``.
+    sample_size_column_exclusions_path: Path | None
     #: The reviewed per-Analysis MAF floors that replace ``defaults.maf_threshold``
     #: (``release_policy.maf_threshold_overrides``, opengwasdb#371), or ``None``.
     maf_threshold_overrides_path: Path | None
+    #: The reviewed per-Analysis ``n_cases`` that replaces the study metadata's
+    #: (``release_policy.case_count_overrides``, opengwasdb#579), or ``None``.
+    case_count_overrides_path: Path | None
     quality_check_overrides: Mapping[str, Any]
     reference_resources: Mapping[str, ReferenceResource]
     ancestry_reference_resource_id: str
@@ -224,6 +280,46 @@ class ReleaseConfig:
     #: The completion recipe a reference-completed release declares (#340,
     #: ADR 0037), or ``None`` for a release that declares no completion block.
     completion: CompletionRecipe | None = None
+    #: The reviewed Analyses a Hybrid completion leaves Observed-Only, each with its
+    #: reason (``release_policy.not_imputed``, #618; opengwasdb's ``--not-imputed``
+    #: JSON object), or ``None``. Declared apart from the sample-size-column
+    #: exclusions: a column that is not a sample size never decides imputation.
+    not_imputed_path: Path | None = None
+    #: ``resolver`` (#557): the resolver the release's records come from, or
+    #: ``None`` for the pinned engine with the build's Variant Reference.
+    resolver: DeclaredResolver | None = None
+    #: The reviewed per-Analysis effect scales (``release_policy.effect_scale_decisions``,
+    #: ADR 0046 §9, #643), or ``None``: every Analysis takes its method tier's scale.
+    effect_scale_decisions_path: Path | None = None
+    #: The reviewed decisions that settle a Resolution Record's ``hits_disagree``
+    #: (``release_policy.hits_decisions``, opengwasdb ADR 0124, #643), or ``None``.
+    hits_decisions_path: Path | None = None
+    #: ``shared_hybrid`` (ADR 0046 §1): a Hybrid of unrelated studies in one ancestry,
+    #: whose Increments may take Analyses from several Source Collections. ``False`` keeps
+    #: the one-source rule.
+    shared_hybrid: bool = False
+    #: ``source_collection.redistribution`` (ADR 0046 §6), or ``None`` where none is recorded.
+    redistribution: Redistribution | None = None
+    #: ``source_collection.licences``: the collection's licence table (``ogstores.licences``, #647),
+    #: which every row's ``license`` is written from, or ``None`` to keep ``defaults.license``.
+    licences_path: Path | None = None
+    #: The owner's removals (``release_policy.reviewed_exclusions``, #643), or ``None``.
+    reviewed_exclusions_path: Path | None = None
+    #: The reviewed effect-direction comparisons of panel-filled Analyses
+    #: (``release_policy.direction_checks``, ADR 0046 §8), or ``None``.
+    direction_checks_path: Path | None = None
+    #: The reviewed admissions of Analyses whose source label disagrees
+    #: (``release_policy.ancestry_admissions``, ADR 0046 §5), or ``None``.
+    ancestry_admissions_path: Path | None = None
+    #: The reviewed totals that replace a recorded sample size
+    #: (``release_policy.sample_size_overrides``, #647), or ``None``.
+    sample_size_overrides_path: Path | None = None
+    #: The reviewed findings that a flagged file's ``n`` and its total are both right
+    #: (``release_policy.sample_size_confirmations``, #647), or ``None``.
+    sample_size_confirmations_path: Path | None = None
+    #: ``effect-scale-screen``'s verdicts, by checksum (``release_policy.effect_scale_screen``,
+    #: ADR 0046 §9), or ``None``.
+    effect_scale_screen_path: Path | None = None
 
     # -- what preflight reads ---------------------------------------------------
 
@@ -258,7 +354,7 @@ TOP_LEVEL_REQUIRED = (
 TOP_LEVEL_OPTIONAL = (
     "access_posture", "trial", "notes", INDEXED_SUBSETS_KEY, INDEXED_SUBSETS_OPT_OUT_KEY,
     "quality_checks", "effect_scale_validation", "runtime", "region_policy", "column_map",
-    "completion",
+    "completion", "resolver", "shared_hybrid",
 )
 #: The Build Recipe shapes the release config reads: observed-only, or one that
 #: completes its own Store under its id (ADR 0037).
@@ -288,7 +384,9 @@ RELEASE_POLICY_OPTIONAL = (
     "store_composition", "trust_source_ancestry_without_af", "imputation_score_declarations",
     "maf_filter_exempt_genotyping_technologies", "maf_filter_exempt_analyses",
     "effect_placeholder_exclusions", "keep_unassigned_ancestry_as_warning",
-    "p_value_tests", "maf_threshold_overrides",
+    "p_value_tests", "maf_threshold_overrides", "sample_size_column_exclusions", "not_imputed", "case_count_overrides",
+    "effect_scale_decisions", "hits_decisions", "reviewed_exclusions", "direction_checks",
+    "effect_scale_screen", "ancestry_admissions", "sample_size_overrides", "sample_size_confirmations",
 )
 RESOURCE_REQUIRED = ("resource_id", "kind", "location")
 RESOURCE_OPTIONAL = (
@@ -446,7 +544,8 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
     # -- Source Collection -----------------------------------------------------
     where = _where(path, "source_collection")
     collection = _block(
-        document["source_collection"], where, ("source_collection_id", "inventory"), ("connectors",)
+        document["source_collection"], where, ("source_collection_id", "inventory"),
+        ("connectors", "redistribution", "licences"),
     )
     source_collection_id = _text(collection["source_collection_id"], f"{where}.source_collection_id")
     if "/" in source_collection_id or source_collection_id in (".", ".."):
@@ -467,6 +566,10 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
             acquisition_manifest=_path(raw["acquisition_manifest"],
                                        f"{where}.connectors.acquisition_manifest", repo_root),
         )
+    redistribution = (
+        _redistribution(collection["redistribution"], f"{where}.redistribution")
+        if collection.get("redistribution") is not None else None
+    )
 
     # -- Selection (#283's grammar; the legacy grammar is refused by name) -----
     selection = parse_selection(document["selection"], where=_where(path, "selection"))
@@ -787,6 +890,17 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
             "'reference_completed' to complete, or no completion block at all (ADR 0037)"
         )
 
+    # -- the resolver, when it is not the pinned engine (#557) -----------------------
+    declared_resolver = None
+    if "resolver" in document:
+        # Omitting the block is the pinned engine; an explicit null is a mistake.
+        if document["resolver"] is None:
+            raise ReleaseConfigError(
+                f"{_where(path, 'resolver')} is null: omit the key for the pinned engine, or "
+                "declare executable and commit"
+            )
+        declared_resolver = _declared_resolver(document["resolver"], _where(path, "resolver"))
+
     # -- runtime and Work Root -----------------------------------------------------
     runtime = _block(document.get("runtime") or {}, _where(path, "runtime"), (),
                      ("cores", "min_free_gb"))
@@ -836,6 +950,39 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         p_value_tests_path=_optional_path(
             policy, "p_value_tests", _where(path, "release_policy"), repo_root
         ),
+        sample_size_column_exclusions_path=_optional_path(
+            policy, "sample_size_column_exclusions", _where(path, "release_policy"), repo_root
+        ),
+        not_imputed_path=_optional_path(
+            policy, "not_imputed", _where(path, "release_policy"), repo_root
+        ),
+        case_count_overrides_path=_optional_path(
+            policy, "case_count_overrides", _where(path, "release_policy"), repo_root
+        ),
+        effect_scale_decisions_path=_optional_path(
+            policy, "effect_scale_decisions", _where(path, "release_policy"), repo_root
+        ),
+        hits_decisions_path=_optional_path(
+            policy, "hits_decisions", _where(path, "release_policy"), repo_root
+        ),
+        reviewed_exclusions_path=_optional_path(
+            policy, "reviewed_exclusions", _where(path, "release_policy"), repo_root
+        ),
+        direction_checks_path=_optional_path(
+            policy, "direction_checks", _where(path, "release_policy"), repo_root
+        ),
+        ancestry_admissions_path=_optional_path(
+            policy, "ancestry_admissions", _where(path, "release_policy"), repo_root
+        ),
+        sample_size_overrides_path=_optional_path(
+            policy, "sample_size_overrides", _where(path, "release_policy"), repo_root
+        ),
+        sample_size_confirmations_path=_optional_path(
+            policy, "sample_size_confirmations", _where(path, "release_policy"), repo_root
+        ),
+        effect_scale_screen_path=_optional_path(
+            policy, "effect_scale_screen", _where(path, "release_policy"), repo_root
+        ),
         maf_threshold_overrides_path=_maf_threshold_overrides_path(
             policy, maf_threshold, _where(path, "release_policy"), repo_root
         ),
@@ -874,7 +1021,100 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         column_map_path=column_map_path,
         liftover_chain_resource_id=liftover_chain_resource_id,
         completion=recipe,
+        resolver=declared_resolver,
+        shared_hybrid=_shared_hybrid(document, path, build.layout),
+        redistribution=redistribution,
+        licences_path=_optional_path(collection, "licences", _where(path, "source_collection"), repo_root),
     )
+
+
+def _shared_hybrid(document: Mapping[str, Any], path: Path, layout: str) -> bool:
+    """``shared_hybrid``: a YAML boolean, and true only for a Hybrid (ADR 0046 §1)."""
+    value = document.get("shared_hybrid", False)
+    if not isinstance(value, bool):
+        raise ReleaseConfigError(
+            f"{_where(path, 'shared_hybrid')} must be a YAML boolean true or false, got {value!r}"
+        )
+    if value and layout != "hybrid":
+        raise ReleaseConfigError(
+            f"{_where(path, 'shared_hybrid')}: only a Hybrid may be shared, and build.layout is "
+            f"{layout!r}; every other Store keeps the one-source rule (ADR 0046 §1)"
+        )
+    ancestry = (document.get("release_policy") or {}).get("selection_superpopulation")
+    if value and ancestry not in SUPERPOPULATIONS:
+        raise ReleaseConfigError(
+            f"{_where(path, 'shared_hybrid')}: a shared Hybrid has one ancestry, and "
+            f"{document.get('label') or path.name}'s release_policy.selection_superpopulation is {ancestry!r}, "
+            "so it is not shared (ADR 0046 §1)"
+        )
+    return value
+
+
+def _redistribution(value: Any, where: str) -> Redistribution:
+    """``source_collection.redistribution``: the terms, their URL, the date read and the status (§6)."""
+    block = _block(value, where, ("terms", "url", "read_on", "status"))
+    status = _text(block["status"], f"{where}.status")
+    if status not in REDISTRIBUTION_STATUSES:
+        raise ReleaseConfigError(
+            f"{where}.status {status!r} is not one of {', '.join(REDISTRIBUTION_STATUSES)} (ADR 0046 §6)"
+        )
+    read_on = block["read_on"]
+    # YAML reads an unquoted 2026-12-27 as a date; a quoted one must still be one.
+    text = read_on.isoformat() if hasattr(read_on, "isoformat") else _text(read_on, f"{where}.read_on")
+    try:
+        _date.fromisoformat(text)
+    except ValueError:
+        raise ReleaseConfigError(f"{where}.read_on {read_on!r} is not a date (YYYY-MM-DD)") from None
+    return Redistribution(
+        terms=_text(block["terms"], f"{where}.terms"),
+        url=_text(block["url"], f"{where}.url"),
+        read_on=text,
+        status=status,
+    )
+
+
+def _declared_resolver(value: Any, where: str) -> DeclaredResolver:
+    """``resolver``: an absolute executable, the exact commit its install records, and its own axis.
+
+    Without ``executable`` and ``commit`` the pinned engine resolves, against the
+    block's ``variant-reference``, which is then required.
+    """
+    block = _block(value, where, (), ("executable", "commit", "variant-reference"))
+    if ("executable" in block) != ("commit" in block):
+        raise ReleaseConfigError(
+            f"{where} names {'executable' if 'executable' in block else 'commit'} alone: an "
+            "executable is named with the commit its install records, or neither for the pinned engine"
+        )
+    if "executable" not in block and "variant-reference" not in block:
+        raise ReleaseConfigError(
+            f"{where} names no executable and no variant-reference: omit the block for the pinned "
+            "engine and the build's Variant Reference"
+        )
+    executable = commit = None
+    if "executable" in block:
+        executable = _text(block["executable"], f"{where}.executable")
+        if not Path(executable).is_absolute():
+            raise ReleaseConfigError(
+                f"{where}.executable {executable!r} must be an absolute path: the receipt records "
+                "the path it ran"
+            )
+        commit = _text(block["commit"], f"{where}.commit")
+        if len(commit) != 40 or any(c not in "0123456789abcdef" for c in commit):
+            raise ReleaseConfigError(
+                f"{where}.commit {commit!r} must be the exact 40-character commit the install records"
+            )
+    variant_reference = None
+    if "variant-reference" in block:
+        axis = block["variant-reference"]
+        if axis is None:
+            raise ReleaseConfigError(
+                f"{where}.variant-reference is null: omit the key for the build's Variant "
+                "Reference, or name the resolver's own"
+            )
+        variant_reference = _text(axis, f"{where}.variant-reference")
+        if not Path(variant_reference).is_absolute():
+            raise ReleaseConfigError(f"{where}.variant-reference {variant_reference!r} must be an absolute path")
+    return DeclaredResolver(executable=executable, commit=commit, variant_reference=variant_reference)
 
 
 def _region_policy(value: Any, where: str, declared) -> tuple[RegionPolicy, str]:

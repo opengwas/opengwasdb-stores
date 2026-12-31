@@ -22,7 +22,9 @@ This suite asserts the container migration:
      again at an opengwasdb that takes the bundle's declared Association
      Coverage as a build input, so the second rebuild is the first record here
      that carries the two coverage keys, and again when issue #224 rebuilt and
-     re-completed it under its own id, and again at format 0.3.0 by issue #524. OGS-00007 joined them when issue #224's
+     re-completed it under its own id, and again at format 0.3.0 by issue #524, and then built
+     fresh at format 0.4.0, Observed-Only, in the Artifact Root #602 switched to, where it
+     replaced nothing. OGS-00007 joined them when issue #224's
      forced regions rebuild replaced its migrated record with `register`'s own
      output. The one correction to OGS-00001..3
      while they were format 0.1.0 Stores was their `format_version`, a Release
@@ -103,11 +105,21 @@ from ogstores.register import (
 STORES: tuple[str, ...] = tuple(f"OGS-{i:05d}" for i in range(1, 8))
 # Rebuilt and re-registered through the release workflow's force path (#195,
 # #332, #348, #224, #232, #514); their record is `register`'s own output and names the
-# archived release.
+# archived release. They are outside #566's priority set, so the root switch of
+# #602 copied their Stores into /data/opengwasdb/stores-0.4.0 unchanged and their
+# records still name the archive under the previous root.
 REREGISTERED: tuple[str, ...] = (
-    "OGS-00001", "OGS-00002", "OGS-00003", "OGS-00004", "OGS-00005", "OGS-00006",
+    "OGS-00001", "OGS-00002", "OGS-00003", "OGS-00004", "OGS-00005",
     "OGS-00007",
 )
+# Built from source at format 0.4.0, Observed-Only, by #566's stage 1 in the
+# Artifact Root that #602 made the repository's own (/data/opengwasdb/stores-0.4.0),
+# then Reference-Completed there by #601: the completion phase replaced the
+# Observed-Only Store of the same id (ADR 0037), so the record names that
+# release's archive under the new root. OGS-00006 was in REREGISTERED until
+# #602 (its 0.3.0 record named the 26 Nov 2026 archive), then a fresh 0.4.0
+# build that replaced nothing until its completion was published on 10 Dec 2026.
+COMPLETED_040: tuple[str, ...] = ("OGS-00006",)
 # Empty since the forced rebuild of 18 Nov 2026 replaced OGS-00004's migrated
 # record with `register`'s own output (#232).
 MIGRATED: tuple[str, ...] = ()
@@ -144,6 +156,8 @@ POSTDATED_OBSERVED_FIELDS: frozenset[str] = frozenset(
     {
         COMPLETION_STATE_FIELD, "association_coverage", "reference_assembly", "has_hm3", "has_rho", "n_top_hits",
         "has_clumps", "n_loci_5e8", "n_unclumped_5e8",
+        # #627: the release_id the publication published.
+        "release_id",
     }
 )
 # The same for `build_environment`: `engines`, every engine a phase used and
@@ -335,21 +349,28 @@ GOLDEN_OBSERVED: dict[str, dict[str, object]] = {
     # the 0.2.1 build had omitted from files that list one key twice. Completion
     # then imputes 2,159,513 cells (1,038,186 at 0.2.1: panel indels are placed
     # reference-first, opengwasdb ADR 0079) and leaves 923 missing.
+    # Rebuilt from source at format 0.4.0 by #566's stage 1 (3 Dec 2026, opengwasdb
+    # 0.33.0, 2ae3490e) in the new Artifact Root, Observed-Only: the same 1,400
+    # Analyses, 11,491,840 variants and 55,288,391 associations as the 0.3.0
+    # Observed-Only build. Reference-Completed there by #601 at opengwasdb 0.36.1
+    # (9 Dec 2026, published 10 Dec) against the EUR composite panel (OGL-00007):
+    # 17,608,129 variants, 73,551,582 associations, 2,280,413,349 bytes, and
+    # Clumps with 3,700 loci at 5e-8. No Rho or Top Hits: its recipe plans neither.
     "OGS-00006": {
-        "format_version": "0.3.0",
+        "format_version": "0.4.0",
         "n_analyses": 1400,
-        "n_variants": 12058872,
-        "n_associations": 57448827,
+        "n_variants": 17608129,
+        "n_associations": 73551582,
         "association_coverage": "signals_only",
         "reference_assembly": None,
-        "store_bytes": 1683609576,
+        "store_bytes": 2280413349,
         "has_hm3": False,
         "has_rho": None,
         "n_top_hits": None,
         "has_clumps": True,
-        "n_loci_5e8": 4389,
-        "n_unclumped_5e8": 63690,
-        "build_elapsed_s": 5349.309,
+        "n_loci_5e8": 3700,
+        "n_unclumped_5e8": 6204,
+        "build_elapsed_s": 19008.717,
         "validate_status": "passed_with_warnings",
         "completion_state": "reference_completed",
     },
@@ -493,10 +514,9 @@ class TestCommittedValidationRecords(unittest.TestCase):
         recorded them, OGS-00001 as #514's forced 0.3.0 self-completion recorded
         it, OGS-00002 as the #348 and #460 re-registrations recorded it, OGS-00004
         and OGS-00005 as the #232 forced rebuilds recorded them, and OGS-00006 as
-        #524's forced 0.3.0 rebuild and re-completion recorded it, with the Clumps
-        #532 added in place.
+        #566's fresh 0.4.0 Observed-Only build in the new Artifact Root recorded it.
         """
-        self.assertEqual(set(GOLDEN_OBSERVED), set(REREGISTERED))
+        self.assertEqual(set(GOLDEN_OBSERVED), set(REREGISTERED) | set(COMPLETED_040))
         for store_id, expected in GOLDEN_OBSERVED.items():
             self.assertEqual(
                 self.load(store_id)["observed"],
@@ -516,6 +536,22 @@ class TestCommittedValidationRecords(unittest.TestCase):
                 f"{store_id} must name the replaced/<UTC>/ archive of the release it replaced",
             )
             self.assertTrue(replaced.get("replaced_at"), f"{store_id} must record when it replaced it")
+
+    def test_040_completions_replaced_their_own_observed_only_release(self) -> None:
+        """A 0.4.0 completion replaced the Observed-Only release of its id in the new root (#601, ADR 0037).
+
+        Its record names that release's archive under /data/opengwasdb/stores-0.4.0,
+        not the previous root, and describes the completed Store.
+        """
+        self.assertFalse(set(COMPLETED_040) & set(REREGISTERED))
+        for store_id in COMPLETED_040:
+            record = self.load(store_id)
+            archive = str((record.get("replaced") or {}).get("archive", ""))
+            self.assertRegex(
+                archive, rf"^/data/opengwasdb/stores-0\.4\.0/{store_id}/replaced/[0-9]{{8}}T[0-9]{{6}}Z$", store_id
+            )
+            self.assertEqual(record["observed"]["format_version"], "0.4.0", store_id)
+            self.assertEqual(record["observed"]["completion_state"], "reference_completed", store_id)
 
     def test_recorded_format_versions_are_ones_opengwasdb_stamps(self) -> None:
         """Every committed record's format_version is MAJOR.MINOR.PATCH or null, never a two-part name."""

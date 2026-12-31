@@ -59,15 +59,11 @@ threadpoolctl = ">=3.0"
 # The `ld-build` extra is pgenlib, which `opengwasdb clump` needs to read the
 # HGDP+1kGP Genotype Stores the Clumps step maps ancestries to (stores#522;
 # without it the step refuses each one as "reading a pgen needs pgenlib").
-opengwasdb = { git = "https://github.com/opengwas/opengwasdb", branch = "orch/556-r2-pred", extras = ["ld-build"] }
-# TEMPORARY (epic opengwas/opengwasdb#556, stores#599): the engine pin above follows the
-# integration branch, not `main`, and the ogquery pin below mirrors the engine branch's own
-# (its pyproject.toml). Both go when opengwas/opengwasdb#564 merges, ogquery publishes a
-# release with opengwas/ogquery#35, and the engine pin returns to `main`.
+opengwasdb = { git = "https://github.com/opengwas/opengwasdb", branch = "main", extras = ["ld-build"] }
 # The yardstick reads LD Stores and Genotype Stores through ogquery (#504), never the
 # engine (docs/architecture/engine-imports-baseline.yaml), so it declares ogquery itself,
 # with the constraint and the `genotype` extra opengwasdb's `ld-build` extra carries.
-ogquery = { git = "https://github.com/opengwas/ogquery.git", rev = "42d3e7ca1a924893bb08c5292b9ed7039cc34ad0", extras = ["genotype"] }
+ogquery = { version = ">=0.24,<0.25", extras = ["genotype"] }
 
 [feature.r.dependencies]
 r-base = ">=4.3"
@@ -104,6 +100,33 @@ quarto = "*"
 plink2 = "*"
 bcftools = "*"
 curl = "*"
+
+# The GWAS-VCF converter (`manifest_generation.gwas_vcf_to_ssf`). Bioconda builds
+# the liftover plugin against one bcftools release, so it has an environment of
+# its own rather than hold back the bcftools every other environment uses.
+[feature.gwas-vcf.dependencies]
+bcftools-liftover-plugin = "*"
+bcftools = "*"
+htslib = "*"
+gawk = "*"
+
+[feature.gwas-vcf.tasks]
+# Convert GRCh37 GWAS-VCF files to GRCh38 GWAS-SSF. Reads and writes files only.
+#
+#   pixi run -e gwas-vcf gwas-vcf-to-ssf --out-dir DIR --jobs 24 --grch37 FASTA \
+#     --grch38 FASTA --chain hg19ToHg38.over.chain.gz FILE.vcf.gz ...
+gwas-vcf-to-ssf = { cmd = "python3 -m manifest_generation.gwas_vcf_to_ssf" }
+# Give GRCh38 GWAS-SSF files that report no allele frequency the LD panel's (#640).
+# Each job holds the panel in memory, about 7 GB for Pan-UKB EUR.
+#
+#   pixi run -e gwas-vcf panel-frequency --panel PANEL/EUR --panel-id OGL-00007 \
+#     --out-dir DIR --jobs 24 --inputs TSV
+#
+# --fill-gaps is for files that report one on some rows: it fills only the others.
+panel-frequency = { cmd = "python3 -m manifest_generation.panel_frequency" }
+# Its tests, which skip in every environment without the plugin, CI's included.
+test-gwas-vcf-to-ssf = { cmd = "python3 tests/gwas-vcf-to-ssf/test_gwas_vcf_to_ssf.py" }
+test-panel-frequency = { cmd = "python3 tests/panel-frequency/test_panel_frequency.py" }
 
 [feature.dev.dependencies]
 git = "*"
@@ -165,6 +188,7 @@ workflow = { features = ["python", "store-build", "workflow"], solve-group = "ma
 # retrieval/model-client dependencies cannot perturb a generator or build solve
 # (issue #164). Run it with `pixi run -e curation <task>`.
 curation = { features = ["python", "curation"] }
+gwas-vcf = { features = ["python", "gwas-vcf"] }
 
 # ---------------------------------------------------------------------------
 # Tasks
@@ -249,6 +273,9 @@ se-reencode = { cmd = "python3 -m ogstores.se_reencode" }
 #   pixi run eaf-reference-flip OGS-00014
 #   pixi run eaf-reference-flip OGS-00014 --artifact-root /path --registry-root stores
 eaf-reference-flip = { cmd = "python3 -m ogstores.eaf_reference_flip" }
+# Per-variant N for a Store built without it (opengwas/opengwasdb#579, ADR 0118) is
+# `pixi run opengwasdb repair-sample-sizes`; docs/sample-size-repair.md holds the command,
+# its inputs and what the owner approves first. It publishes a release, so it needs a gate.
 # The HGDP+1kGP LD Store and Genotype Store recipe (#541): build, rebuild from a
 # record, and compare, through `opengwasdb ld` alone. A real build needs the
 # owner's approval of its command, host and budget.
@@ -271,7 +298,19 @@ ld-stores = { cmd = "python3 tools/ld-stores/ld_stores.py" }
 # under `--out-dir` (default /data/opengwasdb/work/gwas-catalog-eur-hybrid/concordance).
 inventory-freeze = { cmd = "python3 -m manifest_generation.inventory freeze" }
 preflight = { cmd = "python3 -m manifest_generation.inventory preflight" }
+# Test declared effect scales against the sources' own SEs, before resolution. Reads and writes files only.
+effect-scale-screen = { cmd = "python3 -m manifest_generation.effect_scale_screen" }
+# Repair a reviewed source fault into a new GWAS-SSF copy (ADR 0046 §9). The original is kept.
+repair-source = { cmd = "python3 -m manifest_generation.source_repair" }
+# The legacy OpenGWAS Source Collection (#647): snapshot the data session's tables, write the
+# connectors from the snapshot, place the reviewed rows, and name what each study lacks.
+# Reads and writes files only. resources/generators/opengwas-legacy-eur-hybrid/README.md.
+opengwas-legacy = { cmd = "python3 -m manifest_generation.providers.opengwas.legacy" }
 concordance-sample = { cmd = "python3 -m manifest_generation.sample_concordance" }
+# Each study's licence (#647). Refresh the GWAS Catalog's table from the Catalog, gently and
+# resumably (`--work <dir>`); list what a commercial-safe copy of each Store would leave out.
+licences-refresh = { cmd = "python3 -m manifest_generation.providers.gwas_catalog.licences" }
+licences-left-out = { cmd = "python3 -m ogstores.licences" }
 
 [feature.dev.tasks]
 test = { cmd = "python3 tests/run_all_tests.py" }
@@ -309,9 +348,12 @@ materialise-gwas-ssf-ragged = { cmd = "Rscript src/manifest_generation/providers
 #   pixi run release OGS-00003 --config artifact_root=/path
 #   pixi run release OGS-00005 --config force=1   # replace it; the old one is archived
 #
-# Running snakemake directly bypasses that guard.
-release = { cmd = "python3 workflow/release.py" }
-release-dry = { cmd = "python3 workflow/release.py --dry-run" }
+# Running snakemake directly bypasses that guard. Manifest Generation's gate
+# (`manifest_generation.render_gate`, #643) runs first: a candidate or accepted release
+# whose rows no longer carry the reviewed decisions now in force is refused before
+# Snakemake starts; a built release, and a recovery, are handed over unchecked.
+release = { cmd = "python3 -m manifest_generation.render_gate release" }
+release-dry = { cmd = "python3 -m manifest_generation.render_gate release --dry-run" }
 # Publish a release `opengwasdb rewrite-release` staged beside the published one
 # (#533, ADR 0043): records the operator's run of the rewrite from its evidence
 # files, validates the staged release, and publishes it through the release
@@ -319,6 +361,19 @@ release-dry = { cmd = "python3 workflow/release.py --dry-run" }
 #
 #   pixi run publish-rewrite OGS-00015 --staged <store dir>/store.opengwasdb.0.3.0 --evidence <prefix>
 publish-rewrite = { cmd = "python3 -m ogstores.publish_rewrite" }
+# Complete a published Dense or Hybrid release again from its own observed associations, with no
+# rebuild from source (ADR 0037, amendment for stores#665): `extract-observed`, the recipe's completion
+# phase, and publication over the live Store, which serves until then. The recipe must declare a
+# new `release_revision`. An interrupted run is resumed by the same command.
+#   pixi run recomplete OGS-00014 [--dry-run | --start-afresh]
+# --from-source builds its observed associations again first; --hold stops before publishing.
+recomplete = { cmd = "python3 -m ogstores.recomplete" }
+# Publish a same-ID correction the owner accepted (#626; ADR 0045, amendment of 17 Dec 2026): the
+# candidate staged beside the published Store, held to the acceptance record by the engine's
+# Analysis map, fingerprint and content digest, then validated and published through the
+# publication transaction. It publishes a release, so it needs the owner's gate.
+#   pixi run publish-correction OGS-00011 --staged <store dir>/store.opengwasdb.correction --acceptance <yaml>
+publish-correction = { cmd = "python3 -m ogstores.publish_correction" }
 # Publish an accepted Increment on explicit staged deployment roots (ADR 0045 §6).
 # The engine is the pinned one (ADR 0112), and the Store's `info` format must be the
 # active `runtime.REQUIRED_FORMAT_VERSION` (0.3.0 until the transition is coordinated).
@@ -327,14 +382,20 @@ publish-rewrite = { cmd = "python3 -m ogstores.publish_rewrite" }
 # release lock is taken only for recovery and publication, so unrelated releases run
 # while the engine works. Every Step Record must equal its plan and the Stage's digests.
 #
-#   pixi run publish-increment OGS-00011 [--increment N] [--dry-run] \
+#   pixi run publish-increment OGS-00011 [--increment N] [--dry-run | --start-afresh] \
 #       --artifact-root <staged artifacts> --registry-root <staged checkout>/stores
 #
 # It never writes a configured serving root, and it leaves the Analysis Catalog to the
-# separate staged `pixi run catalog --stage` (ADR 0045 §8).
-publish-increment = { cmd = "python3 -m ogstores.publish_increment" }
+# separate staged `pixi run catalog --stage` (ADR 0045 §8). Manifest Generation's gate runs
+# first (#643): an accepted Increment whose rows no longer carry the reviewed decisions now in
+# force is refused before anything is written, on a first run or a staged retry; a swapped
+# Store still finishes. `--resolution-root` says where kept receipts are, as for bundle-check.
+# Rerun after an interrupted stage: a build or completion resumes from its checkpoint when its start
+# record matches; `--start-afresh` sets the attempt aside, kept, and builds again (#647).
+publish-increment = { cmd = "python3 -m manifest_generation.render_gate publish-increment" }
 # Write an open Increment Bundle's owner-attested source-record.json from the
-# published release's records (ADR 0045 §6, #546):
+# published release's records (ADR 0045 §6, #546), or, for a Store corrected in
+# place, from what its corrections left (#647):
 #
 #   pixi run increment-source-record OGS-00011 --increment 1 --attested-by "<owner>" \
 #     --variant-reference-sha256 <hex> --ld-panel-digest <digest>

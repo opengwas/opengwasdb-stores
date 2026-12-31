@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -13,13 +14,14 @@ from typing import Any
 import yaml
 
 from ogstores import (
-    amendment, bundle, directory_exchange, engine, increment, increment_plan, index, manifest, paths, register, run,
+    amendment, bundle, directory_exchange, engine, increment, increment_plan, index, manifest, paths, register, release_identity, run,
     staged_publication,
 )
 from ogstores.increment_recovery import (
     IncrementPublicationRefused, REGISTER_STEP, bundle_files, check_target, copy_file, digest,
     prepared_paths, step_records_sha256, store_inode, verify_recovery, verify_work_only_orphan, walk_error, work_paths,
 )
+from ogstores.increment_plan import same_but_build_workers
 from ogstores.plan import COMPLETION_PHASE
 from ogstores.release import ReleaseLocks
 from ogstores.source_record import SourceRecordError, cpra_naming_identity
@@ -64,7 +66,8 @@ def _check_recorded_steps(
 ) -> None:
     """Every Step Record is the plan's step, run by the splice's engine (ADR 0045 §6).
 
-    The comparison is exact. The plan already names the private `.partial` destination, and
+    The comparison is exact, but for the `--n-workers` a run gave an Increment's build
+    (`increment_plan.same_but_build_workers`). The plan already names the private `.partial` destination, and
     `register.check_argv_drift` is not used: it rewrites `.partial` in every executed token
     and so would accept a changed canonical input, such as `--increment-of`, spelt as the
     staged alias. Only the executable differs: the engine path the Step verified.
@@ -94,10 +97,24 @@ def _check_recorded_steps(
         argv = list(argv)
         if argv[0] == record.get("opengwasdb_executable"):
             argv[0] = step.argv[0]
-        if argv != step.argv:
+        # An interrupted build or completion is resumed by the engine's own command, derived
+        # from this plan alone (`run.increment_resume_argv`, #647): that command, and no other,
+        # and only where the record's own plan is this one.
+        resumed = (
+            run.increment_resume_argv(step, step.outputs[0])
+            if run.increment_resumes(step) and step.outputs else None
+        )
+        planned = record.get("planned_argv")
+        # Only an Increment build's `--n-workers` may differ from the plan: a run gives it (opengwasdb-stores-643).
+        if not same_but_build_workers(argv, step.argv) and (
+            resumed is None or not same_but_build_workers(argv, resumed)
+            or not same_but_build_workers(planned, step.argv)
+        ):
             raise IncrementPublicationRefused(
                 f"the Step Record {step.name} differs from its plan:\n"
                 f"  Planned:  {' '.join(step.argv)}\n  Executed: {' '.join(argv)}"
+                + ("" if resumed is None or not same_but_build_workers(argv, resumed)
+                   else f"\n  Recorded plan: {planned!r}")
             )
 
 
@@ -146,13 +163,13 @@ def _check_splice(
     for info in (old, new):
         if (
             info.get("store_id") != b.store_id
-            or info.get("primary_layout") != "hybrid"
+            or info.get("primary_layout") != b.layout
             or info.get("completion_state") != "reference_completed"
             or info.get("association_coverage") != b.association_coverage
             or not isinstance(info.get("release_id"), str) or not info["release_id"]
             or type(info.get("n_analyses")) is not int or info["n_analyses"] < 1
         ):
-            raise IncrementPublicationRefused(f"the parent and staged releases must be completed Hybrids for {b.store_id}")
+            raise IncrementPublicationRefused(f"the parent and staged releases must be completed {b.layout} releases for {b.store_id}")
     _check_recorded_steps(b, change, root, str(old.get("format_version")), records, splice)
     registered_parent = (b.validation or {}).get("observed") or {}
     if any(
@@ -185,10 +202,20 @@ def _check_splice(
         or any(key not in last or last[key] != report.get(key) for key in ("increment_release_id", "added", "dropped"))
     ):
         raise IncrementPublicationRefused("staged release identity, format, or membership differs from the splice report")
+    try:  # nor any release_id the Store served before, archived ones included (#627);
+        # the live parent is the one this route's engine identified above
+        release_identity.require_unclaimed(b, root, new["release_id"], live=old)
+    except release_identity.ReleaseIdentityError as exc:
+        raise IncrementPublicationRefused(str(exc)) from exc
     if formats == ("0.4.0", "0.4.0"):
         _verify_cpra(change, old, new, last)
     if errors := amendment.increment_changes(b, change.number, root, splice_report=report):
         raise IncrementPublicationRefused("\n".join(errors))
+    if b.layout == "dense" and report["added"]:
+        try:
+            increment.increment_rows(report, last)
+        except increment.IncrementError as exc:
+            raise IncrementPublicationRefused(str(exc)) from exc
     if missing := set(change.document.get("require_added", [])) - set(report["added"]):
         raise IncrementPublicationRefused(f"splice did not add required Analyses {sorted(missing)}")
     status, warnings, errors = register.validate_verdict({**splice, "stdout": json.dumps(report.get("validate"))})
@@ -296,6 +323,52 @@ def _records(
     return prior, records, splice
 
 
+def _superseding_entries(change: increment.Increment) -> dict[str, list[dict[str, Any]]]:
+    """The replaced and re-admitted Analyses, one entry per id, apart from the drops (ADR 0046 §8, §11).
+
+    Empty for an increment that declares neither, so its record is as before.
+    """
+    entries: dict[str, list[dict[str, Any]]] = {}
+    for key, declared, fields in (
+        ("replaced", change.replacements, ("fault", "issue", "repaired", "filter_evidence")),
+        ("readmitted", change.readmissions, ("changed", "evidence", "never_admitted")),
+    ):
+        listed = [
+            {"analysis_id": analysis_id, **{f: entry[f] for f in fields if f in entry}}
+            for entry in declared for analysis_id in entry.get("analysis_ids") or []
+        ]
+        if listed:
+            entries[key] = listed
+    return entries
+
+
+def _erratum(change: increment.Increment) -> Any:
+    """The declared erratum, which lists every replacement by id (ADR 0046 §11)."""
+    erratum = change.document.get("erratum")
+    if change.replaced_ids and isinstance(erratum, dict):
+        return {**erratum, "replaced": list(change.replaced_ids)}
+    return erratum
+
+
+def _axis_facts(b: bundle.Bundle, report: dict, last: dict) -> dict[str, Any]:
+    """What a Dense splice did on the Store's fixed Variant Axis; nothing for a Hybrid (opengwasdb ADR 0125).
+
+    For an add, each Analysis's rows with no place there (`increment.increment_rows`), the release
+    note that sums them, and how many EAF Baselines the add filled. For a drop, the rows it left with
+    no observed cell, and how many of those hold nothing at all.
+    """
+    if b.layout != "dense":
+        return {}
+    facts: dict[str, Any] = {}
+    if report["added"]:
+        rows = increment.increment_rows(report, last)
+        facts = {"release_note": increment.axis_note(rows), increment.INCREMENT_ROWS_KEY: rows,
+                 "eaf_baselines_filled": report.get("eaf_baselines_filled")}
+    if report["dropped"]:
+        facts |= {key: report["post_steps"].get(key) for key in ("n_rows_without_observation", "n_empty_rows")}
+    return facts
+
+
 def _receipt(
     b: bundle.Bundle, change: increment.Increment, root: Path, staged: Path, new: dict, report: dict,
     prior: dict, records: dict, work: dict, status: str, warnings: list[str],
@@ -341,6 +414,12 @@ def _receipt(
         "manifest_sha256": work[manifest_file.name]["after"],
         "exclusions_sha256": work[sidecar.name]["after"],
     }
+    # A drop that changes the generated not-imputed declaration is recorded with the fold
+    # it explains, in the declaration and so in the register's lineage entry (#618).
+    declared = increment.not_imputed_change(b, change.number)
+    if declared is not None:
+        published[increment.NOT_IMPUTED_EVIDENCE_KEY] = declared
+    published |= _axis_facts(b, report, new["provenance"]["lineage"][-1])
     entry = {
         **published,
         "increment": change.number,
@@ -348,7 +427,8 @@ def _receipt(
         "reason": change.document["reason"],
         "added": report["added"],
         "dropped": [dict(drop) for drop in change.drops],
-        "erratum": change.document.get("erratum"),
+        "erratum": _erratum(change),
+        **_superseding_entries(change),
         **{key: report[key] for key in counts},
         "rsid_changes": sum(name.get("field") == "rsid" for name in names),
         "source_alid_changes": sum(name.get("field") == "source_alid" for name in names),
@@ -449,6 +529,11 @@ def _prepare_under_lock(
             dest = folded / relative
             check_target(dest, folded)
             register.write_text_atomically(text, dest)
+        # Only a not-imputed table whose last name the increment drops (#618), in the same folded copy.
+        for relative in increment.fold_removals(b, number):
+            dest = folded / relative
+            check_target(dest, folded)
+            dest.unlink()
         with tempfile.TemporaryDirectory(prefix=".prepare-", dir=staged_work.parent) as work:
             work = Path(work) / "work"
             work.mkdir()
@@ -502,15 +587,36 @@ def _prepare_under_lock(
             return marker
 
 
+def _require_held(held: dict[str, str]) -> None:
+    """Refuse when a file the gate judged changed since: nothing published, the staged Increment kept."""
+    changed = []
+    for path, expected in sorted(held.items()):
+        try:
+            with Path(path).open("rb") as source:
+                now = hashlib.file_digest(source, "sha256").hexdigest()
+        except OSError as exc:
+            now = f"unreadable ({exc.strerror or exc})"
+        if now != expected:
+            changed.append(f"{path} (sha256 {expected} when the gate checked it, {now} now)")
+    if changed:
+        raise IncrementPublicationRefused(
+            "the reviewed exclusions the gate held this Increment to changed during staging: "
+            + "; ".join(changed) + ". Nothing was published, and the staged Increment is kept: run the same "
+            "command again, and its gate names what changed and whether the Increment must be rendered again.")
+
+
 def publish_increment(
     store_id: str, number: int, *, artifact_root: Path, registry_root: Path,
     accepted_content_sha256: str, expected_splice: dict[str, Any] | None = None,
-    expected_records: dict[str, str] | None = None,
+    expected_records: dict[str, str] | None = None, held: dict[str, str] | None = None,
 ) -> dict:
     """Verify and publish a completed Increment on explicit isolated roots.
 
     Recovery uses the same lock and needs only the marker and its prepared
     payload. The caller can pin the staged Step Record across the lock gap.
+    `held` is what the publication gate judged the Increment by, path to
+    sha256 (#647 review 2): each file is read again under the lock, before
+    the marker, and a change refuses with the staged Increment kept.
     """
     paths.require_valid_store_id(store_id)
     if type(number) is not int or not 1 <= number <= 9999:
@@ -529,12 +635,13 @@ def publish_increment(
             if pending["increment"]["accepted_content_sha256"] != accepted_content_sha256:
                 raise IncrementPublicationRefused("the recovered publication belongs to another accepted Increment digest")
             return pending
+        _require_held(held or {})
         b = bundle.load(store_id, registry_root=registry)
         check_target(b.root, registry)
         _prepare_under_lock(
             b, number, root, registry, accepted_content_sha256, expected_splice, expected_records,
         )
-        published = register.complete_publication(store_id, root, staged_registry=registry)
+        published = register.complete_publication(store_id, root, staged_registry=registry, by=register.BY_OWN_RUN)
         if published is None:
             raise IncrementPublicationRefused("the prepared Increment publication marker disappeared")
         return published

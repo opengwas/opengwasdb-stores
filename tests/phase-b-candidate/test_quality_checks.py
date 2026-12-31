@@ -308,6 +308,7 @@ class QualityCheckTests(unittest.TestCase):
             "no_build_eligible_rows": ("build_eligible_rows", 1),
             "effect_placeholder_rows": ("effect_placeholder_rows", None),
             "orientation_failure": ("eaf_orientation", None),
+            "orientation_unreviewed": ("eaf_orientation", None),
             "ancestry_unassigned": ("assigned_ancestry", None),
             "ancestry_not_eur": ("assigned_ancestry", None),
             "sd_no_reference_resource_for_ancestry": ("phenotype_sd", None),
@@ -325,7 +326,9 @@ class QualityCheckTests(unittest.TestCase):
         # vocabulary is exactly the registry's reasons plus the policy's.
         self.assertEqual(
             set(POLICY_EXCLUSION_CATEGORIES),
-            {"resolution_failed", "effect_consistency_refused", "missing_sample_size",
+            {"resolution_failed", "effect_consistency_refused", "hits_disagree_unreviewed", "hits_not_measured",
+             "reviewed_exclusion", "ancestry_label_unreviewed",
+             "missing_sample_size",
              "missing_case_control_counts", "not_maf_filtered"},
         )
         self.assertFalse(set(POLICY_EXCLUSION_CATEGORIES) & set(declared))
@@ -571,6 +574,28 @@ class QualityCheckTests(unittest.TestCase):
         )
 
     # -- a measurement the policy cannot use is never a silent pass --------------
+
+    def test_only_the_record_a_published_analysis_was_admitted_on_stands_without_hits_counts(self) -> None:
+        """#643: an older engine's record without the Top Hits counts is the published one only when its
+        fingerprint is the one the published Analysis was admitted on; any other is held."""
+        record = _synthetic_resolver_record()
+        del record["diagnostics"]["effect_consistency"]
+        record["fingerprints"] = {"opengwasdb_version": "0.14.1", "fingerprint_digest": "a" * 64}
+        row = _synthetic_inventory_row(study_design="quantitative", sample_size="5000")
+        metadata = _synthetic_analysis_metadata(sample_size="5000", n_cases="", n_controls="")
+        record["analysis_id"] = row.analysis_id
+        for admitted_on, reason, why in ((None, "hits_not_measured", "new to the Store"),
+                                         ("b" * 64, "hits_not_measured", "not the record its published Analysis"),
+                                         ("a" * 64, "", "")):
+            with self.subTest(admitted_on=admitted_on):
+                (outcome,) = apply_release_policy(
+                    [row], self.config, {row.analysis_id: metadata}, {row.analysis_id: record},
+                    admitted_on={row.analysis_id: admitted_on} if admitted_on else None,
+                )
+                self.assertEqual(outcome.exclusion_reason, reason)
+                self.assertIn(why, outcome.exclusion_detail)
+                if reason:
+                    self.assertIn("opengwasdb 0.14.1", outcome.exclusion_detail)
 
     def _decide_one(self, record, *, sample_size="5000", design="quantitative", config=None):
         row = _synthetic_inventory_row(study_design=design, sample_size=sample_size)
@@ -853,7 +878,16 @@ class SourceTrustedAncestryWithoutAfTests(unittest.TestCase):
         self.assertEqual(outcome.exclusion_reason, "ancestry_not_eur")
         self.assertIs(finding.result, Result.FAILED)
         measured_eur = _synthetic_resolver_record(assigned_ancestry="EUR")
+        # ADR 0046 §5: a label naming another ancestry keeps the Analysis out of a single-ancestry
+        # Hybrid on its fit alone; the measured ancestry is still the one recorded (#647).
         outcome, finding = self.decide(self.opted_in, measured_eur, source_superpopulation="EAS")
+        self.assertEqual(outcome.exclusion_reason, "ancestry_label_unreviewed")
+        self.assertEqual(outcome.assigned_ancestry, "EUR")
+        from manifest_generation.p_value_tests import AncestryAdmission
+
+        admitted = replace(self.opted_in, ancestry_admissions={"GCST1": AncestryAdmission(
+            _synthetic_inventory_row().sha256, "reviewer (fixture)", "the label is the consortium's")})
+        outcome, finding = self.decide(admitted, measured_eur, source_superpopulation="EAS")
         self.assertTrue(outcome.included)
         self.assertEqual(outcome.assigned_ancestry, "EUR")
         self.assertEqual(outcome.ancestry_assignment_method, "af_assigned")

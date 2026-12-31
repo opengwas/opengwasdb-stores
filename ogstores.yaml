@@ -15,7 +15,12 @@
 #
 # The override exists so CI, a developer laptop, and the production host each
 # get the right answer without editing or rebuilding an immutable Release Bundle.
-artifact_root: /data/opengwasdb/stores
+#
+# Since #602 (7 Dec 2026) the Artifact Root is /data/opengwasdb/stores-0.4.0,
+# which holds the format-0.4.0 Store Releases with copies of the Stores outside
+# #566's priority set. /data/opengwasdb/stores, the previous root, is kept
+# unchanged as the rollback and the 0.3.0 archive (docs/staged-release-cutover.md).
+artifact_root: /data/opengwasdb/stores-0.4.0
 
 # `resolution_root` is deployment configuration for Manifest Generation (#284):
 # each Source Collection keeps its Resolution Records in one Resolution Area,

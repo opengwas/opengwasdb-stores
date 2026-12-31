@@ -87,8 +87,8 @@ class TestCPRAReferenceDependencies(unittest.TestCase):
         for store_id, step, inputs in (
             (self.SAME_ID, "complete", [self.record(self.SAME_ID, "register"), *refs]),
             (self.CHILD, "complete", [self.record(self.SAME_ID, "register"), *refs]),
-            (self.SAME_ID, "clump", [self.record(self.SAME_ID, "build"), *self.ld]),
-            (self.SAME_ID, "validate", [self.record(self.SAME_ID, "clump"), *refs, *self.ld]),
+            # The same-id build phase plans no Clumps: they run on the completed Store (#606).
+            (self.SAME_ID, "validate", [self.record(self.SAME_ID, "build"), *refs]),
             (self.SAME_ID, "completion-clump", [self.record(self.SAME_ID, "complete"), *self.ld]),
             (self.SAME_ID, "completion-validate", [self.record(self.SAME_ID, "completion-clump"), *refs, *self.ld]),
             (self.CHILD, "clump", [self.record(self.CHILD, "complete"), *self.ld]),
@@ -101,14 +101,14 @@ class TestCPRAReferenceDependencies(unittest.TestCase):
     def test_a_missing_y_store_is_refused_by_the_clump_rule_during_planning(self) -> None:
         self.ld[1].rmdir()
         dry_run = run_snakemake(
-            [str(self.record(self.SAME_ID, "clump"))],
+            [str(self.record(self.SAME_ID, "completion-clump"))],
             registry_root=self.registry, artifact_root=self.artifacts, dry_run=True,
         )
         output = dry_run.stdout + dry_run.stderr
         self.assertNotEqual(dry_run.returncode, 0, output)
         self.assertIn("MissingInputException", output)
         self.assertIn(str(self.ld[1]), output)
-        self.assertIn(str(self.record(self.SAME_ID, "clump")), output)
+        self.assertIn(str(self.record(self.SAME_ID, "completion-clump")), output)
         self.assertEqual(list(self.artifacts.iterdir()), [])
 
     def test_pre_cpra_recipes_keep_their_existing_rule_inputs(self) -> None:
@@ -131,7 +131,8 @@ class TestCPRAReferenceDependencies(unittest.TestCase):
         for store_id, step, predecessor in (
             (self.SAME_ID, "complete", self.record(self.SAME_ID, "register")),
             (self.CHILD, "complete", self.record(self.SAME_ID, "register")),
-            (self.SAME_ID, "clump", self.record(self.SAME_ID, "build")),
+            (self.SAME_ID, "validate", self.record(self.SAME_ID, "build")),
+            (self.SAME_ID, "completion-clump", self.record(self.SAME_ID, "complete")),
             (self.SAME_ID, "completion-validate", self.record(self.SAME_ID, "completion-clump")),
             (self.CHILD, "validate", self.record(self.CHILD, "clump")),
         ):

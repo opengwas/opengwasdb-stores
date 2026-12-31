@@ -8,6 +8,9 @@ rules apply in the order of `POLICY`, and each decision carries its reason, so
 
 from __future__ import annotations
 
+import csv
+import io
+import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -17,8 +20,13 @@ from pathlib import Path
 from typing import Any
 
 from ogstores import bundle as release_bundle
+from ogstores import licences
 
-from analysis_catalog.columns import ANALYSIS_COLUMNS, MANIFEST_COLUMNS, STORE_COLUMNS
+from analysis_catalog import descriptions as reviewed
+from analysis_catalog.columns import (
+    ANALYSIS_COLUMNS, MANIFEST_COLUMNS, PHYSICAL_MANIFEST_COLUMNS, STORE_ANALYSIS_COLUMNS, STORE_COLUMNS,
+)
+from analysis_catalog.store_snapshot import StoreSnapshot
 
 LISTED = "listed"
 PLACEHOLDER = "placeholder"
@@ -56,8 +64,7 @@ RULES: tuple[Rule, ...] = (
     Rule("Release Status is validated, superseded or withdrawn, and observed.n_analyses is "
          "missing or not an integer", REFUSED),
     Rule("the admitted Release Manifest count differs from observed.n_analyses", REFUSED),
-    Rule("a manifest or Validation Record value cannot be stored exactly, or check() tolerates ':' "
-         "in an analysis_id under #319", REFUSED),
+    Rule("an input value cannot be stored exactly, or check() tolerates ':' in an analysis_id under #319", REFUSED),
     Rule("Release Status is superseded or withdrawn", PLACEHOLDER),
     Rule("Release Status is validated", LISTED),
 )
@@ -93,8 +100,15 @@ class Decision:
     analyses: Iterable[tuple] = ()
 
 
-def decide(bundle: release_bundle.Bundle, registry: Path) -> Decision:
-    """Apply the serving policy (`RULES`, in order) to one registered Release Bundle."""
+def decide(bundle: release_bundle.Bundle, registry: Path, snapshot: StoreSnapshot,
+           tables: licences.Tables | None = None,
+           descriptions: reviewed.Descriptions | None = None) -> Decision:
+    """Apply `RULES` to one Release Bundle and its built Store's per-Analysis table.
+
+    `tables` are the licence tables each row's licence is resolved through (#647); none, none applies.
+    `descriptions` are the reviewed labels and ancestry mixtures (#696, #698). A row of theirs that no longer
+    fits its Analysis raises `DescriptionTableError`, which refuses the build and not the Store.
+    """
     store_id = bundle.store_id
     # `check()` first: `Bundle.trial` raises on a malformed `trial`.
     result = release_bundle.check(bundle, registry_root=registry)
@@ -116,9 +130,13 @@ def decide(bundle: release_bundle.Bundle, registry: Path) -> Decision:
         return Decision(store_id, REFUSED, f"Access Posture is {posture}; a listed Store is public or controlled")
     if status in RETIRED_STATUSES:
         return _admit(
-            bundle, result, PLACEHOLDER, f"Release Status is {status}: kept as placeholder rows, not listed"
+            bundle, result, PLACEHOLDER, f"Release Status is {status}: kept as placeholder rows, not listed",
+            snapshot, tables, descriptions,
         )
-    return _admit(bundle, result, LISTED, f"Release Status is validated, Access Posture is {posture}")
+    return _admit(
+        bundle, result, LISTED, f"Release Status is validated, Access Posture is {posture}", snapshot, tables,
+        descriptions,
+    )
 
 
 def _was_validated(bundle: release_bundle.Bundle) -> bool:
@@ -127,7 +145,13 @@ def _was_validated(bundle: release_bundle.Bundle) -> bool:
 
 
 def _admit(
-    bundle: release_bundle.Bundle, result: release_bundle.CheckResult, decision: str, reason: str
+    bundle: release_bundle.Bundle,
+    result: release_bundle.CheckResult,
+    decision: str,
+    reason: str,
+    snapshot: StoreSnapshot,
+    tables: licences.Tables | None = None,
+    descriptions: reviewed.Descriptions | None = None,
 ) -> Decision:
     """Read a Store's rows as `decision` (listed or placeholder), or refuse it.
 
@@ -158,10 +182,82 @@ def _admit(
             )
     try:
         store = _store_row(bundle, observed)
+        store_analyses = _parse_store_analyses(snapshot, _registered_release_id(bundle))
+        notes = effect_scale_notes(bundle)
     except RefusedRow as exc:
         return Decision(store_id, REFUSED, str(exc))
-    rows = (_analysis_row(bundle, row, decision == LISTED) for row in admitted)
+    descriptions = descriptions or reviewed.Descriptions()
+    descriptions.check(store_id, {
+        _text(row, "analysis_id") or "": (_text(row, "analysis_label") or _text(row, "source_label"),
+                                          _text(row, "assigned_ancestry"))
+        for row in admitted
+    })
+    rows = (
+        _analysis_row(bundle, row, decision == LISTED, store_analyses.get((row.get("analysis_id") or "").strip(), {}),
+                      notes, tables or NO_LICENCE_TABLES, descriptions)
+        for row in admitted
+    )
     return Decision(store_id, decision, reason, store=store, analyses=rows)
+
+
+def _registered_release_id(bundle: release_bundle.Bundle) -> str:
+    """The release the Validation Record served, for the physical-table check.
+
+    The one reader of a record's releases, `bundle.record_release_ids`, which also names the
+    Store row's `release_id`: identity and measurements cannot disagree. Every publication route
+    states its release in `observed.release_id`, so a correction that carries an older
+    Increment's history forward is still read as the current release (#643, #616).
+    """
+    return release_bundle.record_release_ids(bundle, _mapping(bundle.validation))[0]
+
+
+def _parse_store_analyses(snapshot: StoreSnapshot, release_id: str | None) -> dict[str, dict[str, Any]]:
+    """Parse the five #616 measurements from the versioned Store snapshot.
+
+    A Store that predates the table, or a table that predates a column, has no
+    values to carry. Every present cell goes through the same `_typed` rule as a
+    Release Manifest cell; a malformed value refuses the Store rather than
+    becoming a plausible-looking null.
+    """
+    if snapshot.error is not None:
+        raise RefusedRow(snapshot.error)
+    if snapshot.analyses is None:
+        return {}
+    if release_id is not None and snapshot.manifest is not None:
+        try:
+            physical_release_id = json.loads(snapshot.manifest).get("release_id")
+        except (json.JSONDecodeError, AttributeError) as exc:
+            raise RefusedRow("Store manifest.json is not an object with a release_id") from exc
+        if not isinstance(physical_release_id, str) or not physical_release_id:
+            raise RefusedRow("Store manifest.json has no release_id")
+        # The path can already hold a later publication. Its measurements are
+        # absent for the registered release this Catalog row represents, not
+        # values to relabel under the earlier release_id (#627, #616).
+        if physical_release_id != release_id:
+            return {}
+    measurements: dict[str, dict[str, Any]] = {}
+    try:
+        text = snapshot.analyses.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RefusedRow("Store analyses.tsv is not UTF-8") from exc
+    for row in csv.DictReader(io.StringIO(text, newline=""), delimiter="\t"):
+        analysis_id = (row.get("analysis_id") or "").strip()
+        if not analysis_id:
+            raise RefusedRow("Store analyses.tsv has a row without an analysis_id")
+        if analysis_id in measurements:
+            raise RefusedRow(f"Store analyses.tsv has duplicate analysis_id {analysis_id!r}")
+        measurements[analysis_id] = {
+            column: _typed(analysis_id, column, kind, row.get(column), source="Store analyses.tsv")
+            for column, kind in STORE_ANALYSIS_COLUMNS.items()
+        }
+        for column, allowed in PHYSICAL_MANIFEST_COLUMNS.items():
+            if column not in row:
+                continue
+            cell = (row.get(column) or "").strip()
+            if cell and cell not in allowed:
+                raise RefusedRow(f"Store analyses.tsv gives {analysis_id} {column} {cell!r}, not one of {sorted(allowed)}")
+            measurements[analysis_id][column] = cell or None
+    return measurements
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
@@ -178,6 +274,13 @@ def _store_facts(observed: Mapping[str, Any]) -> dict[str, Any]:
     return {**{key: None if flag is None else int(flag) for key, flag in flags.items()}, "n_top_hits": counts}
 
 
+def _published_completion_state(bundle: release_bundle.Bundle) -> str:
+    try:
+        return release_bundle.published_completion_state(bundle)
+    except ValueError as exc:
+        raise RefusedRow(f"Validation Record: {exc}") from exc
+
+
 def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tuple:
     release, validation = bundle.release, bundle.validation or {}
     environment = _mapping(validation.get("build_environment"))
@@ -189,7 +292,10 @@ def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tu
         "superseded_by": bundle.superseded_by,
         "access_posture": release.get("access_posture"),
         "layout": bundle.layout,
-        "completion_state": bundle.completion_state,
+        # The Store users can query, from its Validation Record, never build.yaml's
+        # declaration: a release that completes its own Store declares
+        # `reference_completed` while its Observed-Only Store is served (#307, stores#611).
+        "completion_state": _published_completion_state(bundle),
         # opengwasdb's values, stored as reported; null until opengwasdb#294.
         "reference_assembly": observed.get("reference_assembly"),
         # The release's own declaration, never the builder's report (#341):
@@ -208,6 +314,7 @@ def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tu
         "accepted_at": release.get("accepted_at"),
         "validated_at": validation.get("validated_at"),
         "notes": release.get("notes"),
+        "release_id": release_bundle.registered_release_id(bundle),
     }
     row = []
     for column, kind in STORE_COLUMNS.items():
@@ -244,7 +351,8 @@ def outcome_type(stored_effect_scale: str | None, sample_size_kind: str | None) 
     SD units. Continuous for `sd` with any other sample size kind: a `total`
     sample size or a `variant_level` one, because standardised units do not
     depend on the sample size's granularity (#362). None for every other pair,
-    including a blank, rather than a guess.
+    including a blank, rather than a guess: `source_units` too, which may be a
+    yes/no trait analysed as 0/1 (ADR 0047).
     """
     if sample_size_kind == "case_control" or stored_effect_scale == "log_or":
         return "binary"
@@ -266,31 +374,95 @@ def trait_class(context: str | None, tissue: str | None, trait_chr: str | None) 
     return "molecular" if any(value is not None for value in (context, tissue, trait_chr)) else "phenotype"
 
 
-def _analysis_row(bundle: release_bundle.Bundle, row: Mapping[str, str], listed: bool) -> tuple:
+def effect_scale_notes(bundle: release_bundle.Bundle) -> dict[str, str]:
+    """What each Analysis's stored scale means, by id, where the Validation Record's effect-scale
+    corrections say more than its code: the latest correction of an Analysis that divided it by the SD
+    its own SEs imply (`divide_sd`) makes it `bundle.DIVIDE_SD_WORDS`, never the trait's
+    own SD (#643). An Analysis read from a copy that `z_to_beta` repaired is
+    `bundle.Z_TO_BETA_WORDS`, from the bundle's record of its repaired copies, which holds the rows as
+    they stand. Read from those records, never from the cells, which a Store with a source SD of the
+    same method would share."""
+    repairs = bundle.root / release_bundle.SOURCE_REPAIRS_SIDECAR
+    notes = (dict.fromkeys(release_bundle.z_to_beta_ids(*release_bundle.read_sidecar_rows(repairs)),
+                           release_bundle.Z_TO_BETA_WORDS) if repairs.is_file() else {})
+    entries = _mapping(bundle.validation).get(release_bundle.EFFECT_SCALE_HISTORY)
+    if entries is None:
+        return notes
+    if not isinstance(entries, list) or not all(isinstance(e, Mapping) for e in entries):
+        raise RefusedRow(f"validation.yaml's {release_bundle.EFFECT_SCALE_HISTORY} is not a list of corrections")
+    latest: dict[str, str] = {}
+    for entry in entries:
+        for item in entry.get("rescaled") or []:
+            if not (isinstance(item, Mapping) and isinstance(item.get("analysis_id"), str)
+                    and isinstance(item.get("basis"), str)):
+                raise RefusedRow(f"validation.yaml's {release_bundle.EFFECT_SCALE_HISTORY} holds a rescaled Analysis "
+                                 f"without an analysis_id and basis: {item!r:.120}")
+            # Neither moves the scale: one corrects a recorded N, the other says what the effect is.
+            if item["basis"] not in ("sample_size_only", "labels_only"):
+                latest[item["analysis_id"]] = item["basis"]
+    return {**{aid: release_bundle.DIVIDE_SD_WORDS for aid, basis in latest.items() if basis == "divide_sd"},
+            **notes}
+
+
+def _analysis_row(
+    bundle: release_bundle.Bundle,
+    row: Mapping[str, str],
+    listed: bool,
+    store_measurements: Mapping[str, Any],
+    notes: Mapping[str, str],
+    tables: licences.Tables,
+    descriptions: reviewed.Descriptions,
+) -> tuple:
     analysis_id = (row.get("analysis_id") or "").strip()
     values = {
         column: _typed(analysis_id, column, kind, row.get(column))
         for column, kind in MANIFEST_COLUMNS.items()
     }
+    values.update({column: store_measurements.get(column) for column in STORE_ANALYSIS_COLUMNS})
+    # The built release decides these; its table overrides the manifest when it has the column (#618).
+    values.update({column: store_measurements[column] for column in PHYSICAL_MANIFEST_COLUMNS
+                   if column in store_measurements})
     from_source = values["analysis_label"] is None and values["source_label"] is not None
     if from_source:
         values["analysis_label"] = values["source_label"]
+    label, label_source = descriptions.label(bundle.store_id, analysis_id, values["analysis_label"])
+    mixture = descriptions.ancestry.get((bundle.store_id, analysis_id))
     values.update(
         id=f"{bundle.store_id}:{analysis_id}",
         store_id=bundle.store_id,
         analysis_id=analysis_id,
         status=bundle.status,
         listed=int(listed),
-        label_from_source=int(from_source),
+        analysis_label=label,
+        label_source=label_source,
+        # A reviewed label is curated, whatever it replaces.
+        label_from_source=int(from_source and label_source != reviewed.FROM_TABLE),
+        ancestry_groups=mixture.groups if mixture else None,
+        assigned_ancestry_share=mixture.share if mixture else None,
         outcome_type=outcome_type(values["stored_effect_scale"], values["sample_size_kind"]),
         ancestry_category=ancestry_category(values["assigned_ancestry"], values["source_ancestry_label"]),
         trait_class=trait_class(values["context"], values["tissue"], values["trait_chr"]),
+        effect_scale_note=notes.get(analysis_id),
     )
+    # The study is the source's id, which the tables are keyed by; a row without one is its own.
+    shown = tables.resolve(values["license"], values["source_analysis_id"] or analysis_id)
+    values.update(license=shown.license, license_commercial_use=shown.commercial_use, license_source=shown.source)
     return tuple(values[column] for column in ANALYSIS_COLUMNS)
 
 
-def _typed(analysis_id: str, column: str, kind: str, cell: str | None) -> Any:
-    """A manifest cell as its column's type; empty or absent is NULL, never 0 or ''."""
+#: No licence tables: every row's licence is its own cell, with no commercial use.
+NO_LICENCE_TABLES = licences.Tables({}, {}, {}, ())
+
+
+def _text(row: Mapping[str, str], column: str) -> str | None:
+    """A text cell as the catalog holds it: stripped, None when empty or absent."""
+    return (row.get(column) or "").strip() or None
+
+
+def _typed(
+    analysis_id: str, column: str, kind: str, cell: str | None, *, source: str = "analyses.tsv"
+) -> Any:
+    """A table cell as its column's type; empty or absent is NULL, never 0 or ''."""
     if cell is None or not cell.strip():
         return None
     text = cell.strip()
@@ -298,7 +470,7 @@ def _typed(analysis_id: str, column: str, kind: str, cell: str | None) -> Any:
         return text
     if text == "NaN" and column in NAN_IS_ABSENT:
         return None
-    where = f"analyses.tsv row {analysis_id!r}: {column} {text!r}"
+    where = f"{source} row {analysis_id!r}: {column} {text!r}"
     try:
         number = Decimal(text)
     except InvalidOperation:

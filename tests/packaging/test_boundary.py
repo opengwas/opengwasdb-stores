@@ -51,10 +51,12 @@ RESOLUTION_AREA_NAMES = re.compile(r"resolution[_ -]?(root|area|receipt)", re.IG
 # is the contract's Increment Bundle half (ADR 0045, #546): `bundle.check`
 # applies it, the emit writes an increment against it, and the increment route
 # folds one by it. The atomic directory exchange is a shared filesystem
-# primitive for Manifest Generation and Increment publication (#560).
+# primitive for Manifest Generation and Increment publication (#560). `licences`
+# reads each study's licence table (#647), which generation writes `license` from
+# and the Analysis Catalog shows, so both read one reader.
 CONTRACT_AND_SHARED_LAYOUT = {
     "ogstores", "ogstores.bundle", "ogstores.increment", "ogstores.paths", "ogstores.index", "ogstores.engine",
-    "ogstores.directory_exchange",
+    "ogstores.directory_exchange", "ogstores.licences",
 }
 
 
@@ -62,7 +64,8 @@ CONTRACT_AND_SHARED_LAYOUT = {
 # and the registry layout, and nothing else of `ogstores`. Nothing imports it, so
 # it can move to the API's repository.
 CATALOG_PACKAGE = "analysis_catalog"
-CATALOG_OGSTORES_SURFACE = {"ogstores", "ogstores.bundle", "ogstores.paths"}
+# And the licence tables' reader, stdlib only, for each row's licence and commercial use (#647).
+CATALOG_OGSTORES_SURFACE = {"ogstores", "ogstores.bundle", "ogstores.paths", "ogstores.licences"}
 # It also reads the LD Store Registry's records for its `ld_resources` table (#537, ADR 0042):
 # the index's one list of rows (`ld_registry.index.resource_rows`), the record loader's errors and the
 # column types (`ld_registry.rows.COLUMN_TYPES`). Of the panel reader it takes one function for its
@@ -422,6 +425,23 @@ class LdStoreRegistryBoundaryTest(unittest.TestCase):
                 f"{relative}: imports {m}"
                 for m in imported_modules(path.read_text(encoding="utf-8"))
                 if m.split(".")[0] == "ld_registry"
+            ]
+        self.assertEqual(offenders, [], "\n".join(offenders))
+
+    def test_the_ld_store_registry_never_imports_manifest_generation(self) -> None:
+        """`manifest_generation` imports only from a checkout; `ld_registry` must not need one.
+
+        og-dev-hub installs `ogstores` and `ld_registry` from git to read the LD Store Registry,
+        and `manifest_generation` refuses to import from such a copy. #576 took `ACCESS_POSTURES`
+        from `manifest_generation.release_config`, and every installed reader stopped importing.
+        """
+        offenders = []
+        for path in sorted((REPO_ROOT / "src" / "ld_registry").rglob("*.py")):
+            relative = path.relative_to(REPO_ROOT)
+            offenders += [
+                f"{relative}: imports {m}"
+                for m in imported_modules(path.read_text(encoding="utf-8"))
+                if m.split(".")[0] == "manifest_generation"
             ]
         self.assertEqual(offenders, [], "\n".join(offenders))
 

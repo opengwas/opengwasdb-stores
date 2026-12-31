@@ -73,8 +73,8 @@ class TestIndexedSubsetResource(unittest.TestCase):
             "location": str(self.alid),
             "row_count": 3,
             "checksums": {
-                "alid_sha256": hashlib.sha256(ALID_BYTES).hexdigest(),
-                "alid_bytes": len(ALID_BYTES),
+                "cpra_sha256": hashlib.sha256(ALID_BYTES).hexdigest(),
+                "cpra_bytes": len(ALID_BYTES),
             },
         }
         document.update(overrides)
@@ -136,7 +136,7 @@ class TestIndexedSubsetResource(unittest.TestCase):
         # A declared byte size / row count that disagrees with the file.
         self.alid.write_bytes(ALID_BYTES)
         for overrides in (
-            {"checksums": {"alid_sha256": hashlib.sha256(ALID_BYTES).hexdigest(), "alid_bytes": 1}},
+            {"checksums": {"cpra_sha256": hashlib.sha256(ALID_BYTES).hexdigest(), "cpra_bytes": 1}},
             {"row_count": 99},
         ):
             self.write_resource(**overrides)
@@ -177,8 +177,8 @@ class TestIndexedSubsetRuntimeGate(unittest.TestCase):
                     "location": str(self.alid),
                     "row_count": 3,
                     "checksums": {
-                        "alid_sha256": hashlib.sha256(ALID_BYTES).hexdigest(),
-                        "alid_bytes": len(ALID_BYTES),
+                        "cpra_sha256": hashlib.sha256(ALID_BYTES).hexdigest(),
+                        "cpra_bytes": len(ALID_BYTES),
                     },
                 }
             ),

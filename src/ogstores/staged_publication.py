@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping
 
-from ogstores import bundle, engine, paths, register, run
+from ogstores import amendment, bundle, engine, paths, register, run
 from ogstores.plan import REGISTER_STEPS
 
 #: What an interrupted publication left: nothing (`ROLLED_BACK`), a marker the
@@ -171,20 +171,17 @@ def refuse_leftovers(
     *,
     staged: Path | None = None,
     action: str = "publishing a staged copy",
+    partial_judged_by_caller: bool = False,
 ) -> None:
     """Refuse what a killed run or an unfinished completion left beside the Store, naming the remedy.
 
     One owner for both routes. A records snapshot is reported first, with the
     `.partial` release a killed publication of a staged release leaves beside
     it (moving it back to `staged`), so neither hides the other. `refuse` makes
-    the route's own exception from the message. Nothing is written.
-
-    A completion's start record alone is not one: a completion that failed, or
-    was killed, before it claimed a checkpoint (a 0.3.x Hybrid keeps none)
-    leaves only the record, and there is nothing to resume. It is read only
-    beside a checkpoint (`run.resume_argv_for_completion`) and overwritten by
-    the next start, so it is a consumer's to ignore, not a run's to clean up:
-    a killed process cleans up nothing (#599).
+    the route's own exception from the message. Nothing is written. A caller
+    that can tell its own staged copy from another run's
+    (`partial_judged_by_caller`, an Increment's splice, #647) judges the
+    `.partial` itself.
     """
     partial = paths.partial_store_path(store_id, root=root)
     snapshots = run.pending_force_snapshots(store_id, root)
@@ -201,9 +198,10 @@ def refuse_leftovers(
         )
     for leftover, what in (
         (paths.publication_marker(store_id, root=root), "a publication no run finished"),
-        (partial, "a staged copy no run is publishing"),
+        *(() if partial_judged_by_caller else ((partial, "a staged copy no run is publishing"),)),
         (paths.backup_store_path(store_id, root=root), "a replaced Store no publication finished"),
         (paths.completion_checkpoint_path(store_id, root=root), "an unfinished completion's checkpoint"),
+        (paths.completion_start_path(store_id, root=root), "an unfinished completion's start record"),
     ):
         if os.path.lexists(leftover):
             raise refuse(
@@ -250,7 +248,7 @@ def _publish(s: Staging) -> None:
         raise
     try:
         if s.finish is None:
-            register.complete_publication(s.store_id, s.root)
+            register.complete_publication(s.store_id, s.root, by=register.BY_OWN_RUN)
         else:
             s.finish()
     except KeyboardInterrupt as exc:
@@ -275,26 +273,32 @@ def republication(
     blocks: Mapping[str, Any],
     carried_validation: Mapping[str, Any] | None = None,
     carried_register: Mapping[str, Any] | None = None,
+    resolves: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """The new Validation Record and `publication.json` of a Store republished over its predecessor.
 
     The record is `register`'s shape (`build_validation_record`): this run's
     verdict, the replaced record's `acceptance`, and the archive the old
     release goes to, then the `carried` blocks of the replaced records that
-    are not already set, then the mode's `blocks`, in both records.
+    are not already set, then the mode's `blocks`, in both records. A
+    `recompletion` block always stays, as the build record it explains does.
 
     `status` is `validate`'s verdict, which stays `checks.store`. Where the
     engine that wrote the Store is not the one that resolved its Analyses, the
     record gains `register`'s resolver-mismatch warning and a passing verdict
     becomes `passed_with_warnings`: the one place the rule is applied for the
-    staged routes, as `register_release` applies it for a run.
+    staged routes, as `register_release` applies it for a run. A route whose
+    producer resolves nothing (`resolves=False`: an effect-scale correction)
+    is exempt, and the replaced record's own warning is what it carries.
     """
     store_id = b.store_id
     archive = paths.replaced_dir(store_id, stamp, root=root)
     previous = b.validation if isinstance(b.validation, Mapping) else {}
     acceptance = register.acceptance_evidence(previous)
     checks_store = status
-    mismatch = register.resolver_mismatch(acceptance, wrote_store)
+    # A producer that resolves nothing (an effect-scale correction, ``resolves=False``) gets no warning to
+    # regenerate the candidate under its engine: that advice is the build's, whose own warning is carried.
+    mismatch = register.resolver_mismatch(acceptance, wrote_store) if resolves else None
     if mismatch is not None:
         warnings = [*warnings, mismatch]
         if status == "passed":
@@ -329,6 +333,8 @@ def republication(
         for key, value in (carried or {}).items():
             if key not in record and key not in blocks:
                 record[key] = value
+        if amendment.RECOMPLETION_BLOCK in previous:
+            record.setdefault(amendment.RECOMPLETION_BLOCK, previous[amendment.RECOMPLETION_BLOCK])
         record.update(blocks)
     marker = register.build_publication_marker(
         store_id=store_id,

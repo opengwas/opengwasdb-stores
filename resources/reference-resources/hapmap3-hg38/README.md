@@ -1,126 +1,111 @@
 # hapmap3-hg38
 
-The maintained HapMap3 GRCh38 variant list used as the build input for the
-default `hm3` Indexed Variant Subset (epic
-[opengwas/opengwasdb-stores#214](https://github.com/opengwas/opengwasdb-stores/issues/214),
-ticket [#208](https://github.com/opengwas/opengwasdb-stores/issues/208)).
+The maintained HapMap3 GRCh38 variant list: the build input of the default `hm3`
+Indexed Variant Subset of every Dense and Hybrid 0.4.0 Store Release (epic
+[#214](https://github.com/opengwas/opengwasdb-stores/issues/214), tickets
+[#208](https://github.com/opengwas/opengwasdb-stores/issues/208) and
+[#607](https://github.com/opengwas/opengwasdb-stores/issues/607)).
 
 It is a `kind: variant_list` Reference Resource: the large data lives outside
-Git under the configured reference root, and `resource.yaml` records what it is,
-where it came from, how many rows it has, and the checksums of the exact bytes.
+Git under the reference root (ADR 0015), and `resource.yaml` records what it is,
+where it came from, how many rows it has, the checksums of the exact bytes, and
+the count of every source rsid not carried across, by reason.
 
 ```text
 /data/opengwasdb/reference/hapmap3-hg38/
-  hm3.grch38.alid.txt   1,206,903 canonical ALIDs; SHA-256 4a7c82aa…
-  w_hm3.snplist.gz      unmodified LDSC source snapshot; MD5 153ecc2b…
+  hm3.grch38.cpra.txt          1,216,321 CPRAs; SHA-256 16fea626…
+  hm3.grch38.cpra.counts.json  the derivation's report (= provenance.json here)
+  w_hm3.snplist.gz             unmodified LDSC source snapshot; MD5 153ecc2b…
+  hm3.grch38.alid.txt          the 0.3.0 ALID list; named by no declaration
 ```
-
-Nothing in this directory is an artifact store: neither the 18.9 MB list nor the
-5.2 MB source is tracked in the repository (ADR 0015).
 
 ## The list
 
-One canonical ALID per nonblank line, in coordinate order:
+One CPRA per line, `chrom:pos:REF:ALT` as ogquery's `parse_cpra` requires it
+(the 25 primary contigs, no `chr` prefix, REF the GRCh38 Byte Genome's base), in
+the Variant Table's order:
 
 ```text
-1:817186:A:G
+1:817186:G:A
 1:817341:A:G
 ...
-8_KI270821v1_alt:559250:G:T
 ```
 
-`variant_id_convention` is the one `opengwasdb` canonicalises to: `chr:pos:a1:a2`
-with `a1 = min(allele1, allele2)` alphabetically first and no `chr` prefix.
-GRCh38 alt contigs (`7_KI270803v1_alt`, `8_KI270821v1_alt`) are canonical labels
-and are included; the list is autosome-and-alt-contig only because HapMap3 is,
-not because a filter here dropped sex chromosomes.
+That is what `opengwasdb build-indexed-subset --variant-list` reads for a 0.4.0
+Store (`layouts/dense/indexed_subsets.py`, `_variant_list_identity`).
 
-## Provenance and the reconciliation balance
+## Derivation
 
-The source is the canonical LDSC HapMap3 SNP list (`w_hm3.snplist.gz`, columns
-`SNP A1 A2`, 1,217,311 rsIDs), mirrored from
-`https://zenodo.org/api/records/7773502/files/w_hm3.snplist.gz/content` and
-recorded by publisher MD5 `153ecc2bcfa740afafe656e6a384d769`.
+`tools/reference-resources/hapmap3-hg38/build_hm3_cpra.py` derives it from the
+LDSC HapMap3 list (`w_hm3.snplist.gz`, `SNP A1 A2`, 1,217,311 rsids) through the
+dbSNP 157 CPRA → rsid table (`reference/dbsnp/157/derived/cpra-rsids-v4b`) and the
+GRCh38 Byte Genome (`reference/grch38/GRCh38.primary.bytes`), the pair every 0.4.0
+build pins. Each rsid, followed through dbSNP's merges, is placed by the table;
+at each placement ogquery's `to_cpra` forms the CPRA from A1/A2 against the Byte
+Genome (the allele the genome carries is REF; a complement is never tried), and
+the CPRA is kept only where dbSNP names it by that rsid. It runs in about two
+minutes:
 
-The ALID list is the **allele-safe rsID resolution of that list against the
-OGS-00009 GRCh38 Store Variant Table**, performed by the sibling benchmark
-script `benchmarks/benchmark_indexed_subset.py` (`read_hapmap3` →
-`resolve_hapmap3` → `write_alid_list`) at revision `a36ea78`, delivered by
-opengwas/opengwasdb#269/#270. `opengwasdb build-indexed-subset --variant-list`
-does **not** derive ALIDs from rsIDs; it accepts the resulting already-canonical
-list. The list is therefore not a pure function of the source file: a variant
-whose rsID has no allele-compatible row on that axis has no ALID here and is not
-invented.
+```sh
+pixi run python tools/reference-resources/hapmap3-hg38/build_hm3_cpra.py \
+    --output /data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.cpra.txt \
+    --counts /data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.cpra.counts.json
+```
 
-| step | count |
+| | rsids |
 |---|---:|
-| rsIDs requested | 1,217,311 |
-| absent from the OGS-00009 axis | 10,385 |
-| allele-incompatible with the axis | 23 |
-| **resolved ALIDs (= maintained `row_count`)** | **1,206,903** |
+| source | 1,217,311 |
+| **named (= `row_count`)** | **1,216,321** |
+| absent from dbSNP 157 | 98 |
+| off the primary contigs (dbSNP places them only on alt/patch contigs) | 23 |
+| several allele-compatible CPRAs | 0 |
+| allele disagreement (neither A1 nor A2 is GRCh38's base at dbSNP's site) | 869 |
 
-`multiple_store_rows` = 2,743 counts rsIDs that resolved to an allele-compatible
-row among several Store rows sharing the rsID (an rsID with more than one
-allele-compatible row is refused by the resolver, not guessed); they are
-resolved, not dropped, so the balance is
-`1,217,311 − 10,385 − 23 = 1,206,903`. The reconciliation is recorded in
-`resource.yaml:derivation` and `provenance.json`, transcribed from the
-independent #267 benchmark
-(`opengwasdb docs/benchmark-output/opengwasdb_267_indexed_subset_benchmark.json`,
-`input.counts_reconciled`).
+`1,216,321 + 98 + 23 + 0 + 869 = 1,217,311`. 224 named rsids were reached through
+a dbSNP merge. Of the 869 allele disagreements, 867 are strand flips: the
+complemented HapMap3 alleles give the CPRA dbSNP names by the rsid. They sit in
+regions GRCh38 reverses relative to the builds HapMap3 was called on (chromosome
+10: 243, 15: 180, 1: 161, 7: 104). ADR 0108 §4 never complements, so they are
+counted rather than carried across. `provenance.json` lists every dropped rsid.
 
-The maintained list is byte-for-byte the 1,206,903-row list benchmarked in
-opengwas/opengwasdb#262/#267. The declared `alid_sha256` is over those exact
-bytes; if the list ever deliberately changes, a new checksum and fresh
-reconciliation counts must be recorded together.
+### Against the 0.3.0 ALID list
+
+The 0.3.0 list had 1,206,903 ALIDs, with 10,385 rsids absent. It resolved each
+rsid against one Store's axis (OGS-00009), not against dbSNP, so a variant that
+Store lacked had no ALID. This list does not depend on a Store, so a Store that
+lacks a variant reports it as the ordinary "absent" count `build-indexed-subset`
+records. Compared as unordered allele pairs, 1,205,953 variants are in both
+lists. 10,368 are new, almost all of them the 10,385 the OGS-00009 axis lacked.
+950 of the old ALIDs are gone: the 144 on alt contigs (no CPRA exists off the
+primary contigs) and about 806 strand-flipped sites, which the 0.3.0 axis carried
+in the source's orientation.
 
 ## Verify a local copy
 
 ```sh
-pixi run python tools/reference-resources/hapmap3-hg38/verify_hm3_resource.py
+pixi run python tools/reference-resources/hapmap3-hg38/verify_hm3_resource.py --require-source
 ```
 
-The verifier refuses loudly — naming the path and line number — when the list is
-missing, malformed, duplicated, non-canonical, the wrong length, or does not
-match the declared SHA-256, and when the declared source checksum or the rsID
-reconciliation does not balance. It applies the pinned `opengwasdb`
-`parse_canonical_alid` round-trip, so it reads the same canonical-ALID rule the
-consumer does; `chr1:…`, `23:…`, lower-case alleles and unsorted allele pairs are
-all non-canonical. It exits `0` with a one-line summary on success and `2` on
-refusal.
+The verifier refuses loudly, naming the path and line, when the list is missing,
+malformed, duplicated, not normal CPRAs, the wrong length, or does not match the
+declared SHA-256. It also refuses when the source checksum or the reconciliation
+does not balance. It applies ogquery's `parse_cpra`, the parse the engine applies.
+It exits `0` with a one-line summary on success and `2` on refusal.
 
-Useful options:
+## Consumer contract
 
-```sh
-# a copy held elsewhere, before moving it into place
-... verify_hm3_resource.py --alid-file /path/to/hm3.grch38.alid.txt
-
-# require the LDSC source snapshot to be present and matching too
-... verify_hm3_resource.py --require-source
-```
-
-## Consumer contract for #209+
-
-`opengwas/opengwasdb-stores#209` resolves this declaration and passes it to
-`opengwasdb build-indexed-subset`:
+`default_hm3_declaration` (`src/manifest_generation/indexed_subsets.py`) and the
+runtime check (`ogstores.resources`) read this declaration:
 
 ```text
 resource_id            hapmap3-hg38
-kind                   variant_list
-location               /data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.alid.txt
+location               /data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.cpra.txt
 genome_build           GRCh38   ->  --reference-assembly GRCh38
-row_count              1206903
-checksums.alid_sha256  4a7c82aa625a006ff437dcaa2769b00e056413d54c72e98f7378327c69513398
+row_count              1216321
+checksums.cpra_sha256  16fea6269868f865ef6e610cde9cabdabdc2d8fc03aa354dde4df58b5c2eebba
 ```
 
-A plan declares the subset name `hm3` and reads the ALID path and reference
-assembly from the resource rather than hard-coding either. A Store axis that
-lacks some of these ALIDs is the ordinary "absent from the axis" case the subset
-builder counts and records; it does not change this list.
-
-Consuming this resource needs an `opengwasdb` runtime that provides
-`build-indexed-subset` (opengwas/opengwasdb#264–#271). The repository's tracked
-current-format runtime now provides it (stores#218; `opengwasdb 0.3.0`,
-revision `4e92256`), so the supported release entry point needs no `PATH`
-overlay. The entry point still probes for the command and refuses loudly when
-the runtime does not provide it; see [docs/runtime.md](../../../docs/runtime.md).
+On a reflinked copy of OGS-00015's 0.4.0 Store, `opengwasdb build-indexed-subset`
+(v0.36.0) accepted the list: requested 1,216,321, resolved 1,130,626, absent
+85,695, overflow-only 0, in 49 s. An independent count of the Store's
+`variants.tsv.gz` `cpra` column found the same 1,130,626.

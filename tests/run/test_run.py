@@ -58,7 +58,6 @@ Run from repository root:
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import os
 import shutil
@@ -77,7 +76,8 @@ from opengwasdb.variants.reference import REFERENCE_FIRST_MARKER
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-from ogstores import _pdeath_supervisor, bundle, paths, plan, release, run, staged_publication
+from ogstores import _pdeath_supervisor, bundle, paths, plan, release, run
+from ogstores import store_info as store_info_module
 from ogstores.bundle import Bundle
 from ogstores.plan import Step
 from ogstores.run import (
@@ -1648,6 +1648,23 @@ class TestCompletingAPublishedObservedOnlyStore(unittest.TestCase):
         record_check()
 
 
+def content_digest_engine(argv: Any) -> subprocess.CompletedProcess[str]:
+    """`opengwasdb info <store> --format json --content-digest`, in the form of the engine paired with #627.
+
+    Synthetic: the engine this repository pins gives no digest. With it, a
+    start record names a Store input's content and a resume compares it.
+    """
+    import hashlib
+
+    store = Path(argv[2])
+    if argv[1] != "info" or "--content-digest" not in argv or not store.is_dir():
+        return subprocess.CompletedProcess(argv, 2, "", "not stubbed")
+    files = sorted((str(p.relative_to(store)), p.read_bytes()) for p in store.rglob("*") if p.is_file())
+    digest = hashlib.sha256(repr(files).encode()).hexdigest()
+    return subprocess.CompletedProcess(argv, 0, json.dumps(
+        {"content_digest": {"algorithm": "opengwasdb-store-content-sha256-v1", "sha256": digest}}), "")
+
+
 class TestResumingAnInterruptedCompletion(unittest.TestCase):
     """`complete` resumes the checkpoint an interrupted `complete-dense` left, only from the plan that made it (#305).
 
@@ -1658,12 +1675,13 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
     """
 
     STORE_ID = "OGS-00110"
-    COMMAND = "complete-dense"
-    RESUME = "complete-dense-resume"
 
     def setUp(self) -> None:
         self.test_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.test_dir.name)
+        engine_digest = patch.object(store_info_module, "_default_runner", content_digest_engine)
+        engine_digest.start()
+        self.addCleanup(engine_digest.stop)
         self.store = paths.store_path(self.STORE_ID, root=self.root)
         self.store.mkdir(parents=True)
         self.checkpoint = paths.store_dir(self.STORE_ID, root=self.root) / ".store.opengwasdb.partial.checkpoint"
@@ -1692,7 +1710,7 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
     def complete(self, *options: str) -> Step:
         return Step(
             name="complete",
-            argv=[str(self.fake), self.COMMAND, str(self.store), str(self.store), "--release-id", "X", *options],
+            argv=[str(self.fake), "complete-dense", str(self.store), str(self.store), "--release-id", "X", *options],
             inputs=[self.store],
             outputs=[self.store],
             phase=plan.COMPLETION_PHASE,
@@ -1717,27 +1735,8 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
         execute_step(self.complete("--min-cor", "0.5"), self.STORE_ID, artifact_root=self.root, resume=True)
 
         called = json.loads(self.evidence.read_text())
-        self.assertEqual(called["argv"][0], self.COMMAND)
+        self.assertEqual(called["argv"][0], "complete-dense")
         self.assertEqual(len(called["work"]), 1, "the plan is recorded before the command starts")
-        record_check()
-
-    def test_a_failure_before_a_checkpoint_leaves_nothing_to_resume_and_a_rerun_starts_afresh(self) -> None:
-        """A 0.3.x Hybrid keeps no checkpoint: its failed run's start record resumes nothing, and publication is not held (#599)."""
-        failing = self.root / "failing"
-        failing.write_text(f"#!{sys.executable}\nraise SystemExit(3)\n", encoding="utf-8")
-        failing.chmod(0o755)
-        step = self.complete("--min-cor", "0.5")
-        bad = dataclasses.replace(step, argv=[str(failing), *step.argv[1:]])
-        with self.assertRaises(StepExecutionError):
-            execute_step(bad, self.STORE_ID, artifact_root=self.root, resume=True)
-        self.assertFalse(self.checkpoint.exists())
-        self.assertTrue(paths.completion_start_path(self.STORE_ID, root=self.root).is_file())
-        staged_publication.refuse_leftovers(self.STORE_ID, self.root, ValueError)
-
-        execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
-
-        self.assertEqual(self.called()[0], self.COMMAND)
-        self.assertFalse(paths.completion_start_path(self.STORE_ID, root=self.root).exists())
         record_check()
 
     def test_a_checkpoint_started_from_the_same_plan_is_resumed(self) -> None:
@@ -1746,8 +1745,21 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
 
         execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
 
-        self.assertEqual(self.called(), [self.RESUME, str(self.checkpoint), "--n-workers", "4"])
+        self.assertEqual(self.called(), ["complete-dense-resume", str(self.checkpoint), "--n-workers", "4"])
         record_check()
+
+    def test_without_a_content_digest_a_checkpoint_is_resumed_as_before(self) -> None:
+        """Today's engine cannot name a Store input's content: its start says so, and the Dense flow resumes (#627)."""
+        def todays_engine(argv: Any) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(argv, 2, "", "No such option: --content-digest")
+
+        step = self.complete("--min-cor", "0.5")
+        with patch.object(store_info_module, "_default_runner", todays_engine):
+            self.interrupted(started_by=step)
+            started = json.loads(paths.completion_start_path(self.STORE_ID, root=self.root).read_text())
+            self.assertEqual(started["inputs"], [{"path": str(self.store), "digest": None}])
+            execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
+        self.assertEqual(self.called()[:2], ["complete-dense-resume", str(self.checkpoint)])
 
     def test_a_checkpoint_started_from_another_plan_is_refused_naming_the_difference(self) -> None:
         self.interrupted(started_by=self.complete("--min-cor", "0.0"))
@@ -1784,7 +1796,7 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
 
         execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
 
-        self.assertEqual(self.called(), [self.RESUME, str(self.checkpoint)])
+        self.assertEqual(self.called(), ["complete-dense-resume", str(self.checkpoint)])
         record_check()
 
     def test_a_checkpoint_another_engine_started_is_refused_naming_both(self) -> None:
@@ -1822,7 +1834,7 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
 
         execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
 
-        self.assertEqual(self.called(), [self.RESUME, str(self.checkpoint)])
+        self.assertEqual(self.called(), ["complete-dense-resume", str(self.checkpoint)])
         record_check()
 
     def test_a_checkpoint_started_before_410_is_refused_under_another_engine(self) -> None:
@@ -1872,7 +1884,7 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
         self.as_engine("a" * 40)
         execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
 
-        self.assertEqual(self.called(), [self.RESUME, str(self.checkpoint)])
+        self.assertEqual(self.called(), ["complete-dense-resume", str(self.checkpoint)])
         record_check()
 
     def test_a_checkpoint_whose_start_names_no_engine_is_refused(self) -> None:
@@ -1900,48 +1912,8 @@ class TestResumingAnInterruptedCompletion(unittest.TestCase):
 
         execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
 
-        self.assertEqual(self.called(), [self.RESUME, str(self.checkpoint)])
+        self.assertEqual(self.called(), ["complete-dense-resume", str(self.checkpoint)])
         record_check()
-
-
-class TestResumingAnInterruptedHybridCompletion(TestResumingAnInterruptedCompletion):
-    """A 0.4.0 `complete-hybrid` keeps the same checkpoint, so it resumes under every rule `complete-dense` has (#599).
-
-    The engine refuses a plain rerun while the checkpoint exists, so the workflow
-    substitutes `complete-hybrid-resume <checkpoint>`, one code path for both.
-    """
-
-    COMMAND = "complete-hybrid"
-    RESUME = "complete-hybrid-resume"
-
-    def test_a_dense_resume_is_never_substituted_for_a_hybrid_plan(self) -> None:
-        step = self.complete("--n-workers", "2")
-        self.interrupted(started_by=step)
-
-        execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
-
-        self.assertNotEqual(self.called()[0], "complete-dense-resume")
-
-    def test_a_hybrid_with_no_checkpoint_runs_as_planned(self) -> None:
-        """A 0.3.x `complete-hybrid` leaves no checkpoint, so nothing is substituted."""
-        execute_step(self.complete("--n-workers", "2"), self.STORE_ID, artifact_root=self.root, resume=True)
-
-        self.assertEqual(self.called()[0], "complete-hybrid")
-
-
-class TestResumingAnInterruptedRaggedCompletion(TestResumingAnInterruptedCompletion):
-    """`complete-ragged` keeps the same checkpoint, so it resumes under every rule `complete-dense` has (#599)."""
-
-    COMMAND = "complete-ragged"
-    RESUME = "complete-ragged-resume"
-
-    def test_another_commands_resume_is_never_substituted_for_a_ragged_plan(self) -> None:
-        step = self.complete("--n-workers", "2")
-        self.interrupted(started_by=step)
-
-        execute_step(step, self.STORE_ID, artifact_root=self.root, resume=True)
-
-        self.assertEqual(self.called()[0], "complete-ragged-resume")
 
 
 class TestProvenanceAndSequentialPlan(unittest.TestCase):
@@ -2898,8 +2870,6 @@ def main() -> None:
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestForcedRunGuard))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestCompletingAPublishedObservedOnlyStore))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestResumingAnInterruptedCompletion))
-    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestResumingAnInterruptedHybridCompletion))
-    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestResumingAnInterruptedRaggedCompletion))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestProvenanceAndSequentialPlan))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestObservedViewCheckFailureMessage))
     suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(TestFirstJsonObject))

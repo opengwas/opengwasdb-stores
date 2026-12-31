@@ -47,9 +47,15 @@ fails (non-zero) when:
 - a Dense-component bundle has no `indexed_subsets` key and no explicit opt-out;
 - a Dense-component bundle declares subsets but not `hm3` and has no opt-out;
 - a Ragged-only bundle declares any subset;
-- a declaration does not statically match the maintained `hapmap3-hg38`
-  resource (`resource_id`, `kind`, `location`/`variant_list`,
-  `genome_build`/`reference_assembly`, `checksums.alid_sha256`/`checksum`).
+- a recipe that builds format 0.4.0 (its `build.options` declare `byte-genome`
+  and `dbsnp`) declares an entry that does not statically match the maintained
+  `hapmap3-hg38` CPRA resource (`resource_id`, `kind`, `location`/`variant_list`,
+  `genome_build`/`reference_assembly`, `checksums.cpra_sha256`/`checksum`).
+
+A pre-0.4.0 recipe (the 0.2.2/0.3.0 pilots OGS-00003, -00004, -00005, -00008)
+keeps the 0.3.0 ALID list its Store was built against. Its entry is reported as
+`declared-pre-0.4.0` (`HM3-ALID` in the listing) and is not compared with the
+CPRA resource (stores #607).
 
 It reads only `build.yaml` and the small `resource.yaml`; it never opens the
 18.9 MB variant list, a Store, or an association body, so it is CI-safe where

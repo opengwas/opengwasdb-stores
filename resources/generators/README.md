@@ -32,7 +32,9 @@ src/manifest_generation/providers/    per-Source-Provider connectors:
   dbgap/mvp/      phs002453 (MVP): acquisition, candidate generator and pilot
   finngen/        R13 acquisition and assessment
   eqtlgen/        BESD acquisition (per-Selection subset), the .epi metadata adapter, subsetter
-  opengwas/       GWAS-VCF download (download-opengwas-vcfs.R)
+  opengwas/       GWAS-VCF download (download-opengwas-vcfs.R); the legacy ieu-a/ieu-b
+                  collection's snapshot, Source Metadata Table, Acquisition Manifest,
+                  reviewed-row placement and lacks report (`pixi run opengwas-legacy`)
 ```
 
 Run any of it as a module, `python3 -m manifest_generation.<module>`, or through

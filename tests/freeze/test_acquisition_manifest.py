@@ -17,6 +17,7 @@ Run from the repository root:
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,7 +37,8 @@ SHA_ORIGINAL = "c" * 64
 HEADER = (
     "source_analysis_id", "status", "location", "bytes", "sha256", "source_url",
     "sidecar_location", "sidecar_url", "sidecar_bytes", "error",
-    "original_location", "original_sha256", "reformat_tool", "original_bytes", "region_policy",
+    "original_location", "original_sha256", "reformat_tool", "original_bytes", "fault", "repair",
+    "repair_parameters", "region_policy",
     "source_probe_id", "members",
 )
 
@@ -226,6 +228,45 @@ class AcquisitionManifestTest(unittest.TestCase):
         unavailable = dict(REFORMATTED, status="data_failed", location="", bytes="", sha256="")
         self.assertRefused([unavailable], "lineage", "A3")
 
+    def test_a_repaired_file_records_its_fault_and_repair(self) -> None:
+        repaired = dict(REFORMATTED, fault="rounded_se", repair="se_from_p")
+        lineage = load_acquisition_manifest(write_manifest(self.tmp, [repaired])).entry("A3").lineage
+        self.assertEqual((lineage.fault, lineage.repair), ("rounded_se", "se_from_p"))
+        self.assertEqual(lineage.as_dict()["repair"], "se_from_p")
+        self.assertRefused([dict(REFORMATTED, fault="rounded_se")], "fault", "repair")
+        self.assertRefused([dict(REFORMATTED, repair="se_from_p")], "fault", "repair")
+        without_original = dict(repaired, original_sha256="", original_bytes="100")
+        self.assertRefused([without_original], "repair", "original_sha256")
+
+    def test_a_counted_repair_records_the_parameters_its_copy_was_made_with(self) -> None:
+        """A linear_0_1 copy's factor is 1/(k(1-k)): its k, bound to the copy, is what generation
+        compares with the reviewed counts (#643)."""
+        linear = dict(REFORMATTED, fault="linear_0_1", repair="linear_0_1",
+                      repair_parameters='{"case_fraction":0.120660971}')
+        lineage = load_acquisition_manifest(write_manifest(self.tmp, [linear])).entry("A3").lineage
+        self.assertEqual(lineage.repair_parameters, {"case_fraction": 0.120660971})
+        self.assertEqual(lineage.as_dict()["repair_parameters"], {"case_fraction": 0.120660971})
+        cases = (
+            (dict(linear, repair_parameters=""), None),
+            (dict(linear, repair_parameters="{}"), "non-empty"),
+            (dict(linear, repair_parameters='{"case_fraction":1.2}'), "below 1"),
+            (dict(linear, repair_parameters='{"k":0.1}'), "name ['k']"),
+            (dict(linear, repair_parameters='{"neff_expected":10}'), "case_fraction"),
+            (dict(REFORMATTED, fault="neff", repair="neff_z_to_log_or", repair_parameters='{"case_fraction":0.5}'),
+             "neff_expected"),
+            (dict(REFORMATTED, repair_parameters='{"case_fraction":0.5}'), "names no repair"),
+            (dict(REFORMATTED, fault="per_genotype_sd", repair="per_genotype_sd_standardised",
+                  repair_parameters='{"neff_expected":10}'), "case_fraction"),
+            (dict(REFORMATTED, fault="per_genotype_sd", repair="per_genotype_sd_lmor",
+                  repair_parameters='{"neff_expected":10}'), "case_fraction"),
+        )
+        for row, fragment in cases:
+            with self.subTest(fragment=fragment):
+                if fragment is None:  # Written before #643: the gate refuses it at generation.
+                    load_acquisition_manifest(write_manifest(self.tmp, [row]))
+                else:
+                    self.assertRefused([row], fragment, "A3")
+
     # -- region-filtered files (#300) ----------------------------------------
 
     def test_a_region_filtered_file_records_the_policy_it_was_filtered_to(self) -> None:
@@ -351,6 +392,196 @@ class AcquisitionManifestTest(unittest.TestCase):
         self.assertRefused([READY, dict(UNAVAILABLE, source_analysis_id="A9", status="ok",
                                         location=READY["location"], bytes="1", sha256=SHA_B)],
                            "duplicate", READY["location"])
+
+
+class LegacyOpenGwasChainTest(unittest.TestCase):
+    """The legacy OpenGWAS writer follows a file back to its VCF, checksum by checksum (#647).
+
+    Each step's record sits beside the file it wrote: a lift's ``.conversion.json``, a panel
+    fill's ``.frequency.json``, a repair's ``.repair.json``. A copy with its frequencies dropped
+    has no record and is checked row by row against the lifted file it came from.
+    """
+
+    HEADER = "chromosome\tbase_pair_location\teffect_allele_frequency\tbeta\n"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def gz(self, path: Path, rows: list[str]) -> str:
+        import gzip
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with gzip.open(path, "wt", encoding="utf-8") as out:
+            out.write(self.HEADER + "".join(rows))
+        return sha256_file(path)
+
+    def record(self, path: Path, **fields) -> Path:
+        path.write_text(json.dumps(fields), encoding="utf-8")
+        return path
+
+    def lifted(self, name: str = "ieu-x-1") -> tuple[Path, str]:
+        vcf = self.root / "vcf" / f"{name}.vcf.gz"
+        vcf.parent.mkdir(parents=True, exist_ok=True)
+        vcf.write_bytes(b"a legacy VCF")
+        self.vcf_sha = sha256_file(vcf)
+        lifted = self.root / "ieu-ab" / f"{name}.h.tsv.gz"
+        sha = self.gz(lifted, ["1\t100\t0.2\t0.1\n", "1\t200\t0.3\t-0.1\n"])
+        self.record(lifted.parent / f"{name}.conversion.json", analysis_id=name, converter_version=1,
+                    tools="bcftools 1.22; liftover plugin 2024-09-27", grch37_sha256="3" * 64,
+                    grch38_sha256="8" * 64, chain_sha256="c" * 64, source_file=str(vcf),
+                    source_sha256=self.vcf_sha, output_file=str(lifted), output_sha256=sha, output_bytes=1,
+                    rows_read=3, rows_written=2, rows_lost=1, lost_by_reason={"UnmappedAnchors": 1})
+        return lifted, sha
+
+    def filled(self, source: Path, source_sha: str, **extra) -> tuple[Path, str]:
+        filled = self.root / "panel-frequency" / "ieu-ab" / source.name
+        sha = self.gz(filled, ["1\t100\t0.25\t0.1\n", "1\t200\t0.31\t-0.1\n"])
+        self.record(filled.parent / source.name.replace(".h.tsv.gz", ".frequency.json"), panel_id="OGL-00007",
+                    panel_sha256="a" * 64, filler_version=1, source_file=str(source), source_sha256=source_sha,
+                    output_file=str(filled), output_sha256=sha, **extra)
+        return filled, sha
+
+    def repaired(self, source: Path, source_sha: str) -> tuple[Path, str]:
+        repaired = self.root / "repaired" / source.name
+        sha = self.gz(repaired, ["1\t100\t0.25\t0.1\n", "1\t200\t0.31\t-0.12\n"])
+        self.record(repaired.parent / source.name.replace(".h.tsv.gz", ".repair.json"), fault="rounded_se",
+                    repair="se_from_p", repair_tool="manifest_generation.source_repair", repair_tool_version="5",
+                    source_file=str(source), source_sha256=source_sha, output_file=str(repaired),
+                    output_sha256=sha)
+        return repaired, sha
+
+    def test_a_repaired_panel_fill_names_the_fill_as_its_original_and_keeps_every_step(self) -> None:
+        from manifest_generation.providers.opengwas.write_acquisition_manifest import acquire_one
+
+        lifted, lifted_sha = self.lifted()
+        filled, filled_sha = self.filled(lifted, lifted_sha)
+        repaired, _ = self.repaired(filled, filled_sha)
+        acquired = acquire_one("ieu-x-1", str(repaired))
+        self.assertEqual(acquired.row["status"], "ok", acquired.row.get("error"))
+        self.assertEqual((acquired.row["original_location"], acquired.row["original_sha256"]), (str(filled), filled_sha))
+        self.assertEqual((acquired.row["fault"], acquired.row["repair"]), ("rounded_se", "se_from_p"))
+        self.assertEqual([step["step"] for step in acquired.derivation], ["lift", "panel_frequency", "repair"])
+        self.assertEqual(acquired.derivation[0]["inputs"][0]["sha256"], self.vcf_sha)
+        # A fill recorded before --fill-gaps (#649) filled every row.
+        self.assertIs(acquired.derivation[1]["fill_gaps"], False)
+
+    def test_a_lifted_then_filled_file_carries_its_lift(self) -> None:
+        from manifest_generation.providers.opengwas.write_acquisition_manifest import acquire_one
+
+        lifted, lifted_sha = self.lifted()
+        filled, _ = self.filled(lifted, lifted_sha, fill_gaps=True)
+        row = acquire_one("ieu-x-1", str(filled)).row
+        self.assertEqual(row["status"], "ok", row.get("error"))
+        self.assertEqual(row["original_sha256"], self.vcf_sha)
+        self.assertIn("then panel_frequency", row["reformat_tool"])
+        self.assertEqual(json.loads(row["lift"])["chain_sha256"], "c" * 64)
+
+    def test_a_step_whose_input_changed_since_its_record_is_a_checksum_mismatch(self) -> None:
+        from manifest_generation.providers.opengwas.write_acquisition_manifest import acquire_one
+
+        lifted, lifted_sha = self.lifted()
+        filled, _ = self.filled(lifted, "f" * 64)
+        row = acquire_one("ieu-x-1", str(filled)).row
+        self.assertEqual(row["status"], "checksum_mismatch")
+        self.assertIn("f" * 64, row["error"])
+
+    def test_an_earlier_file_changed_since_its_record_is_not_ready(self) -> None:
+        """The records still agree with each other; the bytes do not (#647 review)."""
+        from manifest_generation.providers.opengwas.write_acquisition_manifest import acquire_one
+
+        lifted, lifted_sha = self.lifted()
+        filled, filled_sha = self.filled(lifted, lifted_sha)
+        repaired, _ = self.repaired(filled, filled_sha)
+        self.gz(lifted, ["1\t100\t0.2\t0.1\n", "1\t200\t0.3\t-0.5\n"])
+        row = acquire_one("ieu-x-1", str(repaired)).row
+        self.assertEqual(row["status"], "checksum_mismatch")
+        self.assertIn(str(lifted), row["error"])
+        (self.root / "vcf" / "ieu-x-1.vcf.gz").write_bytes(b"another VCF")
+        lifted, lifted_sha = self.lifted()
+        (self.root / "vcf" / "ieu-x-1.vcf.gz").unlink()
+        row = acquire_one("ieu-x-1", str(lifted)).row
+        self.assertEqual(row["status"], "missing_file")
+        self.assertIn("vcf", row["error"])
+
+    def test_each_file_is_hashed_once_and_a_refresh_hashes_only_what_changed(self) -> None:
+        from unittest import mock
+
+        from manifest_generation import file_lineage
+        from manifest_generation.providers.opengwas import write_acquisition_manifest as writer
+
+        lifted, lifted_sha = self.lifted()
+        filled, _ = self.filled(lifted, lifted_sha)
+        cache_path = self.root / "hashes.tsv"
+        hashed: list[str] = []
+        real = file_lineage.sha256_file
+
+        def counting(path):
+            if not str(path).endswith(".json"):  # records are hashed into the lineage, not cached
+                hashed.append(str(path))
+            return real(path)
+
+        expected = sorted([str(filled), str(lifted), str(self.root / "vcf" / "ieu-x-1.vcf.gz")])
+        # The hashing is the shared lineage module's (#647), which every collection's writer uses.
+        with mock.patch.object(file_lineage, "sha256_file", counting):
+            cache = writer.HashCache(cache_path)
+            rows = writer.acquire_all([("ieu-x-1", str(filled)), ("ieu-x-2", str(filled))], cache, workers=4)
+            cache.save()
+            self.assertEqual([r.row["status"] for r in rows], ["ok", "ok"])
+            self.assertEqual(sorted(hashed), expected)  # two studies, one file: hashed once
+            hashed.clear()
+            writer.acquire_all([("ieu-x-1", str(filled))], writer.HashCache(cache_path), workers=2)
+            self.assertEqual(hashed, [])
+            os.utime(lifted, ns=(1, 1))
+            cache = writer.HashCache(cache_path)
+            writer.acquire_all([("ieu-x-1", str(filled))], cache, workers=2)
+            cache.save()
+            self.assertEqual(hashed, [str(lifted)])
+            # Another file of the same size restored at the path with its mtime kept: a new inode
+            # and ctime, so it is hashed again, never taken for the old one (#647 review 2).
+            hashed.clear()
+            stat = lifted.stat()
+            other = lifted.with_name("restored.tmp")
+            other.write_bytes(bytes(b ^ 1 for b in lifted.read_bytes()))
+            os.utime(other, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+            other.replace(lifted)
+            self.assertEqual((lifted.stat().st_size, lifted.stat().st_mtime_ns), (stat.st_size, stat.st_mtime_ns))
+            writer.acquire_all([("ieu-x-1", str(filled))], writer.HashCache(cache_path), workers=2)
+            self.assertEqual(hashed, [str(lifted)])
+            # An entry an older cache wrote, keyed by path, size and mtime alone, is read again.
+            hashed.clear()
+            stat = lifted.stat()
+            cache_path.write_text(f"path\tsize\tmtime_ns\tsha256\n{lifted}\t{stat.st_size}\t{stat.st_mtime_ns}\t"
+                                  f"{real(lifted)}\n", encoding="utf-8")
+            cache = writer.HashCache(cache_path)
+            self.assertEqual(cache.entries, {})
+            self.assertEqual(cache.hash_all([str(lifted)], workers=1), {str(lifted): real(lifted)})
+            self.assertEqual(hashed, [str(lifted)])
+
+    def test_a_frequency_dropped_copy_is_checked_row_by_row_against_its_lifted_file(self) -> None:
+        from manifest_generation.providers.opengwas.write_acquisition_manifest import acquire_one
+
+        lifted, _ = self.lifted()
+        dropped = self.root / "frequency-dropped" / lifted.name
+        self.gz(dropped, ["1\t100\tNA\t0.1\n", "1\t200\tNA\t-0.1\n"])
+        acquired = acquire_one("ieu-x-1", str(dropped))
+        self.assertEqual(acquired.row["status"], "ok", acquired.row.get("error"))
+        self.assertEqual([step["step"] for step in acquired.derivation], ["lift", "drop_frequency"])
+        self.assertEqual(acquired.derivation[1]["verified_rows"], 2)
+        # The step cites the study's own note where there is one, else the folder's.
+        for note in ("README.txt", "README-ieu-x-1.txt"):
+            (dropped.parent / note).write_text(note, encoding="utf-8")
+            self.assertEqual(acquire_one("ieu-x-1", str(dropped)).derivation[1]["record"], str(dropped.parent / note))
+        (dropped.parent / "README-ieu-x-2.txt").write_text("another study's", encoding="utf-8")
+        (dropped.parent / "README-ieu-x-1.txt").unlink()
+        self.assertEqual(acquire_one("ieu-x-1", str(dropped)).derivation[1]["record"], str(dropped.parent / "README.txt"))
+        self.gz(dropped, ["1\t100\tNA\t0.1\n", "1\t200\tNA\t-0.2\n"])
+        row = acquire_one("ieu-x-1", str(dropped)).row
+        self.assertEqual(row["status"], "error")
+        self.assertIn("line 3", row["error"])
 
 
 if __name__ == "__main__":

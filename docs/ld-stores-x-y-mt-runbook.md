@@ -15,7 +15,7 @@ Each of the five panels (AFR, AMR, EAS, EUR, SAS) becomes **one new Genotype Sto
 a new OGL id, **assigned at approval time** (below), not fixed here: chromosomes 1 to 22, X with its PARs, Y and MT on
 one sample axis over the unrelated keep, each chromosome read from its own sample mask (opengwasdb ADR 0113; the
 earlier recipe built three Stores per panel, `--store main|Y|MT`, which is now refused). Nothing published is rebuilt or
-overwritten; OGL-00007 to OGL-00011 stay as they are.
+overwritten; the 0.1.0 Genotype Stores (then OGL-00007 to OGL-00011) stay as they are.
 
 ## What each build needs
 
@@ -81,7 +81,7 @@ PINS=/data/opengwasdb/ld-stores                    # the published Genotype Stor
   fileset, `<P>.keep` and `<P>.eigenvec`. The build refuses a Y or MT keep that is not the one its conversion record
   names, and passes the engine one `--keep`, `<P>.keep`: the engine reads each Y and MT mask from the `chr<Y|MT>.keep`
   staged beside its pgen (ADR 0113 D2). Its autosome files, keep and PC File are checked against the sha256 of the
-  panel's published Genotype Store (OGL-00007 to 00011; `pinning_store` also takes an LD Store,
+  panel's published 0.1.0 Genotype Store (then OGL-00007 to 00011; `pinning_store` also takes an LD Store,
   `<PINS>/hgdp1kgp-v2-<P>-k10.store`, where one exists). X, Y and MT are in no published Store and are not checked
   (an effective keep is checked against its conversion record). The engine runs its own PC Check on the autosomes, so
   there is no build order.
@@ -120,7 +120,7 @@ few GB (the five panels' X, Y and MT filesets) on `$PGEN`; re-measure on the fir
 
 The ids are **not fixed in advance**. The Stores need 5 ids, and they are the next free ones at the moment the owner approves the
 build: R1 takes none (its panel's identity is opengwasdb#327's digest), but another resource (R3's record, an import) may
-claim some first. At 29 Nov 2026 the highest in use was OGL-00018, so the next free were OGL-00019 and up; **run `ls stores/ld`
+claim some first. At 29 Nov 2026 the highest in use was OGL-00018, so the next free were OGL-00019 and up (renumbered OGL-00001 to OGL-00011 on 8 Dec 2026, #576; the next free is now OGL-00013); **run `ls stores/ld`
 and `ls resources/reference-resources` at approval time**, give the ids in this order, one a panel, and write them into the commands
 below (`--ld-id`) then:
 
@@ -188,7 +188,7 @@ After all five, the trap checks `$REF` (the exit above). Expect `existing entrie
 
 ## Time and disk
 
-EUR's 1 Dec 2026 R2 build (opengwas/opengwasdb-stores#575): about 2 h and 15 GB on `app-dc3-ogws-p0`. From OGL-00007
+EUR's 1 Dec 2026 R2 build (opengwas/opengwasdb-stores#575): about 2 h and 15 GB on `app-dc3-ogws-p0`. From the former OGL-00007
 to 00011's records (`provenance.build.wall_seconds`, `measured`): 0.15 to 0.3 h each for 1 to 22 and X (AMR 0.15, AFR
 0.28), about 5% more for X; Store 1.3 to 2.5 GB plus the staged copies of its inputs, 3.6 to 4.6 GB (AFR the largest), so
 5 to 7 GB a panel. Y and MT add seconds and under 0.1 GB: the chr22, Y and MT proof of 2 Dec 2026 built in 32 s and

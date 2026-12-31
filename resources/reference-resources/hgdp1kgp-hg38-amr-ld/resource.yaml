@@ -48,8 +48,11 @@ description: >
   format and canonical ALIDs as `hgdp1kgp-hg38-ld`. Each block's TSV also
   carries the source record's REF and ALT, which an ALID alone cannot name
   (#348).
-ld_ids:
-  AMR: OGL-00017
+unlisted: >-
+  Sorted form (ALID-keyed), which a 0.4.0 Store Release cannot be completed against. It left the LD
+  Store Registry on 8 December 2026, when the CPRA references took ids from OGL-00001 (stores#576);
+  it held OGL-00017. The 0.3.0 Build Recipes still name this declaration, and its files are kept in
+  reserve until the 0.4.0 cutover (stores#600).
 used_for: reference completion (opengwasdb complete-dense)
 licence: to confirm
 index_notes: "EUR block layout; MAF >= 0.01; owner-approved 2026-10-22 (stores#241)"

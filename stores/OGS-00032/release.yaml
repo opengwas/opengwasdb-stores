@@ -165,4 +165,58 @@ notes: 'The candidate pool is 852 Analyses across 139 publications. EBI publishe
   `panel_partition_disagrees_with_reference` and `reference_overlap_disagrees_with_panel`, both
   counting 546,744 Dense rows absent from the construction reference, which is the completion''s own
   count of new panel variants and is stores#544''s scope bug, not a Store defect. The Release Status
-  is unchanged at validated.'
+  is unchanged at validated.
+
+  Staged 0.4.0 Observed-Only recipe (#566, #590, 2026-12-03). This paragraph and the Build Recipe
+  beside it belong to the staged registry checkout used for the 0.4.0 rebuild beside the serving
+  0.3.0 Release (docs/staged-release-cutover.md); the serving bundle, its Store and the
+  catalogue''s `current` are not changed by it. It is stage 1 of the owner''s order of
+  1 Dec 2026: the build phase only, completion_state observed_only, with no complete block, no
+  HM3 Indexed Variant Subset, no Rho, no Top-Hit step and no Clumps. Reference Completion, the
+  HM3 subset, Rho, Top Hits and Clumps follow on the staged Release once the CPRA completion panels
+  and LD Stores are registered (opengwas/opengwasdb#526, #576).
+  The build pins the GRCh38 Byte Genome
+  /data/opengwasdb/reference/grch38/GRCh38.primary.bytes and the derived dbSNP 157 table
+  /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b. That table supersedes the
+  `cpra-rsids-v4` the ticket names: it holds the same v4
+  data (the lowest rs number names a disputed CPRA, the owner''s D3 ruling on opengwas/opengwasdb#367)
+  with opengwas/opengwasdb#536''s receipt, decided on #566''s run on 2 Dec 2026.
+  The Variant Reference is the format-2 CPRA list /data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EAS-variants.cpra.txt.gz (#577,
+  resource gnomad-v4-common-hg38-cpra), the same gnomAD v4.1 keys as the format-1 list the
+  0.3.0 build read, re-spelt REF first and left-aligned on the same Byte Genome.
+  Membership is unchanged: analyses.tsv and the sidecars are byte-identical to the serving 0.3.0
+  bundle''s, and admit the Analyses the serving Store holds.
+
+  Explicit HM3 opt-out (#602, 2026-12-07). `indexed_subsets: []` was added to this Build Recipe
+  after the stage-1 build and validation above, so that the registry audit (stores #211) reads the
+  HM3 subset stage 1 left out as an explicit opt-out rather than a miss, as OGS-00011''s 0.4.0 emit
+  declares it. Every planned Step is byte-identical with and without it (argv, inputs and outputs),
+  so the Store and its Validation Record are unchanged. Reference Completion (#601) declares the hm3
+  subset again. The exception rests on the owner''s ruling of 7 Dec 2026 on #566 that the Artifact
+  Root is switched to the 0.4.0 Store Releases now, and on the release coordinator''s ruling on #602
+  to record the opt-out in the recipe rather than change the audit.
+
+  Rebuild with per-variant N, completed on a Pan-UKB panel (#628, 2026-12-25). The Store
+  served since 10 Dec 2026, release OGS-00032-completed, was completed in place on 9 Dec
+  against the HGDP+1kGP panel OGL-00009 with no component cap. On the owner''s ruling of
+  12 Dec 2026 (#619 issuecomment-7655678129) it is rebuilt, not repaired: built
+  Observed-Only from its sources again with the N-aware `build-hybrid` (opengwas/opengwasdb#586),
+  then completed under the reference-N rule (opengwas/opengwasdb#587). On the owner''s ruling of
+  25 Dec 2026 on #628 ("AFR and EAS are each completed once, on Pan-UKB LD panels") it is
+  completed once, on OGL-00014 (/data/opengwasdb/reference/OGL-00014/panel, ancestry EAS):
+  Pan-UKB EAS LD for the autosomes, joined with the X, Y and MT of the HGDP+1kGP panel
+  OGL-00009, at `max-components: 500` (owner, 25 Dec 2026). The recipe declares
+  `release_revision: 2` (#627), so the rebuild''s Stores are OGS-00032-r2 and
+  OGS-00032-r2-completed, and no served `release_id` names changed content (ADR 0045, amendment
+  of 17 Dec 2026); the release it replaces is archived under `replaced/`. Membership is
+  unchanged: analyses.tsv and the sidecars are as before, 369 Analyses. The Clumps keep the
+  HGDP+1kGP LD Stores in `post.ld_stores`.
+
+  Known limits of this completion (opengwas/opengwasdb#516, 25 Dec 2026). `r2_pred` keeps its
+  method, and is overstated below about 0.8 on contiguous holdouts: held-out scoring
+  (opengwas/opengwasdb#602) needs genotypes, which Pan-UKB does not publish. Imputed
+  effects come out slightly small on the Pan-UKB EAS panel: the beta slope on contiguous
+  holdouts is 1.123 (uncapped), against a limit of 1.1 (1.097 on the HGDP+1kGP panel). The
+  500-component cap bounds no EAS block (none keeps more than 441 components at 0.9), so the
+  uncapped measurements apply. r² of imputed against observed associations on held-out
+  blocks was 0.857 uncapped and 0.854 at 200 components on Pan-UKB, against 0.821 on HGDP+1kGP.'

@@ -12,7 +12,9 @@ The statistical outcomes are supplied by a JSON file through
 makes it exit non-zero after writing that many records, to test interruption;
 ``FAKE_RESOLVER_LOG`` names a file it appends each Analysis it actually resolves
 to (not the ones it resumes), so a test can see what a run re-resolved;
-``FAKE_RESOLVER_PAUSE_FILE`` holds it before it writes anything. Its record
+``FAKE_RESOLVER_PAUSE_FILE`` holds it before it writes anything;
+``FAKE_RESOLVER_VERSION`` and ``FAKE_RESOLVER_GIT_HASH`` are the opengwasdb
+version and commit it reports. Its record
 metrics vary per resolution, as the real resolver's timings do.
 Like the real resolver it re-runs a ``controlled_failure`` record even under
 ``--resume``. A BESD row (``opengwasdb.besd``) must name its ``source_probe_id`` and
@@ -41,6 +43,9 @@ BESD_MEMBER_SUFFIXES = (".besd", ".epi", ".esi")
 
 
 def _opengwasdb_version() -> str:
+    # A stand-in for another engine's resolver reports that engine's version (#557).
+    if os.environ.get("FAKE_RESOLVER_VERSION"):
+        return os.environ["FAKE_RESOLVER_VERSION"]
     try:
         return importlib.metadata.version("opengwasdb")
     except Exception:
@@ -50,6 +55,8 @@ def _opengwasdb_version() -> str:
 #: The distribution version the registry's resolution contract cross-checks, so a
 #: stand-in resolver must report the same one the installed environment has.
 TOOL_VERSION = _opengwasdb_version()
+#: The commit it reports; ``FAKE_RESOLVER_GIT_HASH`` names another engine's (#557).
+GIT_HASH = os.environ.get("FAKE_RESOLVER_GIT_HASH") or "testgithash"
 DEFAULT_OUTCOME = {
     "status": "success",
     "assigned_ancestry": "EUR",
@@ -197,7 +204,7 @@ def compute_fingerprints(row: dict, options: dict) -> dict:
             **chain_fingerprint(options),
         },
         "opengwasdb_version": TOOL_VERSION,
-        "opengwasdb_git_hash": "testgithash",
+        "opengwasdb_git_hash": GIT_HASH,
         "ancestry_reference_id": Path(str(options.get("ancestry_reference", "reference"))).name,
         # Content hashes, as the real resolver records them, so a changed
         # reference invalidates a resumed record here as it does upstream.
@@ -243,6 +250,10 @@ def compute_fingerprints(row: dict, options: dict) -> dict:
         })
     if row.get("maf_threshold") not in (None, "", "NaN"):
         fingerprints["resolution_config"]["maf_threshold"] = float(row["maf_threshold"])
+    if row.get("eaf_source") == "reference_panel":
+        # opengwasdb ADR 0123: bound only for the LD panel's frequencies.
+        fingerprints["resolution_config"]["eaf_source"] = "reference_panel"
+        fingerprints["resolution_config"]["declared_ancestry"] = row.get("assigned_ancestry") or None
     if row.get("source_probe_id"):
         fingerprints["source_member_files"] = besd_member_stats(row["source_file"])
         fingerprints["resolution_config"]["source_probe_id"] = row["source_probe_id"]
@@ -367,19 +378,37 @@ def scan_diagnostics(row: dict, options: dict, outcome: dict) -> dict:
     else:
         diagnostics["build_eligible_rows_on_variant_reference"] = None
         diagnostics["build_eligible_rows_off_variant_reference"] = None
+    # The medians, and opengwasdb ADR 0124's exact counts beside them, which every record of
+    # an engine from 0.45.0 carries. ``hits_measured: False`` writes a record without the
+    # counts, as an earlier build's is; ``hits_disagree: None`` one whose verdict is null.
     if outcome.get("effect_consistency_refused"):
         # The record's measurement as opengwasdb#510's resolver writes it for an
         # Analysis whose stored z contradicts its source's own p-value.
-        diagnostics["effect_consistency"] = {
-            "n_rows_considered": rows_read, "n_rows_compared": rows_read, "sampled": False,
-            "median_abs_delta": 1732.0, "median_delta": 1732.0, "skip_reason": None,
-            "refused": True, "refused_by": "median_abs_delta",
-        }
+        measured = {"median_abs_delta": 1732.0, "median_delta": 1732.0, "refused": True,
+                    "refused_by": "median_abs_delta"}
+    else:
+        measured = {"median_abs_delta": 0.01, "median_delta": 0.0, "refused": False, "refused_by": None}
+    diagnostics["effect_consistency"] = {
+        "n_rows_considered": rows_read, "n_rows_compared": rows_read, "sampled": False,
+        "skip_reason": None, **measured,
+    }
+    if outcome.get("hits_measured", True):
+        disagree = outcome.get("hits_disagree", False)
+        diagnostics["effect_consistency"].update({
+            "n_hits_z": 4610 if disagree else 12, "n_hits_p": 596 if disagree else 12,
+            "n_z_only_far": 4014 if disagree else 0, "n_p_only_far": 0,
+            "n_rows_scanned": rows_read, "hits_disagree": disagree,
+            "se_from_p_value": 0.0,
+        })
     return diagnostics
 
 
 def record_for(row: dict, options: dict, outcome: dict) -> dict:
     fingerprints = compute_fingerprints(row, options)
+    if outcome.get("opengwasdb_version"):
+        # A record another build wrote, kept for an Analysis nothing has changed (#643).
+        fingerprints["opengwasdb_version"] = outcome["opengwasdb_version"]
+        fingerprints["fingerprint_digest"] = fingerprint_digest(fingerprints)
     status = outcome.get("status", "success")
     # A declared score with no usable scores is no longer a controlled failure:
     # every row is retained and the record reports info_score_state
@@ -397,14 +426,27 @@ def record_for(row: dict, options: dict, outcome: dict) -> dict:
             "warnings": [],
             "metrics": _metrics(),
         }
+    if row.get("original_sd_method") == "declared_standardised":
+        # As the engine reports a tier that declares its scale: nothing to estimate.
+        outcome = {**outcome, "sd_status": "skipped", "sd_reason": "scale_already_declared"}
+    ancestry, phenotype_sd = ancestry_payload(outcome), phenotype_sd_payload(outcome)
+    if row.get("eaf_source") == "reference_panel":
+        # No fit: the publication's super-population stands (opengwasdb ADR 0123), and an
+        # SD is estimated from the frequencies the file holds, which are the panel's.
+        declared = row.get("assigned_ancestry") or None
+        ancestry.update(assigned_ancestry=declared, dominant_superpop=None, gate_reason="panel_frequencies",
+                        eaf_orientation="unverified", eaf_orientation_r=None, af_overlap=0,
+                        superpop_composition={})
+        if phenotype_sd["estimate"] is not None:
+            phenotype_sd["estimate"]["method"] = row.get("original_sd_method")
     return {
         "record_schema_version": RECORD_SCHEMA_VERSION,
         "analysis_id": row["analysis_id"],
         "status": "success",
         "fingerprints": fingerprints,
         "diagnostics": scan_diagnostics(row, options, outcome),
-        "ancestry": ancestry_payload(outcome),
-        "phenotype_sd": phenotype_sd_payload(outcome),
+        "ancestry": ancestry,
+        "phenotype_sd": phenotype_sd,
         "error": None,
         "warnings": [],
         "metrics": _metrics(),
@@ -548,7 +590,7 @@ def main(argv: list[str]) -> int:
         "manifest_path": str(manifest_path),
         "records_dir": str(records_dir),
         "opengwasdb_version": TOOL_VERSION,
-        "opengwasdb_git_hash": "testgithash",
+        "opengwasdb_git_hash": GIT_HASH,
         "n_total": len(rows),
         "n_success": n_success,
         "n_resumed": n_resumed,
