@@ -248,4 +248,35 @@ notes: 'The candidate pool is 550 Analyses across 96 publications. EBI publishes
   components AFR predicts 0.76 and achieves 0.58 in the 0.7 to 0.8 band (0.46 on HGDP+1kGP).
   r² of imputed against observed associations on held-out blocks was 0.829 at 500 components
   on Pan-UKB, against 0.663 on HGDP+1kGP. The Pan-UKB AFR panel lacks 12.3% of the HGDP+1kGP
-  AFR panel''s autosomal variants, mostly indels, which cannot be imputed from it.'
+  AFR panel''s autosomal variants, mostly indels, which cannot be imputed from it.
+
+  Release Erratum: A/T and C/G variants reversed by EBI''s harmonisation (opengwas/opengwasdb#367),
+  and effect scales corrected for 20 Analyses (#643), 2026-12-31. The GWAS Catalog''s harmonised
+  files lift older studies to GRCh38 without using the strand the genome itself was turned on in
+  some stretches. There, an A/T or C/G variant names the same two letters on either strand, so
+  its effect allele came out as the other one. The release served since 26 Dec 2026,
+  OGS-00033-r2-completed, held the Z-score and allele frequency of those associations for the
+  wrong allele. The Store was built again from its sources with engine 0.57.2 (ccb36449), which
+  reads each file''s strand by stretch and by the study''s own allele frequencies (opengwasdb ADR
+  0127), completed on the same panel with the same options, and published as
+  OGS-00033-r3-completed on 31 Dec 2026 at 20:26 UTC, on the owner''s approval of that date.
+  Membership is unchanged: 193 Analyses. The replaced release is archived under
+  replaced/20261231T202538Z and stays readable by pin.
+  What changed, against OGS-00033-r2-completed: 347,801 observed associations are reversed (307,116
+  Dense, 40,685 Overflow), each with its allele frequency; no other shared observed Z-score changes.
+  20,955 Dense and 12,871 Overflow associations at A/T and C/G variants are gone, because nothing in
+  their study settles the strand. 152,043 Dense and 68,285 Overflow associations that the old
+  reader dropped are restored, and 643 Dense and 89 Overflow ones are dropped otherwise. Imputed
+  Z-scores changed only in the LD blocks where that Analysis''s observed ones did. Of the reversed
+  associations the Pan-UKB AFR panel can judge (187,032), 186,990 now agree with it and 42 do not
+  (largest |Z| 2.64; 27 are GCST90859378, whose frequencies there fit neither way). One genome-wide
+  hit is dropped as unsettled, GCST90455614 at 10:48058038:T:A; its locus stays, led by
+  10:47967751:A:C. Genome-wide hits (5e-8) are 141,580 (were 141,559) and loci 3,680, unchanged.
+  The beta and SE of 20 Analyses are multiplied by one factor each: see
+  corrections/relabel-ogs-00033-erratum.md. No other SE changes. Anything computed from the old
+  values at an A/T or C/G variant in those stretches, and any imputed value near one, should be
+  fetched again.
+  Not corrected here, and known (#643): the effect scale or its label for the 11 Analyses of
+  resources/generators/gwas-catalog-afr-hybrid/effect-scale-review/rescale-ogs-00033.tsv. The record''s
+  warnings name five Analyses whose source P is not a test of the stored beta (a random-effects P in
+  GCST90101741 and GCST90101743, a joint test in GCST90570651, GCST90570653 and GCST90570657).'

@@ -1,17 +1,20 @@
 status: passed_with_warnings
-validated_at: '2026-12-26T08:56:25.263008Z'
+validated_at: '2026-12-31T20:25:40.753277Z'
 validator:
   name: opengwasdb validate
-  version: opengwasdb@44931240dbf8ff257fc2dfef589e7b7701666ed4
+  version: opengwasdb@ccb36449c1395428c368e8e2e87a2328fe516cfe
 build_environment:
-  opengwasdb_version: 0.42.0
-  opengwasdb_commit: 44931240dbf8ff257fc2dfef589e7b7701666ed4
+  opengwasdb_version: 0.57.2
+  opengwasdb_commit: ccb36449c1395428c368e8e2e87a2328fe516cfe
   python_version: 3.12.15
   platform: Linux-4.18.0-553.177.1.el8_10.x86_64-x86_64-with-glibc2.28
   engines:
-  - opengwasdb_commit: 44931240dbf8ff257fc2dfef589e7b7701666ed4
-    opengwasdb_version: 0.42.0
+  - opengwasdb_commit: ccb36449c1395428c368e8e2e87a2328fe516cfe
+    opengwasdb_version: 0.57.2
     steps:
+    - build
+    - overview
+    - validate
     - complete
     - completion-rho
     - completion-clump
@@ -22,29 +25,44 @@ build_environment:
 observed:
   format_version: 0.4.0
   n_analyses: 193
-  n_variants: 34513249
+  n_variants: 34516273
   n_associations: null
   association_coverage: gwas
   reference_assembly: null
-  store_bytes: 22262647336
+  store_bytes: 22290223001
   has_hm3: true
   has_rho: true
   n_top_hits: null
   has_clumps: true
   n_loci_5e8: 3680
-  n_unclumped_5e8: 37822
-  build_elapsed_s: 33056.728
-  validate_status: passed
+  n_unclumped_5e8: 37840
+  build_elapsed_s: 30004.574
+  validate_status: passed_with_warnings
   completion_state: reference_completed
-  release_id: OGS-00033-r2-completed
+  release_id: OGS-00033-r3-completed
   rsid_conflicts:
     policy: refuse
     n_keys: null
     n_variants: null
 checks:
-  store: passed
+  store: passed_with_warnings
 warnings:
-- built with opengwasdb 0.42.0 (44931240dbf8ff257fc2dfef589e7b7701666ed4), but its
+- 'analysis ''GCST90101741'' disagrees in its significant variants: beta/SE has 20
+  hits (0 far), source P has 152 hits (130 far), over 999993 scanned usable rows (stores
+  #643)'
+- 'analysis ''GCST90101743'' disagrees in its significant variants: beta/SE has 7
+  hits (0 far), source P has 35 hits (30 far), over 999993 scanned usable rows (stores
+  #643)'
+- 'analysis ''GCST90570651'' disagrees in its significant variants: beta/SE has 0
+  hits (0 far), source P has 48 hits (48 far), over 1000000 scanned usable rows (stores
+  #643)'
+- 'analysis ''GCST90570653'' disagrees in its significant variants: beta/SE has 0
+  hits (0 far), source P has 201 hits (201 far), over 1000000 scanned usable rows
+  (stores #643)'
+- 'analysis ''GCST90570657'' disagrees in its significant variants: beta/SE has 1
+  hits (0 far), source P has 6 hits (6 far), over 1000000 scanned usable rows (stores
+  #643)'
+- built with opengwasdb 0.57.2 (ccb36449c1395428c368e8e2e87a2328fe516cfe), but its
   Analyses were resolved with opengwasdb 0.3.3 (1f1e289a47e84f79434263235e01ff8a94c4d37c);
   regenerate the candidate under this engine if the resolver changed between them
 errors: []
@@ -226,5 +244,774 @@ acceptance:
   - 4 Analysis/Analyses had no MAF floor applied and were excluded from this shared
     Store as not_maf_filtered (#203); see sidecars/exclusions.tsv
 replaced:
-  archive: /data/opengwasdb/stores-0.4.0/OGS-00033/replaced/20261226T091927Z
-  replaced_at: '2026-12-26T08:56:25.263008Z'
+  archive: /data/opengwasdb/stores-0.4.0/OGS-00033/replaced/20261231T202538Z
+  replaced_at: '2026-12-31T20:25:40.753277Z'
+effect_scale_corrections:
+- release_id: OGS-00033-r3-completed
+  replaced_release_id: OGS-00033-r2-completed
+  table:
+    path: corrections/relabel-ogs-00033.tsv
+    sha256: 40af5494f08bde18c7e218ac092977e301319dd0dd4d98c7691e5e9b46c576f2
+  rescaled:
+  - analysis_id: GCST90269923
+    basis: undo_sd
+    factor: 1.92149
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '1.92149'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: pack-years of smoking
+      effect_exposure_unit: pack-years
+      effect_type: main_effect_in_interaction_model
+      effect_unit: log(mucin concentration), base not stated
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: log(mucin concentration), base not stated
+      original_sd: ''
+      original_sd_dispersion: ''
+      original_sd_method: unavailable
+      sample_size_kind: total
+      stored_effect_scale: source_units
+  - analysis_id: GCST90570645
+    basis: known_sd
+    factor: 8.271258992805754
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '2.29941'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: anxiety symptoms
+      effect_exposure_unit: yes or no
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '0.278'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '0.278'
+    trait_sd_evidence: '0.278: SD of ln HDL-C, pooled over ARIC and HANDLS, the AFR
+      cohorts that report it on the log scale (PMID 40537477, supplementary table
+      2)'
+  - analysis_id: GCST90570647
+    basis: known_sd
+    factor: 3.084327338129496
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '0.857443'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: yes or no
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '0.278'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '0.278'
+    trait_sd_evidence: '0.278: SD of ln HDL-C, pooled over ARIC and HANDLS, the AFR
+      cohorts that report it on the log scale (PMID 40537477, supplementary table
+      2)'
+  - analysis_id: GCST90570649
+    basis: known_sd
+    factor: 2.616532374100719
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '0.727396'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: low social support
+      effect_exposure_unit: yes or no
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '0.278'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '0.278'
+    trait_sd_evidence: '0.278: SD of ln HDL-C, pooled over ARIC and HANDLS, the AFR
+      cohorts that report it on the log scale (PMID 40537477, supplementary table
+      2)'
+  - analysis_id: GCST90570651
+    basis: known_sd
+    factor: 7.101927710843374
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '294.73'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: anxiety symptoms
+      effect_exposure_unit: yes or no
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '41.5'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '41.5'
+    trait_sd_evidence: '41.5: SD of LDL-C in mg/dL, pooled over the 2 AFR cohorts
+      whose table SD is at least 30 mg/dL (PMID 40537477, supplementary table 2)'
+  - analysis_id: GCST90570653
+    basis: known_sd
+    factor: 3.2439036144578317
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '134.622'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: yes or no
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '41.5'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '41.5'
+    trait_sd_evidence: '41.5: SD of LDL-C in mg/dL, pooled over the 2 AFR cohorts
+      whose table SD is at least 30 mg/dL (PMID 40537477, supplementary table 2)'
+  - analysis_id: GCST90570655
+    basis: known_sd
+    factor: 9.70514606741573
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '4.31879'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: anxiety symptoms
+      effect_exposure_unit: yes or no
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '0.445'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '0.445'
+    trait_sd_evidence: '0.445: SD of ln triglycerides, pooled over ARIC and HANDLS,
+      the AFR cohorts that report it on the log scale (PMID 40537477, supplementary
+      table 2)'
+  - analysis_id: GCST90570657
+    basis: known_sd
+    factor: 3.5280224719101123
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '1.56997'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: yes or no
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '0.445'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '0.445'
+    trait_sd_evidence: '0.445: SD of ln triglycerides, pooled over ARIC and HANDLS,
+      the AFR cohorts that report it on the log scale (PMID 40537477, supplementary
+      table 2)'
+  - analysis_id: GCST90809371
+    basis: known_sd
+    factor: 1.1282035950521319
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '15.0948'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: yes or no
+      effect_type: main_effect_in_interaction_model
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '13.3795'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '13.3795'
+    trait_sd_evidence: SD of 13.3795 mmHg estimated from GCST90301362 (PMID 38104120),
+      the same trait and ancestry; after its covariates; PMID 41520179 gives only
+      its cohorts' unadjusted SDs (supplementary table 8)
+  - analysis_id: GCST90809372
+    basis: known_sd
+    factor: 1.3533200654139284
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '17.5439'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: yes or no
+      effect_type: main_effect_in_interaction_model
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '12.9636'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '12.9636'
+    trait_sd_evidence: SD of 12.9636 mmHg estimated from GCST90301364 (PMID 38104120),
+      the same trait and ancestry; after its covariates; PMID 41520179 gives only
+      its cohorts' unadjusted SDs (supplementary table 8)
+  - analysis_id: GCST90809373
+    basis: known_sd
+    factor: 1.1415925182000781
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '25.1212'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: yes or no
+      effect_type: main_effect_in_interaction_model
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '22.0054'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '22.0054'
+    trait_sd_evidence: SD of 22.0054 mmHg estimated from GCST90301361 (PMID 38104120),
+      the same trait and ancestry; after its covariates; PMID 41520179 gives only
+      its cohorts' unadjusted SDs (supplementary table 8)
+  - analysis_id: GCST90809383
+    basis: known_sd
+    factor: 2.784394035651556
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '37.2538'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: yes or no
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '13.3795'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '13.3795'
+    trait_sd_evidence: SD of 13.3795 mmHg estimated from GCST90301362 (PMID 38104120),
+      the same trait and ancestry; after its covariates; PMID 41520179 gives only
+      its cohorts' unadjusted SDs (supplementary table 8)
+  - analysis_id: GCST90809384
+    basis: known_sd
+    factor: 3.204927643555803
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '41.5474'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: yes or no
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '12.9636'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '12.9636'
+    trait_sd_evidence: SD of 12.9636 mmHg estimated from GCST90301364 (PMID 38104120),
+      the same trait and ancestry; after its covariates; PMID 41520179 gives only
+      its cohorts' unadjusted SDs (supplementary table 8)
+  - analysis_id: GCST90809385
+    basis: known_sd
+    factor: 2.778486189753424
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '61.1417'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: yes or no
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '22.0054'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '22.0054'
+    trait_sd_evidence: SD of 22.0054 mmHg estimated from GCST90301361 (PMID 38104120),
+      the same trait and ancestry; after its covariates; PMID 41520179 gives only
+      its cohorts' unadjusted SDs (supplementary table 8)
+  - analysis_id: GCST90809410
+    basis: known_sd
+    factor: 0.9179266788743974
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '12.2814'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: SD
+      effect_type: main_effect_in_interaction_model
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '13.3795'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '13.3795'
+    trait_sd_evidence: SD of 13.3795 mmHg estimated from GCST90301362 (PMID 38104120),
+      the same trait and ancestry; after its covariates; PMID 41520179 gives only
+      its cohorts' unadjusted SDs (supplementary table 8)
+  - analysis_id: GCST90809411
+    basis: known_sd
+    factor: 1.149117529081428
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '14.8967'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: SD
+      effect_type: main_effect_in_interaction_model
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '12.9636'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '12.9636'
+    trait_sd_evidence: SD of 12.9636 mmHg estimated from GCST90301364 (PMID 38104120),
+      the same trait and ancestry; after its covariates; PMID 41520179 gives only
+      its cohorts' unadjusted SDs (supplementary table 8)
+  - analysis_id: GCST90809412
+    basis: known_sd
+    factor: 0.9672989357157787
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '21.2858'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: SD
+      effect_type: main_effect_in_interaction_model
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '22.0054'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '22.0054'
+    trait_sd_evidence: SD of 22.0054 mmHg estimated from GCST90301361 (PMID 38104120),
+      the same trait and ancestry; after its covariates; PMID 41520179 gives only
+      its cohorts' unadjusted SDs (supplementary table 8)
+  - analysis_id: GCST90809416
+    basis: known_sd
+    factor: 0.9452221682424604
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '12.6466'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: SD
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '13.3795'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '13.3795'
+    trait_sd_evidence: SD of 13.3795 mmHg estimated from GCST90301362 (PMID 38104120),
+      the same trait and ancestry; after its covariates; PMID 41520179 gives only
+      its cohorts' unadjusted SDs (supplementary table 8)
+  - analysis_id: GCST90809417
+    basis: known_sd
+    factor: 1.1877487734888459
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '15.3975'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: SD
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '12.9636'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '12.9636'
+    trait_sd_evidence: SD of 12.9636 mmHg estimated from GCST90301364 (PMID 38104120),
+      the same trait and ancestry; after its covariates; PMID 41520179 gives only
+      its cohorts' unadjusted SDs (supplementary table 8)
+  - analysis_id: GCST90809418
+    basis: known_sd
+    factor: 0.9973779163296281
+    from:
+      effect_derivation: ''
+      effect_exposure: ''
+      effect_exposure_unit: ''
+      effect_type: ''
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '21.9477'
+      original_sd_dispersion: ''
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+      stored_effect_scale: sd
+    to:
+      effect_derivation: ''
+      effect_exposure: depressive symptoms
+      effect_exposure_unit: SD
+      effect_type: interaction
+      effect_unit: ''
+      n_cases: ''
+      n_controls: ''
+      original_effect_scale: sd
+      original_sd: '22.0054'
+      original_sd_dispersion: ''
+      original_sd_method: source_provided
+      sample_size_kind: total
+      stored_effect_scale: sd
+    trait_sd: '22.0054'
+    trait_sd_evidence: SD of 22.0054 mmHg estimated from GCST90301361 (PMID 38104120),
+      the same trait and ancestry; after its covariates; PMID 41520179 gives only
+      its cohorts' unadjusted SDs (supplementary table 8)
+  erratum: "# Release Erratum: OGS-00033, effect scales and labels corrected for 20\
+    \ studies (#643)\n\n## What was wrong\nA build divides a study's effects by the\
+    \ trait's standard deviation (SD), which it estimates from the study's standard\
+    \ errors (SEs). That estimate assumes an ordinary effect of one allele. For an\
+    \ interaction, the SE also depends on how common the exposure is, so the estimate\
+    \ is not the trait's SD and the stored effects were in no usual unit. The Store\
+    \ also did not say which effects are interactions.\n\nThe release was built again\
+    \ from the source files with each study on its corrected scale, together with\
+    \ a repair of A/T and C/G variants that is described separately. The scale correction\
+    \ alone multiplies beta and SE by one factor in 20 studies. The factors run from\
+    \ 0.918 to 9.71. Observed Z-scores and P-values do not change for it.\n\n## What\
+    \ changes\n\n| Studies | Count | Change | Factors |\n|---|---:|---|---|\n| Blood\
+    \ pressure, CRP and body fat interactions | 12 | Now divided by an SD from a matching\
+    \ study, or from the same paper's own studies without an interaction. Each row\
+    \ names it. | 0.918 to 3.2 |\n| Lipid interactions | 7 | Now divided by an SD\
+    \ from the paper's own table of cohorts. | 2.62 to 9.71 |\n| Interactions whose\
+    \ trait SD is not published | 1 | Now in the paper's own unit (`source_units`,\
+    \ named in `effect_unit`). | 1.92 |\n\nThe evidence for each study is in [the\
+    \ table](relabel-ogs-00033.tsv).\n\nThe new labels are `effect_type`, `effect_exposure`,\
+    \ `effect_exposure_unit`, `effect_unit` and `effect_derivation` ([ADR 0047](../../../docs/adr/0047-effects-carry-a-scale-a-type-and-a-derivation.md)).\
+    \ Blank means not recorded.\n\n## How sure the new scales are\n- An SD from a\
+    \ matching study is an estimate. If it is 10% too large, every converted effect\
+    \ is 10% too small.\n- The blood pressure SDs come from 10,772 people. The same\
+    \ paper's own main effects from its models with depressive symptoms as a score\
+    \ imply SDs of 21.3 mmHg systolic, 12.3 diastolic and 14.9 pulse pressure, all\
+    \ within 15% of them. Main effects from models with depressive symptoms as yes\
+    \ or no describe only the people without them, and imply SDs up to 35% larger.\
+    \ Its cohorts' unadjusted SDs pool to 21.5, 12.2 and 15.6. Pulse pressure is the\
+    \ least certain: its SD could be up to 20% larger than the 13.0 used, and its\
+    \ effects then up to 17% smaller.\n- The lipid SDs pool two African cohorts each.\
+    \ For LDL these are the two whose SD in the paper's table is at least 30 mg/dL;\
+    \ the others, 13.5 to 27.5, are too small to be the SD of LDL among adults. With\
+    \ them the SD would be 24.4 instead of 41.5, and the LDL effects 70% larger.\n\
+    - The six blood pressure studies labelled \"2df\" hold the genetic main effect,\
+    \ and the seven lipid ones the interaction. This was judged from the matching\
+    \ European files.\n- The sputum mucin study (GCST90269923) has 132 people. That\
+    \ its effect is a main effect is judged from its SEs. The paper says its trait\
+    \ was log-transformed and not to which base.\n\n## What to do with old results\n\
+    Anything computed from the beta or SE of the 20 rescaled studies should be recomputed.\
+    \ At a variant the study itself reported, an old effect can be converted: new\
+    \ effect = old effect \xD7 factor, and the same for SE, to within rounding. The\
+    \ factors are listed below. Two kinds of result must be fetched again and not\
+    \ converted: imputed ones, which are fitted again, and any at a variant that the\
+    \ A/T and C/G repair changed. An interaction's effect is the change in the allele's\
+    \ effect with the exposure, not the allele's effect on the trait.\n\n## What the\
+    \ scale correction does not change\nObserved Z-scores and P-values, allele frequencies,\
+    \ sample sizes and the variants held. No study is removed. Imputed Z-scores, P-values\
+    \ and Top Hits can change, because imputation is fitted again on the repaired\
+    \ variants. The A/T and C/G repair changes more at the variants it covers.\n\n\
+    ## The 20 studies\n- **Blood pressure, CRP and body fat interactions:** GCST90809371,\
+    \ GCST90809372, GCST90809373, GCST90809383, GCST90809384, GCST90809385, GCST90809410,\
+    \ GCST90809411, GCST90809412, GCST90809416, GCST90809417, GCST90809418\n- **Lipid\
+    \ interactions:** GCST90570645, GCST90570647, GCST90570649, GCST90570651, GCST90570653,\
+    \ GCST90570655, GCST90570657\n- **Interactions whose trait SD is not published:**\
+    \ GCST90269923\n\n## Factors\n\n| Study | New effect = old effect \xD7 |\n|---|---:|\n\
+    | GCST90269923 | 1.92149 |\n| GCST90570645 | 8.27126 |\n| GCST90570647 | 3.08433\
+    \ |\n| GCST90570649 | 2.61653 |\n| GCST90570651 | 7.10193 |\n| GCST90570653 |\
+    \ 3.2439 |\n| GCST90570655 | 9.70515 |\n| GCST90570657 | 3.52802 |\n| GCST90809371\
+    \ | 1.1282 |\n| GCST90809372 | 1.35332 |\n| GCST90809373 | 1.14159 |\n| GCST90809383\
+    \ | 2.78439 |\n| GCST90809384 | 3.20493 |\n| GCST90809385 | 2.77849 |\n| GCST90809410\
+    \ | 0.917927 |\n| GCST90809411 | 1.14912 |\n| GCST90809412 | 0.967299 |\n| GCST90809416\
+    \ | 0.945222 |\n| GCST90809417 | 1.18775 |\n| GCST90809418 | 0.997378 |\n"
+  unsettled: []
+recompletion:
+  source_release_id: OGS-00033-r2-completed
+  observed_release_id: OGS-00033-r3
+  build_release_id: OGS-00033-r3
+  rebuilt_from_source: true

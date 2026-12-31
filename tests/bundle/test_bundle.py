@@ -455,14 +455,16 @@ class TestBundleContract(unittest.TestCase):
         published 10 Dec) against the AFR panel (OGL-00008): Rho, Clumps, 3,680 loci.
         #628 rebuilt it at 0.42.0 with the N-aware build-hybrid as OGS-00033-r2 and
         completed it on the Pan-UKB AFR panel (OGL-00013) at 500 components
-        (published 26 Dec 2026): Rho, Clumps, 3,680 loci.
+        (published 26 Dec 2026): Rho, Clumps, 3,680 loci. It was rebuilt at 0.57.2 as
+        OGS-00033-r3 for reversed A/T and C/G variants (opengwas/opengwasdb#367) and the effect
+        scales of 20 Analyses (#643), 31 Dec 2026.
         """
         loaded = bundle.load("OGS-00033", registry_root=REPO_ROOT / "stores")
         validation = loaded.validation
         record_check()
-        self.assertEqual(self.validator_engine_version(validation), "0.42.0")
+        self.assertEqual(self.validator_engine_version(validation), "0.57.2")
         record_check()
-        self.assertEqual(validation["observed"]["release_id"], "OGS-00033-r2-completed")
+        self.assertEqual(validation["observed"]["release_id"], "OGS-00033-r3-completed")
         observed = validation["observed"]
         record_check()
         self.assertEqual(
