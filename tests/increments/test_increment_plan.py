@@ -521,6 +521,19 @@ class TestDenseIncrementPlan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "splices a Dense release of format 0.4.0 only"):
             self.plan(source_format="0.3.0")
 
+    def test_an_increment_brings_the_first_sidecars_of_a_bundle_that_has_none(self) -> None:
+        """OGS-00009's bundle has no `sidecars/`, so the fold's private copy makes the directory (#647)."""
+        shutil.rmtree(self.bundle_root / "sidecars")
+        directory = write_increment(self.bundle_root)
+        shutil.rmtree(directory / "sidecars")
+        (directory / "sidecars").mkdir()
+        (directory / "sidecars" / increment.SOURCE_LIFTS_NAME).write_text("\t".join(bundle.SOURCE_LIFTS_COLUMNS) + "\n")
+        (directory / increment.SOURCE_RECORD_FILE).write_text(json.dumps({**dense_attestation(), "indexed_subsets": {
+            "hm3": {"variant_list_path": "/data/hm3.txt", "overflow_only": "refuse"}}}))
+        accept(directory)
+        self.assertEqual(len(self.plan().steps), 4)
+        self.assertFalse((self.bundle_root / "sidecars").exists())
+
     def test_a_drop_or_a_replacement_takes_every_builds_admission_record_oldest_first(self) -> None:
         """A Dense release holds only its Admission totals, so the records its builds wrote say whose they are."""
         register = paths.record_path(STORE_ID, "completion-register", self.artifacts)

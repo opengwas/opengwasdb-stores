@@ -937,6 +937,7 @@ def increment_changes(
                 paths.require_unlinked_stage_path(destination, folded_root)
             except paths.StageIsolationError as exc:
                 return [f"{store_id}: increment {name} cannot fold {relative}: {exc}"]
+            destination.parent.mkdir(parents=True, exist_ok=True)  # the bundle's first sidecar
             destination.write_text(text, encoding="utf-8")
         for relative in removed:
             # Only a not-imputed table whose last name the increment drops (#618).
