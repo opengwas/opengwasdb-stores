@@ -24,7 +24,9 @@ rather than a numbered one: the TSV has since gained an `eaf` column before
 `association_status`, and the counts are unchanged. The "Gotchas" miss section was
 rewritten on 2026-12-02 against the opengwasdb epic #367 integration engine; the
 other blocks were not re-run (the `/data/opengwasdb/pilot/` Stores they read are
-no longer on disk).
+no longer on disk). The "A 0.4.0 completed release" subsection was run on
+2026-12-31 at opengwasdb 0.57.2, against OGS-00024's published release
+`OGS-00024-r2-completed`.
 
 If you want the inventory of what exists rather than how to use it, see
 [the store master list](https://github.com/opengwas/opengwasdb-stores/blob/main/STORES.md).
@@ -502,13 +504,166 @@ ogdb query-analysis "$EQ/ragged__eqtlgen-cis-pilot__pilot-10-completed" "ENSG000
 both the default TSV and `--format json`. In the TSV it is always the last
 column, but which number that is depends on the query: `--variant-info` adds
 `rsid` as the third column, and a store with per-association sample sizes adds
-`n` and `n_basis` just before `association_status`. So filter on the last column, not a
+`n` and `n_basis` just before `association_status`. (A 0.4.0 completed release adds
+`r2_pred` and `effective_n` after those: see
+[below](#completed-release-040).) So filter on the last column, not a
 numbered one (`awk -F'\t' '$NF=="observed"'`), or use
 `jq '[.[] | select(.association_status == "observed")]'` on the JSON form, or
 query the `observed_only` release instead. Filter on the status, never on
 `eaf`: an imputed row carries the LD reference panel's frequency where an
 observed one may have none.
 :::
+
+### A 0.4.0 completed release {#completed-release-040}
+
+The `-completed` releases above are 0.3.x. A **0.4.0 Reference-Completed**
+release also says how good each imputed row is, and gives it a sample size to
+match. The example is OGS-00024, the African-ancestry part of a plasma metabolome
+study, a small one: its Analysis `GCST90201036` (imidazole lactate levels) has 59 samples.
+
+**A 0.4.0 Store spells a variant as a CPRA, not an `alid`.** A `cpra` is
+`chr:pos:REF:ALT`, and `z`, `beta` and `eaf` are for the **ALT** allele, the last
+one. That is the reverse of the 0.3.x `alid` used elsewhere on this page, whose
+first allele is the effect allele. In `13:72890291:A:G` below, the effect allele
+is G.
+
+```bash
+AFR=/data/opengwasdb/stores-0.4.0/OGS-00024/store.opengwasdb
+ogdb query-lookup "$AFR" 13:72883228:G:C,13:72890291:A:G,13:72892810:G:A GCST90201036 \
+  | cols rsid,cpra,z,se,p,eaf,r2_pred,effective_n,association_status | column -t -s$'\t'
+```
+
+```
+rsid        cpra             z         se        p         eaf       r2_pred             effective_n        association_status
+rs1925387   13:72883228:G:C  1.66211   0.201418  0.0965    0.754328  .                   .                  observed
+rs12429272  13:72890291:A:G  5.5498    0.230562  2.86e-08  0.206454  0.9645669291338582  56.90944881889764  imputed
+rs9543164   13:72892810:G:A  0.833008  0.219162  0.405     0.363202  0.7519685039370079  44.36614173228347  imputed
+```
+
+Two columns are new:
+
+- **`r2_pred`** — the imputation-quality score, between 0 and 1. It is the
+  r² of the target as predicted from the Analysis's own observed variants in
+  the LD panel, so it reads like an imputation INFO score.
+  It is `.` (`null` in JSON) on an observed row.
+- **`effective_n`** — the sample size the imputed row's `se` corresponds to:
+  the Analysis's reference N times `r2_pred`. Here that is 59 × 0.9646 = 56.9 for
+  `rs12429272`. The reference N is `completion_reference_n` in `analyses.tsv`: the
+  largest per-variant N the Analysis stores, or its `sample_size` when it stores
+  none. (A completion from before mid-December 2026 has no such column. The reader then
+  uses `sample_size` for an Analysis that stores no per-variant N; for one that does,
+  it refuses a query that would return an imputed row.)
+  `effective_n` is `.` on an observed row. Where a release also has
+  `n`/`n_basis`, use `effective_n`, not `n`, for an imputed row: `n` there is
+  only the Analysis's `sample_size`, whether `n_basis` says `fallback` (a
+  `variant_level` Analysis) or `analysis_level`.
+
+**Where they sit.** In the TSV they come after `eaf`, and after `n` and `n_basis`
+where the release has them, and `association_status` stays the last column. So
+`awk -F'\t' '$NF=="observed"'` works on every release, and `r2_pred` is the
+third from last. `--format json` keys them by name:
+
+```bash
+ogdb query-lookup "$AFR" 13:72883228:G:C,13:72890291:A:G GCST90201036 --format json | jq -c '.[]'
+```
+
+```json
+{"analysis_index":15,"association_status":"observed","beta":0.33477886574110016,"cpra":"13:72883228:G:C","eaf":0.7543275356292725,"effective_n":null,"log10_p":-1.01551388501553,"pval":0.09649084618092996,"r2_pred":null,"rsid":"rs1925387","se":0.20141807198524475,"variant_index":12475667,"z":1.662109375}
+{"analysis_index":15,"association_status":"imputed","beta":1.2795759785658447,"cpra":"13:72890291:A:G","eaf":0.2064543068408966,"effective_n":56.90944881889764,"log10_p":-7.543650793866241,"pval":2.859889189763611E-8,"r2_pred":0.9645669291338582,"rsid":"rs12429272","se":0.23056234419345856,"variant_index":12475701,"z":5.5498046875}
+```
+
+**Filtering on `r2_pred`.** Treat it as you would an INFO score: keep observed
+rows, and keep imputed rows above a threshold.
+
+```bash
+ogdb query-analysis "$AFR" GCST90201036 \
+  | awk -F'\t' '$NF=="observed" || ($NF=="imputed" && $(NF-2)>=0.8) {print $NF}' | sort | uniq -c
+```
+
+```
+   9140 imputed
+  23814 observed
+```
+
+Of its 11,691 imputed rows, 9,140 score 0.8 or more and 343 score under 0.6.
+
+::: {.callout-warning}
+**0.8 is an example, not a safe cut for every release.** On this one `r2_pred` is
+too high below about 0.9. Its Release Erratum
+([`stores/OGS-00024/release.yaml`](https://github.com/opengwas/opengwasdb-stores/blob/main/stores/OGS-00024/release.yaml))
+reports held-out variants, on 115 of its Analyses:
+
+| r2_pred band | mean predicted r² | achieved r² |
+|---|---:|---:|
+| 0.5 to 0.7 | 0.63 | 0.32 |
+| 0.7 to 0.8 | 0.76 | 0.55 |
+| 0.8 to 0.9 | 0.86 | 0.77 |
+
+Above 0.9 it is about right. Where `r2_pred` is too high, `effective_n` is too
+large, `se` too small and `z` too far from 0. So use 0.9 here, and read a
+release's errata before choosing a cut.
+:::
+
+The [format specification](https://github.com/opengwas/opengwasdb/blob/main/docs/spec/store-format.md)
+(§12.2) has the calibration on a large European study: 24 eQTLGen Analyses, with
+observed variants held out and imputed on the composite EUR panel. The share of
+imputed betas within 1.96 standard errors of the held-out truth was:
+
+| r2_pred | share of targets | coverage at 1.96 SE | slope of true on imputed beta |
+|---|---:|---:|---:|
+| all | 100% | 0.961 | 0.985 |
+| ≥ 0.8 | 87% | 0.975 | 0.973 |
+| 0.6 to 0.8 | 9% | 0.898 | 1.008 |
+| < 0.6 | 4% | 0.795 | 1.254 |
+
+This run is from 7 December 2026, on the earlier scoring basis described below, and counts
+only targets above each Analysis's observed MAF floor. There, 0.8 was a sound cut.
+Below 0.6, imputed betas ran too small and the interval was too narrow.
+
+**A known limitation:** the standard error carries the panel's uncertainty about
+the target, not the difference between the panel's LD and the study cohort's.
+Below r² 0.8 the error grows with |z| (in the specification's eQTLGen tests, also
+on the earlier basis, coverage was 0.87 at |z| ≤ 2 but 0.36 at |z| of 10 to 30), so treat a strong
+imputed signal at a low score as a pointer to a region, not a measurement.
+
+**Check how the release was scored.** The first 0.4.0 completions, from early
+December 2026, scored `r2_pred` on more of the panel's LD than their fit used.
+Where the fit was capped, as on the Pan-UKB EUR panel, that overstates accuracy
+(§12.2). A release scored on its fit's own components says so in `manifest.json`:
+
+```bash
+jq '.provenance.completion.r2_pred_basis' "$AFR/manifest.json"
+```
+
+```
+"fit_components"
+```
+
+`null` means that a Dense or Ragged release was scored the earlier way. A Hybrid
+records the key on its Dense Component instead, so look in
+`dense/manifest.json`.
+
+**The Observed MAF Floor.** A completion imputes nothing at a panel variant rarer
+than anything the Analysis itself reported (its **observed MAF floor**). Such a
+variant is skipped: a Ragged release gains no row for it (a missing row the source
+already had stays), and in a Dense one its cell stays missing. `analyses.tsv` records the floor for each Analysis:
+
+```bash
+cols analysis_id,sample_size,completion_reference_n,completion_n_imputed_total,completion_observed_maf_floor,completion_n_below_floor_total \
+  < "$AFR/analyses.tsv" | awk 'NR == 1 || $1 == "GCST90201036"' | column -t -s$'\t'
+```
+
+```
+analysis_id   sample_size  completion_reference_n  completion_n_imputed_total  completion_observed_maf_floor  completion_n_below_floor_total
+GCST90201036  59           59                      11691                       0.026315800845623016           14324
+```
+
+`completion_observed_maf_floor` is a minor allele frequency of about 2.6%, and
+`completion_n_below_floor_total` counts the 14,324 targets skipped because their
+panel minor allele frequency was below it; one exactly at the floor is kept. An
+Analysis with no usable frequency has no floor: a completion refuses it if it
+has anything to impute, so a blank floor means nothing was imputed. A 0.4.0 Observed-Only release records the same number as
+`observed_maf_floor`, if it was built by opengwasdb 0.36.0 or later.
 
 ## Indexed Variant Subsets — fast repeated extraction {#indexed-variant-subsets}
 
@@ -838,18 +993,29 @@ ogdb query-phewas "$STORE" 8:127730605:T:C    # -> header only
 
 **A 0.4.0 Store says why it found nothing.** From format 0.4.0 (opengwasdb#544)
 each identifier a query could not answer is named on stderr, in the order asked,
-with a reason: `cpra_absent` (the Store holds no such CPRA), `swapped_alleles`
+with a reason: `position_absent` (the Store holds no variant at that position),
+`cpra_absent` (it holds one there, with other alleles), `swapped_alleles`
 (it holds the same alleles the other way round, and the line names that CPRA),
-or `rsid_absent` (the Store holds no variant for that rsid). A merged rsid is answered and reported as an alias of its
-current rsid. A query that answers none of its identifiers exits 1; one that answers
-some of them exits 0 and still names the rest. With `--format json` each
+`indel_absent` (it holds no such indel; check that yours is left-aligned), or
+`rsid_absent` (the Store holds no variant for that rsid). A variant the Store holds
+but the Analysis has no association for is not a miss: the result is empty, with
+nothing on stderr and exit status 0. A merged rsid is answered and reported as an alias of its
+current rsid. A query that finds none of its identifiers in the Store exits 1; one that finds
+some of them exits 0, returns their rows and still names the rest. With `--format json` each
 diagnostic is a JSON line, `{"kind": "variant_miss", "identifier": ..., "reason": ...,
-"cpra": ...}`, and stdout still holds `[]`. The rows carry a `cpra` and an `rsid`
+"cpra": ...}`, and stdout holds the rows found, `[]` if there are none. The rows carry a `cpra` and an `rsid`
 key. A CPRA asked in another spelling the Store holds (`chr1:100003:t:c`) is
 answered without a diagnostic. The 0.3.0 output above does not change, byte
-for byte. No published Store is 0.4.0 yet, so this paragraph is taken from the
-engine's own tests (`tests/test_cli_query_json.py`), not from a run on a pilot
-Store.
+for byte. On OGS-00024's 0.4.0 release (2026-12-31, opengwasdb 0.57.2):
+
+```bash
+AFR=/data/opengwasdb/stores-0.4.0/OGS-00024/store.opengwasdb
+ogdb query-phewas "$AFR" 13:72890291:G:A   # -> reason=swapped_alleles cpra=13:72890291:A:G, exit 1
+ogdb query-phewas "$AFR" 13:72890291:A:T   # -> reason=cpra_absent, exit 1
+ogdb query-phewas "$AFR" 13:72880000:A:G   # -> reason=position_absent, exit 1
+ogdb query-phewas "$AFR" 13:72890291:AT:A  # -> reason=indel_absent, exit 1
+ogdb query-phewas "$AFR" rs1               # -> reason=rsid_absent, exit 1
+```
 
 To go from an rsid to its `alid`, ask the Store Reader, which reads the release's
 own rsID index and is the same call on every format version (`variants()` takes
@@ -878,7 +1044,8 @@ tabix "$STORE/variants.tsv.gz" 8:127730605-127730605
 8	127730605	55565	C	T	8:127730605:C:T	rs16902359	.
 ```
 
-**Allele order matters in an `alid`.** It is
+**Allele order matters in an `alid`** (0.1 to 0.3; a 0.4.0 `cpra` is
+[the other way round](#completed-release-040)). It is
 `chr:pos:effect_allele:other_allele`. `8:127730605:C:T` and
 `8:127730605:T:C` are different keys, and the sign of `z` follows the effect
 allele.
