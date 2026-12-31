@@ -219,4 +219,30 @@ notes: 'The candidate pool is 852 Analyses across 139 publications. EBI publishe
   holdouts is 1.123 (uncapped), against a limit of 1.1 (1.097 on the HGDP+1kGP panel). The
   500-component cap bounds no EAS block (none keeps more than 441 components at 0.9), so the
   uncapped measurements apply. r² of imputed against observed associations on held-out
-  blocks was 0.857 uncapped and 0.854 at 200 components on Pan-UKB, against 0.821 on HGDP+1kGP.'
+  blocks was 0.857 uncapped and 0.854 at 200 components on Pan-UKB, against 0.821 on HGDP+1kGP.
+
+  Release Erratum: A/T and C/G variants reversed by EBI''s harmonisation (opengwas/opengwasdb#367,
+  2026-12-31). The GWAS Catalog''s harmonised files lift older studies to GRCh38 without using the
+  strand the genome itself was turned on in some stretches. There, an A/T or C/G variant names the
+  same two letters on either strand, so its effect allele came out as the other one. The release
+  served since 26 Dec 2026, OGS-00032-r2-completed, held the Z-score and allele frequency of those
+  associations for the wrong allele. The Store was built again from its sources with engine
+  0.57.2 (ccb36449), which reads each file''s strand by stretch and by the study''s own allele
+  frequencies (opengwasdb ADR 0127), completed on the same panel with the same options, and
+  published as OGS-00032-r3-completed on 31 Dec 2026 at 14:59 UTC, on the owner''s confirmation of
+  that date. Membership is unchanged: 369 Analyses. The replaced release is archived under
+  replaced/20261231T145926Z and stays readable by pin.
+  What changed, against OGS-00032-r2-completed: 365,310 Dense and 67,224 Overflow associations are
+  reversed, each with its allele frequency; every other shared observed association is identical
+  (2,387.8 million Dense, 214.3 million Overflow). 13,235 Dense and 12,910 Overflow associations at
+  A/T and C/G variants are gone, because nothing in their study settles the strand. 22,427 Dense
+  and 29,600 Overflow associations that the old reader dropped as an allele mismatch are restored,
+  and 87 Dense and 42 Overflow ones are dropped, mostly variants a file gives twice with different
+  values. Imputed associations changed only in the LD blocks where that Analysis''s observed ones did.
+  Of the reversed associations a second EAS panel can judge (HGDP+1kGP, 216,073), 216,033 now agree
+  with it and 40, at 7 variants, agreed only before. Genome-wide hits (5e-8) are 1,046,420 (were
+  1,046,370) and loci 11,963, unchanged. Anything computed from the old values at an A/T or C/G variant
+  in those stretches, and any imputed value near one, should be fetched again.
+  Not corrected here, and known (#643): the effect scale of 36 Analyses (24 held as Z-scores, 12 log
+  odds divided by an SD), the case counts of 20, and GCST90002237 and GCST90002243, whose SE and P come
+  from different analyses. They are as in the replaced release.'
