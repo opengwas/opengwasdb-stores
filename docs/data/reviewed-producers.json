@@ -3,6 +3,24 @@
   "reviews": [
     {
       "rule": "opengwasdb.completion.reference-n.largest-stored-n",
+      "engine_commit": "ccb36449c1395428c368e8e2e87a2328fe516cfe",
+      "reviewed": "opengwas/opengwasdb v0.57.2 (ccb36449c1395428c368e8e2e87a2328fe516cfe, merged by opengwas/opengwasdb#637) descends from v0.57.1 (c883a11439d4ac02c61d2a64c87a5cc66fa50b64), the engine reviewed below. The rule is unchanged: an Analysis that keeps per-variant N has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. The changes since v0.57.1 are where the GWAS-SSF reader takes an A/T or C/G SNV to be turned, from two sets of chains (ADR 0127), build checkpoint format 15, and `associations.palindrome_strand` judging variants too.",
+      "evidence": [
+        "Checked by comparing the code, not by a new review of the completion code: opengwasdb/completion/, build/, splice/, ld/ and admission/ are byte-identical at v0.57.1 and v0.57.2. The package changes only in layouts/hybrid/checkpoint.py, readers/ssf_strand.py, validation/rules/palindrome_strand.py, and variants/strand_turns.py and turned_frequencies.py with their two tables.",
+        "The reader changes which observed associations a build holds, not how one is completed.",
+        "The changes themselves were reviewed independently in two rounds: https://github.com/opengwas/opengwasdb/pull/637#issuecomment-8246452797 and https://github.com/opengwas/opengwasdb/pull/637#issuecomment-8247307825.",
+        "opengwas/opengwasdb v0.57.2 passed its CI (https://github.com/opengwas/opengwasdb/pull/637).",
+        "The owner's confirmation, given for rebuilding OGS-00011, OGS-00032 and OGS-00033: https://github.com/opengwas/opengwasdb/issues/367#issuecomment-8248254119."
+      ],
+      "recorded": "2026-12-31",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-31",
+        "where": "https://github.com/opengwas/opengwasdb/issues/367#issuecomment-8248254119"
+      }
+    },
+    {
+      "rule": "opengwasdb.completion.reference-n.largest-stored-n",
       "engine_commit": "c883a11439d4ac02c61d2a64c87a5cc66fa50b64",
       "reviewed": "opengwas/opengwasdb v0.57.1 (c883a11439d4ac02c61d2a64c87a5cc66fa50b64, merged by opengwas/opengwasdb#636) descends from v0.57.0 (92a2913993c7217552eac2125bc391fc1afd80da), the engine reviewed below. The rule is unchanged: an Analysis that keeps per-variant N has as its reference N the largest N it stores, over every component; any other Analysis keeps its recorded `sample_size`; the release records each completed Analysis's reference N as `completion_reference_n`. The changes since v0.57.0 are three fixes to how the GWAS-SSF reader settles the strand of A/T and C/G SNVs (ADR 0127), a Hybrid build that settles each file once, build checkpoint format 14, and `associations.palindrome_strand` skipping a release it cannot judge.",
       "evidence": [
