@@ -73,12 +73,12 @@ def fixture_sources():
 
     from ogstores import increment_execution
 
-    real = increment_execution._sha256_of
+    real = increment_execution._digest_of
 
-    def digest(path: Path) -> str | OSError:
-        return row(path.stem)["checksum"] if path.parent == Path("/data/source") else real(path)
+    def digest(path: Path, algorithm: str) -> str | OSError:
+        return row(path.stem)["checksum"] if path.parent == Path("/data/source") else real(path, algorithm)
 
-    return patch.object(increment_execution, "_sha256_of", digest)
+    return patch.object(increment_execution, "_digest_of", digest)
 
 
 def dense_validation(root: Path, release_id: str = "parent") -> None:

@@ -185,6 +185,16 @@ class Render(unittest.TestCase):
                 self.borrow(**options)
                 self.refused(message)
 
+    def test_a_study_declared_per_sd_needs_a_scale_check_of_the_file_read(self) -> None:
+        self.rows[1]["original_sd_method"] = "declared_standardised"
+        self.refused("no scale check names the file")
+        sha = hashlib.sha256(Path(self.rows[1]["prepared_file"]).read_bytes()).hexdigest()
+        header = "analysis_id\tsource_sha256\timplied_sd\toutcome\treason\n"
+        self.file("scale-checks.tsv", f"{header}ukb-a-2\t{sha}\t0.6\tfits\t\n")
+        self.refused("implies an SD of 0.6")
+        self.file("scale-checks.tsv", f"{header}ukb-a-2\t{sha}\t0.6\taccepted\tcovariates\n")
+        self.render()
+
     def test_a_licence_its_collections_table_does_not_give_is_refused(self) -> None:
         self.rows[2]["license"] = "EBI GWAS Catalog terms of use"
         self.refused("GCST1: its licence is")

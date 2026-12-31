@@ -23,7 +23,7 @@ from test_increments import (
 )
 from test_cpra_source_record import DBSNP_PINS, FINGERPRINT, FORM, SEQUENCE, SHA, TABLE, dense_attestation
 from test_increments import dense_validation, fixture_sources
-from ogstores import increment
+from ogstores import increment, increment_execution
 
 
 # A subprocess fixture for the Registry boundary. The native engine exercises
@@ -441,6 +441,24 @@ class TestIncrementExecution(IncrementFixture):
                                     "sha256 .*, but it hashes to"):
             self.stage()
         self.assertFalse(paths.record_path(STORE_ID, "increment-0001-build", self.artifacts).exists())
+
+    def test_an_addition_declared_by_md5_is_held_to_its_md5(self) -> None:
+        import hashlib
+        from shutil import rmtree
+
+        self.configure_addition()
+        rmtree(self.change)
+        source = self.artifacts.parent / "N1.tsv"
+        source.write_bytes(b"aN1")
+        self.change = write_increment(self.bundle_root, rows=[{
+            **row("N1"), "source_file": str(source), "checksum_algorithm": "md5",
+            "checksum": hashlib.md5(b"aN1").hexdigest()}])
+        accept(self.change)
+        change = increment.get(bundle.load(STORE_ID, registry_root=self.registry), 1)
+        increment_execution._require_declared_sources(change)
+        source.write_bytes(b"other bytes")
+        with self.assertRaisesRegex(IncrementExecutionRefused, "the addition of 'N1' declares its source .* as md5"):
+            increment_execution._require_declared_sources(change)
 
     def test_a_scale_only_replacement_is_built_only_from_the_bytes_accepted(self) -> None:
         """A repair that keeps its source's checksum: the file at the accepted path changes after acceptance."""

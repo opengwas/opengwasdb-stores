@@ -203,6 +203,18 @@ def licence_problem(row: Mapping[str, str]) -> str | None:
     return None
 
 
+def scale_problem(row: Mapping[str, str], sha256: str, checks: Mapping[str, Mapping[str, str]]) -> str | None:
+    """Why a study declared per SD cannot go in: no reviewed measurement of the file it reads (ADR 0046 §9), or None."""
+    if row["original_sd_method"] != "declared_standardised":
+        return None
+    check = checks.get(row["analysis_id"])
+    if check is None or check["source_sha256"] != sha256:
+        return f"{row['analysis_id']}: it is declared per SD, and no scale check names the file it reads"
+    if not (0.9 < float(check["implied_sd"]) < 1.1 or (check["outcome"] == "accepted" and check["reason"])):
+        return f"{row['analysis_id']}: its file implies an SD of {check['implied_sd']}, which no reviewer accepted"
+    return None
+
+
 def judge(row: Mapping[str, str], record: Mapping[str, Any], sha256: str,
           check: DirectionCheck | None) -> tuple[str, str | None]:
     """How a study's ancestry was assigned, and why the study cannot go in, or None."""
@@ -284,6 +296,9 @@ def render(table: Path, *, out: Path, work_dir: Path, resolver: Path, reason: st
     _refuse([why for row in rows if (why := licence_problem(row))], "studies with another licence than their table's")
     direction_table = table.parent / "direction-checks.tsv"
     directions = read_direction_checks(direction_table if direction_table.is_file() else None)
+    scale_table = table.parent / "scale-checks.tsv"
+    scales = {check["analysis_id"]: check for check in csv.DictReader(
+        scale_table.read_text(encoding="utf-8").splitlines(), delimiter="\t")} if scale_table.is_file() else {}
     walked, sidecars, problems = {}, {}, []
     for row in rows:
         try:
@@ -305,6 +320,8 @@ def render(table: Path, *, out: Path, work_dir: Path, resolver: Path, reason: st
         except ChainError as exc:
             problems.append(f"{analysis_id}: {exc}")
     _refuse(problems, "studies whose files are not the bytes their records claim")
+    _refuse([why for row in rows if (why := scale_problem(row, walked[row["analysis_id"]][-1]["output"]["sha256"], scales))],
+            "studies whose scale was not checked")
 
     built, sources = {}, []
     for collection in dict.fromkeys(row["source_collection_id"] for row in rows):
@@ -326,6 +343,7 @@ def render(table: Path, *, out: Path, work_dir: Path, resolver: Path, reason: st
         inventory.write_text(reviewed, encoding="utf-8")
         digest = sha256_file(inventory)
         policy, policy_sha = keep("policy.json", {"settings": list(SETTINGS), "gates": judge.__doc__, "direction_checks_sha256": sha256_file(direction_table) if directions else None,
+                                                  "scale_checks_sha256": sha256_file(scale_table) if scales else None,
                                                   "reviewed_table_sha256": sha256_file(table)})
         sources.append({
             "source_collection_id": collection, "inventory_snapshot_id": f"{STORE_ID.lower()}-splice-{digest[:12]}",
