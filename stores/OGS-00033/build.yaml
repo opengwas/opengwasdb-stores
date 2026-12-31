@@ -1,12 +1,12 @@
 store_id: OGS-00033
 layout: hybrid
 completion_state: reference_completed
-release_revision: 2
+release_revision: 3
 build:
   command: build-hybrid
   options:
     variant-reference: /data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/AFR-variants.cpra.txt.gz
-    n-workers: 24
+    n-workers: 48
     checkpoint: true
     source-reader-capability: opengwasdb.gwas-ssf
     source-assembly: hg38
@@ -21,7 +21,7 @@ complete:
     # 500 keeps nearly all the uncapped accuracy (r2 0.829 against 0.835 on held-out
     # associations; 0.759 at 200) for about four fifths of its CPU time (owner, 25 Dec 2026, #628).
     max-components: 500
-    n-workers: 24
+    n-workers: 48
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
     dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
 post:
