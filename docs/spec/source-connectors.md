@@ -904,9 +904,10 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
 
 - **`acquire`** joins the file sets into the one `build-ragged-besd` reads and writes the
   Acquisition Manifest. Every `.epi` and `.esi` line, beta and SE is the original's; only
-  the SNP indices move. A probe's lineage is the chromosome file set it came from. A probe
+  the SNP indices move. A probe with no associations is left out and named in the pass
+  lineage, and comment lines are not copied. A probe's lineage is the chromosome file set it came from. A probe
   in two files, a file that is not SPARSE_FILE_TYPE_3 and one its own counts do not fill
-  are refused, and an existing output is never rewritten.
+  are refused. An existing output is never rewritten, and a refused join leaves none.
 - **`source_metadata_adapter`** writes the Source Metadata Table from the `.epi`, one row
   per Ensembl gene. The Analysis id is the probe as the file spells it, with any version;
   the target gene is unversioned; the label is the `.epi`'s gene symbol. The sample size,
@@ -917,7 +918,8 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   a common variant of the study's population, or else the one whose LD panel frequency
   matches the `.esi`'s. An indel is left out where neither settles it, where the two
   disagree, where the chosen variant's panel frequency is more than 0.2 away, and where only
-  the genome sequence would settle it. The counts are in `<table>.provenance.yaml`.
+  the genome sequence would settle it. It is also left out where the chosen reference allele
+  is not GRCh37's own sequence. The counts are in `<table>.provenance.yaml`.
 
 ## Selection
 

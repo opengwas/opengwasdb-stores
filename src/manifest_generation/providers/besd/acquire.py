@@ -4,9 +4,12 @@
 ``build-ragged-besd`` reads one BESD file set, and a QTL study is often published as
 one per chromosome. This joins them: the ``.epi`` and ``.esi`` lines are the originals'
 own, in the order the prefixes are given, every SNP index is moved by the SNPs before
-it, and every beta and SE is copied bit for bit. Nothing is filtered, so a SNP no probe
-references stays. A probe named in two files is refused, as is a file that is not
-SPARSE_FILE_TYPE_3 or whose tables do not fill it. The output is never overwritten.
+it, and every beta and SE is copied bit for bit. A SNP no probe references stays. A
+probe with no associations is left out, and named in the pass lineage: it can be no
+Analysis, and the builder takes every probe its ``.epi`` lists. Comment lines, which
+opengwasdb skips, are neither counted nor copied. A probe named in two files is refused,
+as is a file that is not SPARSE_FILE_TYPE_3 or whose tables do not fill it. The output is
+never overwritten, and a refused join leaves none.
 
 Every probe gets a row of the manifest (``manifest_generation.acquisition_manifest``),
 all claiming the one joined file set. A row's lineage is the chromosome file set that
@@ -65,10 +68,12 @@ class AcquisitionError(FreezeError):
 
 @dataclass(frozen=True)
 class ChromosomeBesd:
-    """One original file set: its probes, its SNP count, and its tables on disk."""
+    """One original file set: its probes (``kept``: those with associations), and its tables on disk."""
 
     prefix: Path
     probes: tuple[str, ...]
+    kept: np.ndarray
+    sample_size: int
     n_snps: int
     offsets: np.ndarray
     rows: np.ndarray
@@ -87,7 +92,7 @@ class ChromosomeBesd:
         rows_at = OFFSETS_AT + 8 * n_offsets
         if size < rows_at:
             raise AcquisitionError(f"{besd}: {size} bytes cannot hold {len(probes)} probes")
-        magic = int(np.fromfile(besd, "<u4", count=1)[0])
+        magic, sample_size = (int(word) for word in np.fromfile(besd, "<i4", count=2))
         if magic != SPARSE_3:
             raise AcquisitionError(f"{besd}: file type {magic}, not {SPARSE_3} (sparse)")
         n_values = int(np.fromfile(besd, "<u8", count=1, offset=OFFSETS_AT - 8)[0])
@@ -96,17 +101,26 @@ class ChromosomeBesd:
             raise AcquisitionError(f"{besd}: {size} bytes, which its {n_values} values do not fill")
         if (offsets[1:] < offsets[:-1]).any():
             raise AcquisitionError(f"{besd}: its probe offsets go backwards")
+        blocks = np.diff(offsets)
+        if (blocks[::2] != blocks[1::2]).any():
+            raise AcquisitionError(f"{besd}: a probe has unequal numbers of betas and SEs")
         if not n_values:
             raise AcquisitionError(f"{besd}: no associations")
         rows = np.memmap(besd, "<u4", "r", rows_at, (n_values,))
         values = np.memmap(besd, "<f4", "r", rows_at + 4 * n_values, (n_values,))
-        return cls(Path(prefix), probes, n_snps, offsets, rows, values)
+        return cls(Path(prefix), probes, blocks[::2] > 0, sample_size, n_snps, offsets, rows, values)
+
+    @property
+    def kept_probes(self) -> list[str]:
+        return [probe for probe, kept in zip(self.probes, self.kept) if kept]
 
 
 def _lines(path: Path) -> list[str]:
+    """The data lines: not the blank and comment lines opengwasdb's reader skips."""
     if not path.is_file():
         raise AcquisitionError(f"BESD member file not found: {path}")
-    return [line for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
+    lines = path.read_text(encoding="utf-8").split("\n")
+    return [line for line in lines if line.strip() and not line.strip().startswith("#")]
 
 
 def join(parts: Sequence[ChromosomeBesd], out_prefix: Path) -> None:
@@ -117,10 +131,18 @@ def join(parts: Sequence[ChromosomeBesd], out_prefix: Path) -> None:
     snp_base = np.cumsum([0] + [part.n_snps for part in parts])
     value_base = np.cumsum([0] + [len(part.values) for part in parts], dtype="<u8")
     offsets = np.concatenate(
-        [np.zeros(1, "<u8"), *(part.offsets[1:] + base for part, base in zip(parts, value_base))]
+        [np.zeros(1, "<u8"), *(
+            # An empty probe's two offsets repeat the one before them.
+            part.offsets[1:][np.repeat(part.kept, 2)] + base for part, base in zip(parts, value_base)
+        )]
     )
-    header = np.zeros(HEADER_WORDS, "<u4")
-    header[0] = SPARSE_3
+    # SMR's header: the type, the sample size, the SNPs and the probes; -9 is "not given".
+    header = np.full(HEADER_WORDS, -9, "<i4")
+    sample_sizes = {part.sample_size for part in parts}
+    header[:4] = (
+        SPARSE_3, sample_sizes.pop() if len(sample_sizes) == 1 else -9, snp_base[-1],
+        sum(int(part.kept.sum()) for part in parts),
+    )
     out_prefix.parent.mkdir(parents=True, exist_ok=True)
     with open(f"{out_prefix}.besd", "xb") as out:
         header.tofile(out)
@@ -138,17 +160,29 @@ def join(parts: Sequence[ChromosomeBesd], out_prefix: Path) -> None:
     for suffix in (".epi", ".esi"):
         with open(f"{out_prefix}{suffix}", "x", encoding="utf-8", newline="\n") as text:
             for part in parts:
-                text.writelines(f"{line}\n" for line in _lines(Path(f"{part.prefix}{suffix}")))
+                lines = _lines(Path(f"{part.prefix}{suffix}"))
+                kept = part.kept if suffix == ".epi" else [True] * len(lines)
+                text.writelines(f"{line}\n" for line, keep in zip(lines, kept) if keep)
 
 
 def acquire(source_prefixes: Sequence[Path], out_prefix: Path, out: Path, *, source_url: str) -> Path:
     """Join ``source_prefixes`` at ``out_prefix`` and write the manifest at ``out``."""
     out_prefix, out = Path(out_prefix), Path(out)
-    outputs = [Path(f"{out_prefix}{suffix}") for suffix in BESD_MEMBERS] + [out]
+    outputs = [Path(f"{out_prefix}{suffix}") for suffix in BESD_MEMBERS] + [out, pass_lineage_path(out)]
     held = [path for path in outputs if path.exists()]
     if held:
         raise AcquisitionError(f"{held[0]} exists: a recorded acquisition is not rewritten")
     parts = [ChromosomeBesd.open(Path(prefix)) for prefix in source_prefixes]
+    try:
+        _write(parts, out_prefix, out, source_url)
+    except BaseException:
+        for path in outputs:  # none existed, so each is this run's
+            path.unlink(missing_ok=True)
+        raise
+    return out
+
+
+def _write(parts: Sequence[ChromosomeBesd], out_prefix: Path, out: Path, source_url: str) -> None:
     join(parts, out_prefix)
     with ThreadPoolExecutor(8) as pool:
         originals = list(pool.map(member_identity, [part.prefix for part in parts]))
@@ -162,19 +196,18 @@ def acquire(source_prefixes: Sequence[Path], out_prefix: Path, out: Path, *, sou
     rows = [
         {**shared, "source_analysis_id": probe, "source_probe_id": probe,
          "original_location": str(part.prefix), "original_sha256": original[".besd"]["sha256"]}
-        for part, original in zip(parts, originals) for probe in part.probes
+        for part, original in zip(parts, originals) for probe in part.kept_probes
     ]
     write_connector(out, ACQUISITION_MANIFEST, COLUMNS_WRITTEN, rows)
     load_acquisition_manifest(out)
     _write_pass_lineage(out, out_prefix, members, parts, originals, tool, source_url)
-    return out
 
 
 def _write_pass_lineage(
     out: Path, out_prefix: Path, members: Mapping[str, Any], parts: Sequence[ChromosomeBesd],
     originals: Sequence[Mapping[str, Any]], tool: str, source_url: str,
 ) -> None:
-    n_rows = sum(len(part.probes) for part in parts)
+    n_rows = sum(len(part.kept_probes) for part in parts)
     document = {
         "acquisition_manifest": str(out),
         "sha256": sha256_file(out),
@@ -186,6 +219,9 @@ def _write_pass_lineage(
             for part, original in zip(parts, originals)
         ],
         "joined": {"prefix": str(out_prefix), "members": dict(members), "counts": file_set_counts(out_prefix)},
+        "probes_without_associations": [
+            probe for part in parts for probe, kept in zip(part.probes, part.kept) if not kept
+        ],
         "source_url": source_url,
     }
     atomic_write(pass_lineage_path(out), yaml.safe_dump(document, sort_keys=False, width=100))

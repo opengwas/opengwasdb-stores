@@ -22,7 +22,13 @@ from opengwasdb.layouts.ragged.besd_reader import BESDReader, read_epi, read_esi
 
 from manifest_generation.acquisition_manifest import load_acquisition_manifest, pass_lineage_path
 from manifest_generation.providers.besd.acquire import AcquisitionError, acquire, chromosome_names
-from manifest_generation.providers.besd.indel_references import IndelReferenceError, Reading, decide, read_indels
+from manifest_generation.providers.besd.indel_references import (
+    IndelReferenceError,
+    Reading,
+    decide,
+    read_contig,
+    read_indels,
+)
 from manifest_generation.providers.besd.source_metadata_adapter import AdapterError, convert
 from manifest_generation.source_metadata_table import load_source_metadata_table
 
@@ -42,7 +48,7 @@ def write(prefix: Path, chromosome: str, snps: list[str], probes: dict[str, list
         values += [beta for _, beta, _ in found] + [se for _, _, se in found]
         offsets += [offsets[-1] + len(found), offsets[-1] + 2 * len(found)]
     Path(f"{prefix}.besd").write_bytes(
-        struct.pack("<I", 3) + b"\0" * 60 + struct.pack("<Q", len(values))
+        struct.pack("<16i", 3, 2865, len(snps), len(probes), *[-9] * 12) + struct.pack("<Q", len(values))
         + np.array(offsets, "<i8").tobytes() + np.array(rows, "<u4").tobytes()
         + np.array(values, "<f4").tobytes())
     return prefix
@@ -103,14 +109,15 @@ class BesdProviderTest(unittest.TestCase):
         good = besd.read_bytes()
         for bad, said in (
             (struct.pack("<I", 5) + good[4:], "file type 5"), (good[:-4], "do not fill"),
+            # Two betas and no SE.
+            (good[:80] + struct.pack("<Q", 2) + good[88:], "unequal numbers"),
             # The one association's row index, past the .esi's two SNPs.
             (good[:-16] + struct.pack("<II", 2, 2) + good[-8:], "past its .esi"),
         ):
             besd.write_bytes(bad)
             with self.assertRaisesRegex(AcquisitionError, said):
                 self.join()
-            for suffix in (".besd", ".epi", ".esi"):
-                Path(f"{self.joined}{suffix}").unlink(missing_ok=True)
+            self.assertEqual(list(self.joined.parent.glob("*")), [])
         besd.write_bytes(good)
         with self.assertRaisesRegex(AcquisitionError, "more than one file: ENSG00000000003"):
             acquire([self.parts[1]] * 2, self.joined, self.manifest, source_url="")
@@ -122,6 +129,25 @@ class BesdProviderTest(unittest.TestCase):
         with self.assertRaisesRegex(AcquisitionError, "is not rewritten"):
             self.join()
         self.assertEqual(Path(f"{self.joined}.besd").read_bytes(), before)
+
+    def test_a_probe_without_associations_is_left_out_and_named(self) -> None:
+        self.parts[0] = write(self.tmp / "source" / "chr1", "1", ["rs1", "rs2"], {
+            "ENSG00000000001": [(0, 0.5, 0.1)], "ENSG00000000009.1": [], "ENSG00000000002": [(1, 0.7, 0.15)]})
+        self.join()
+        probes = read_epi(f"{self.joined}.epi")
+        reader = BESDReader(f"{self.joined}.besd", len(probes))
+        self.assertEqual(
+            [(p.probe_id, [round(float(b), 5) for b in reader.get_probe_associations(p.row_idx)[1]]) for p in probes],
+            [("ENSG00000000001", [0.5]), ("ENSG00000000002", [0.7]), ("ENSG00000000003", [0.2])])
+        self.assertEqual(len(load_acquisition_manifest(self.manifest).entries), 3)
+        record = yaml.safe_load(pass_lineage_path(self.manifest).read_text())
+        self.assertEqual(record["probes_without_associations"], ["ENSG00000000009.1"])
+        self.assertEqual(struct.unpack("<5i", Path(f"{self.joined}.besd").read_bytes()[:20]), (3, 2865, 4, 3, -9))
+
+    def test_a_comment_line_moves_no_snp(self) -> None:
+        esi = Path(f"{self.parts[0]}.esi")
+        esi.write_text("# a comment\n" + esi.read_text())
+        self.test_each_probe_keeps_its_values_and_its_own_snps()
 
     def test_chromosome_names(self) -> None:
         self.assertEqual(chromosome_names("1-3,X"), ["1", "2", "3", "X"])
@@ -138,6 +164,13 @@ class BesdProviderTest(unittest.TestCase):
                               "source_trait_label", "sample_size", "target_chromosome", "target_start", "tissue")],
             ["ENSG00000000001.5", "ENSG00000000001.5", "ENSG00000000001", "GENE10", "2443", "1", "500",
              "brain_cortex"])
+
+    def test_a_recorded_table_is_not_rewritten(self) -> None:
+        self.convert()
+        before = (self.tmp / "table.tsv").read_bytes()
+        with self.assertRaisesRegex(AdapterError, "is not rewritten"):
+            self.convert(publication_pmid="1")
+        self.assertEqual((self.tmp / "table.tsv").read_bytes(), before)
 
     def test_an_epi_that_cannot_be_described_is_refused(self) -> None:
         good = "1\tENSG00000000001\t0\t5\tG\t+"
@@ -181,6 +214,15 @@ class IndelReferenceTest(unittest.TestCase):
         ):
             with self.subTest(evidence=evidence):
                 self.assertEqual(self.decided(**evidence), said)
+
+    def test_a_contig_is_read_whole_and_in_upper_case(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            fasta = Path(directory) / "x.fa"
+            fasta.write_text(">1\nACGT\nac\n>2\nGGTT\nCCAA\n")
+            Path(f"{fasta}.fai").write_text("1\t6\t3\t4\t5\n2\t8\t14\t4\t5\n")
+            self.assertEqual([read_contig(fasta, c) for c in "12"], [b"ACGTAC", b"GGTTCCAA"])
+            with self.assertRaisesRegex(IndelReferenceError, "no contig 3"):
+                read_contig(fasta, "3")
 
     def test_only_indels_of_known_bases_with_a_frequency_are_read(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

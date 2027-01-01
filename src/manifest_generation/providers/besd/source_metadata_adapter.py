@@ -10,7 +10,7 @@ row: a BESD file set records none of them. Ancestry is never declared (it is mea
 
 Any probe the table cannot describe fails the adapter, by line: one that is no Ensembl
 gene, a chromosome outside the vocabulary, a position that is not a whole number from 1,
-a repeat.
+a repeat. An existing table is not rewritten.
 
 Usage:
     python3 -m manifest_generation.providers.besd.source_metadata_adapter \\
@@ -52,6 +52,8 @@ def convert(
 ) -> int:
     """Write the Source Metadata Table for the file set at ``prefix``, load it back, and return its rows."""
     epi, out = Path(f"{prefix}.epi"), Path(out)
+    if out.exists():
+        raise AdapterError(f"{out} exists: a recorded table is not rewritten")
     if not epi.is_file():
         raise AdapterError(f".epi not found: {epi}")
     for name, value in (("tissue", tissue), ("first_author", first_author)):

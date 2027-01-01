@@ -1,9 +1,9 @@
 acquisition_manifest: resources/generators/brainmeta-cis-eqtl/connectors/brainmeta-cis-eqtl.acquisition-manifest.tsv
-sha256: d447fa325b4d5d0ae0545896f910b4013221767ab725388fcbb8d07be0dba6bc
-rows: 16744
+sha256: b22887363076830d3531c0aa6c338a04969dedd4196b02ab45cdc21522f388c3
+rows: 16743
 readiness_counts:
-  ok: 16744
-written_by: manifest_generation.providers.besd.acquire sha256:720cfbc47c255a8941db26e2421ecb15fe7d5efecca619f8ffdff3fd51f34a5f
+  ok: 16743
+written_by: manifest_generation.providers.besd.acquire sha256:e2f35d1cd943a2c939a3e58705ee27424eb00ec7b4813bfcf7cec440819a8f90
 joined_from:
 - prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr1
   members:
@@ -339,16 +339,18 @@ joined:
   prefix: /data/opengwasdb/raw/brainmeta/cis-eqtl/full
   members:
     .besd:
-      bytes: 4538928864
-      sha256: 12975b313dfcc66450cc0b26dfe1c091d9cb0f64ac6863becc1ca33ef77c8d42
+      bytes: 4538928848
+      sha256: 4bd12bfdeb2bfbab0bbb2efe779f0c3abca892c4b895c4be270d8e259ed1862d
     .epi:
-      bytes: 701483
-      sha256: 7bf21dec52fe8713dc0f96c1d686c0ce80e5c911f22511384578100b0a812e0a
+      bytes: 701439
+      sha256: 85047e61889cc0ada978317d9da434923508c132a747eca5fdec5751967d02a1
     .esi:
       bytes: 452140723
       sha256: e5d2517d219e3914f880c00aef2ef6f77efb6fcbc04142939e44e1b4ee0cf8f6
   counts:
-    probes: 16744
+    probes: 16743
     snps: 11630972
     associations: 283666305
+probes_without_associations:
+- ENSG00000203438.1
 source_url: https://yanglab.westlake.edu.cn/data/brainmeta

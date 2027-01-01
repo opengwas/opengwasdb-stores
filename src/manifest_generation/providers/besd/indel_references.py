@@ -14,7 +14,9 @@ variants in the population the study sampled:
 An indel is left out, and so dropped by the build, when neither rule settles it, when the
 two rules disagree, when the chosen variant's panel frequency is more than 0.2 from the
 ``.esi``'s, and when only the genome sequence would settle it (one reading fits GRCh38 and
-the other does not), which opengwasdb ADR 0108 §5 declines as evidence. The rsID is not
+the other does not), which opengwasdb ADR 0108 §5 declines as evidence. It is left out too
+when the chosen reference allele is not GRCh37's own sequence there (``--source-fasta``):
+that row cannot be the source's variant, whatever the evidence says. The rsID is not
 used: on BrainMeta about a quarter of the readings it gave disagreed with the frequencies.
 
 The table has ``chromosome``, ``position``, ``ref``, ``alt`` in the source's build, which
@@ -24,7 +26,8 @@ Chromosomes are read in parallel, one process each.
 
 Usage:
     python3 -m manifest_generation.providers.besd.indel_references \\
-        --prefix <file set> --byte-genome <GRCh38 bytes> --chain-file <hg19ToHg38 chain> \\
+        --prefix <file set> --source-fasta <GRCh37 FASTA, with its .fai> \\
+        --byte-genome <GRCh38 bytes> --chain-file <hg19ToHg38 chain> \\
         --common-variants <EUR-variants.cpra.txt.gz> --panel <panel/EUR> \\
         --out <file set>.indel-references.tsv.gz --workers 22
 """
@@ -61,6 +64,7 @@ class IndelReferenceError(InventoryError):
 class Resources:
     """The files the readings are judged by."""
 
+    source_fasta: Path
     byte_genome: Path
     chain_file: Path
     common_variants: Path
@@ -109,6 +113,21 @@ def decide(
     if chosen.cpra in panel and abs(panel[chosen.cpra] - chosen.frequency) > FREQUENCY_LIMIT:
         return None, "frequency_disagrees"
     return chosen, SETTLED[0] if known else SETTLED[1]
+
+
+def read_contig(fasta: Path, name: str) -> bytes:
+    """One contig of an indexed FASTA, in upper case."""
+    with open(f"{fasta}.fai", encoding="utf-8") as lines:
+        index = {fields[0]: fields[1:] for fields in (line.split() for line in lines)}
+    if name not in index:
+        raise IndelReferenceError(f"{fasta} has no contig {name}")
+    length, offset, bases, width = map(int, index[name][:4])
+    with open(fasta, "rb") as handle:
+        handle.seek(offset)
+        sequence = handle.read(length // bases * width + length % bases).replace(b"\n", b"").upper()
+    if len(sequence) != length:
+        raise IndelReferenceError(f"{fasta}: contig {name} is {len(sequence)} bases, not its index's {length}")
+    return sequence
 
 
 def read_indels(esi: Path) -> dict[str, list[Indel]]:
@@ -180,6 +199,7 @@ def settle_chromosome(indels: list[Indel], resources: Resources) -> tuple[list[s
             Reading(key[2], key[3], cpra, i.frequency if alt == "a1" else 1 - i.frequency)
             for key, cpra, i in zip(keys, _cpras(keys, resources, genome), indels)
         ])
+    source = read_contig(resources.source_fasta, indels[0].chromosome)
     wanted = {reading.cpra for side in readings for reading in side if reading.cpra}
     common = _held(resources.common_variants, wanted)
     panel = _panel_frequencies(resources.panel / indels[0].chromosome, wanted)
@@ -187,6 +207,8 @@ def settle_chromosome(indels: list[Indel], resources: Resources) -> tuple[list[s
     counts: Counter[str] = Counter()
     for indel, first, second in zip(indels, *readings):
         chosen, how = decide(first, second, common, panel)
+        if chosen and not source.startswith(chosen.ref.encode(), indel.position - 1):
+            chosen, how = None, "not_source_reference"
         counts[how] += 1
         if chosen is not None:
             row = (indel.chromosome, indel.position, chosen.ref, chosen.alt, indel.snp_id, chosen.cpra, how)
@@ -213,6 +235,7 @@ def write_table(prefix: Path, out: Path, resources: Resources, *, workers: int =
     document = {
         "written_by": f"manifest_generation.providers.besd.indel_references sha256:{sha256_file(Path(__file__))}",
         "esi": {"path": str(esi), "sha256": sha256_file(esi)},
+        "source_fasta": str(resources.source_fasta),
         "byte_genome": str(resources.byte_genome),
         "chain_file": str(resources.chain_file),
         "common_variants": {
@@ -231,6 +254,7 @@ def write_table(prefix: Path, out: Path, resources: Resources, *, workers: int =
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--prefix", required=True, type=Path, help="the GRCh37 BESD file set (only its .esi is read)")
+    parser.add_argument("--source-fasta", required=True, type=Path, help="GRCh37, contigs named as the .esi names them")
     parser.add_argument("--byte-genome", required=True, type=Path)
     parser.add_argument("--chain-file", required=True, type=Path)
     parser.add_argument("--common-variants", required=True, type=Path, help="a gzipped CPRA Variant Reference")
@@ -238,7 +262,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args(argv)
-    resources = Resources(args.byte_genome, args.chain_file, args.common_variants, args.panel)
+    resources = Resources(args.source_fasta, args.byte_genome, args.chain_file, args.common_variants, args.panel)
     try:
         counts = write_table(args.prefix, args.out, resources, workers=args.workers)
     except (InventoryError, OSError, ValueError) as exc:

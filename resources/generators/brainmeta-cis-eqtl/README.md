@@ -1,6 +1,6 @@
 # BrainMeta v2 cis-eQTL (OGS-00034)
 
-16,744 genes, one Analysis each, from the brain cortex cis-eQTL meta-analysis of Qi et al.
+16,743 genes, one Analysis each, from the brain cortex cis-eQTL meta-analysis of Qi et al.
 2022 (PMID 35982161): 2,443 people of European ancestry. The release config is
 `release-full.yaml`. The Store is embargoed, because no redistribution terms have been found.
 
@@ -22,15 +22,20 @@ python3 -m manifest_generation.providers.besd.source_metadata_adapter \
   --out connectors/brainmeta-cis-eqtl.source-metadata.tsv
 
 python3 -m manifest_generation.providers.besd.indel_references \
-  --prefix $R/full --byte-genome $D/grch38/GRCh38.primary.bytes \
+  --prefix $R/full --source-fasta $D/grch37/GRCh37.primary.fa \
+  --byte-genome $D/grch38/GRCh38.primary.bytes \
   --chain-file $D/liftover/hg19ToHg38.over.chain.gz \
   --common-variants $D/gnomad-v4-common-hg38-cpra/EUR-variants.cpra.txt.gz \
   --panel $D/panukb-hgdp1kgp-cpra-eur-ld-f22266a1/panel/EUR \
   --out $R/full.indel-references.tsv.gz --workers 22
 ```
 
-The join has 16,744 probes, 11,630,972 SNPs and 283,666,305 associations, and takes 84 s.
-The indel table takes 43 s on 22 processes and names 931,637 of 1,082,106 indels.
+The join has 16,743 probes, 11,630,972 SNPs and 283,666,305 associations, and takes about a
+minute. It leaves out ENSG00000203438.1, a probe with no associations. The indel table takes
+40 s on 22 processes and names 931,635 of the 1,082,106 indels spelt in A, C, G and T; the
+other 122,935 indels are not read. Two chosen readings were refused because GRCh37 does not
+have their reference allele. The build records the table's sha256 in the Store's provenance:
+compare it with the one in the release config's notes before accepting the Store.
 
 ## Engine
 

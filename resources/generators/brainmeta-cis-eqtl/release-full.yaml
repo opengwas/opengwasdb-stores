@@ -1,5 +1,5 @@
 # Release config for the BrainMeta v2 cis-eQTL Store: every gene of the brain cortex
-# meta-analysis of Qi et al. 2022 (2,443 people), 16,744 Analyses.
+# meta-analysis of Qi et al. 2022 (2,443 people), 16,743 Analyses.
 #
 # The schema is docs/spec/release-config.md. README.md beside this file has the
 # commands that wrote the connectors and the indel-reference table.
@@ -13,12 +13,13 @@ label: brainmeta-cis-eqtl
 association_coverage: cis
 access_posture: embargoed
 description: >
-  The full BrainMeta v2 cis-eQTL catalogue: all 16,744 genes of the brain cortex
+  The full BrainMeta v2 cis-eQTL catalogue: all 16,743 genes with associations in the brain cortex
   meta-analysis of Qi et al. 2022, 2,443 people of European ancestry, with ancestry
   measured from the BESD source's own allele frequencies. A Ragged Observed-Only candidate.
 notes: >
-  Every probe of BrainMeta v2's 22 per-chromosome cis-eQTL BESD file sets, one Analysis
-  each, joined into one file set with no value, SNP or probe changed. The study is Qi et
+  Every probe of BrainMeta v2's 22 per-chromosome cis-eQTL BESD file sets that has an
+  association, one Analysis each, joined into one file set with no value or SNP changed.
+  One of the 16,744 probes, ENSG00000203438.1, has none and is left out. The study is Qi et
   al., Nature Genetics 2022 (PMID 35982161, DOI 10.1038/s41588-022-01154-4). Each
   Analysis keeps the source's probe id, a versioned GENCODE gene, and is labelled with the
   source's gene symbol. The source is on GRCh37; the Store is GRCh38, lifted by the engine.
@@ -34,9 +35,13 @@ notes: >
   The .esi allele frequency is stored per association, oriented to the effect allele and
   checked once against the UK Biobank "United Kingdom" frequencies. A BESD file does not
   say which allele of an indel is the reference, so the build is given an indel-reference
-  table (opengwasdb ADR 0129). It names 931,637 of the 1,082,106 indels (86%), by gnomAD EUR
-  membership and the LD panel's EUR frequency; an indel that evidence does not settle, or
-  that only the genome sequence would settle, is left out of the table and so of the Store.
+  table (opengwasdb ADR 0129). It names 931,635 of the 1,082,106 indels spelt in A, C, G and
+  T (86%), by gnomAD EUR membership and the LD panel's EUR frequency; an indel that evidence
+  does not settle, or that only the genome sequence would settle, is left out of the table
+  and so of the Store. So are the 122,935 whose alleles hold another character, such as *.
+  The table's sha256 is
+  95506a27db710922abb13677d66a932965b411dfc770d74758ca21d2e148cfe4; the Store's provenance
+  records the one its build read, and the two must agree before the Store is accepted.
 
   Embargoed: no redistribution terms have been found.
 
@@ -51,7 +56,7 @@ source_collection:
 
 selection:
   all: true
-  expect_rows: 16744
+  expect_rows: 16743
 
 build:
   layout: ragged
@@ -59,6 +64,7 @@ build:
   command: build-ragged-besd
   options:
     source-build: hg19
+    chain-file: /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz
     store-esi-eaf: true
     eaf-reference: /data/opengwasdb/reference/ancestry-mixture/ref_eaf.united-kingdom.hg38.tsv.gz
     byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
