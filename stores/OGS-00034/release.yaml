@@ -1,0 +1,81 @@
+store_id: OGS-00034
+label: brainmeta-cis-eqtl
+association_coverage: cis
+access_posture: embargoed
+status: validated
+accepted_at: '2027-01-01T14:56:25Z'
+derived_from: null
+created_at: '2027-01-01T14:18:39Z'
+source_snapshot_id: brainmeta-cis-eqtl-2027-01-01b
+source_snapshot:
+  inventory_snapshot_id: brainmeta-cis-eqtl-2027-01-01b
+  inventory_tsv_sha256: 6c72fe45ae49466864ee372e1752d8c8718be928b4432cf4be606f3447b08cb3
+  preflight_report: /data/opengwasdb/work/brainmeta-cis-eqtl/OGS-00034/preflight/brainmeta-cis-eqtl-2027-01-01b.json
+  resolver_receipt: /data/opengwasdb/work/resolution/brainmeta-cis-eqtl/evidence/bcc3d68ef4d2a601e337f98312f234a85aff2e2d9f3d35a3bf1a89d8f4b182f5.json
+  resolver_receipt_sha256: bcc3d68ef4d2a601e337f98312f234a85aff2e2d9f3d35a3bf1a89d8f4b182f5
+  resolver_opengwasdb_version: 0.59.2
+  besd_prefix: /data/opengwasdb/raw/brainmeta/cis-eqtl/full
+  source_genome_build: hg19
+generator:
+  version: sha256:fa075b888bd791a2386135dbdd2f2bbcbf32dae3afc5a0b136d1337cc1f3064b
+  commands:
+  - python3 -m manifest_generation.generate_candidate OGS-00034 --config resources/generators/brainmeta-cis-eqtl/release-full.yaml
+    --cores 24 --stage resolve
+  - python3 -m manifest_generation.generate_candidate OGS-00034 --config resources/generators/brainmeta-cis-eqtl/release-full.yaml
+    --cores 24 --stage emit
+description: 'The full BrainMeta v2 cis-eQTL catalogue: all 16,743 genes with associations in the brain
+  cortex meta-analysis of Qi et al. 2022, 2,443 people of European ancestry, with ancestry measured from
+  the BESD source''s own allele frequencies. A Ragged Observed-Only candidate.
+
+  '
+notes: 'Every probe of BrainMeta v2''s 22 per-chromosome cis-eQTL BESD file sets that has an association,
+  one Analysis each, joined into one file set with no value or SNP changed. One of the 16,744 probes,
+  ENSG00000203438.1, has none and is left out. The study is Qi et al., Nature Genetics 2022 (PMID 35982161,
+  DOI 10.1038/s41588-022-01154-4). Each Analysis keeps the source''s probe id, a versioned GENCODE gene,
+  and is labelled with the source''s gene symbol. The source is on GRCh37; the Store is GRCh38, lifted
+  by the engine.
+
+  The effect scale is SD units of expression, declared and not estimated: the paper tests expression standardised
+  by a rank-based inverse normal transformation within each dataset, then meta-analyses ten datasets with
+  MeCS. Over 800 sampled genes the phenotype SD implied by each gene''s SEs at N 2,443 has a median of
+  1.14, and the N they imply a median of 1,890: a gene or variant missing from some datasets has fewer
+  people behind it. sample_size is the study''s 2,443 unrelated people (2,865 samples), its maximum, and
+  is not each association''s N, which the source does not give; none is stored or estimated.
+
+  The .esi allele frequency is stored per association, oriented to the effect allele and checked once
+  against the UK Biobank "United Kingdom" frequencies. A BESD file does not say which allele of an indel
+  is the reference, so the build is given an indel-reference table (opengwasdb ADR 0129). It names 931,635
+  of the 1,082,106 indels spelt in A, C, G and T (86%), by gnomAD EUR membership and the LD panel''s EUR
+  frequency; an indel that evidence does not settle, or that only the genome sequence would settle, is
+  left out of the table and so of the Store. All 363,086 rows with the allele *, a spanning deletion (3.1%
+  of the .esi, 122,935 of them of unequal length), are left out by the build too. 28 genes have no gene
+  position in the Store, because theirs does not lift to the same GRCh38 chromosome; their associations
+  are kept. The table''s sha256 is 95506a27db710922abb13677d66a932965b411dfc770d74758ca21d2e148cfe4; the
+  Store''s provenance records the one its build read, and the two must agree before the Store is accepted.
+
+  Ancestry is one measurement, not 16,743: every gene shares one .esi, whose frequencies fit EUR at 0.98
+  over 50,000 sites, all on chromosome 1, where the resolver stops. The build writes the Top-Hit Index
+  itself; `top_hits: false` only schedules no second one. No Clumps are declared: they can be added to
+  the published Store later.
+
+  Embargoed: no redistribution terms have been found. The Analysis Catalog excludes an embargoed Store,
+  so nothing resolves it there.
+
+
+  16743 included, 0 excluded of 16743 frozen inventory rows.
+
+
+  2027-01-01: accepted by the owner, built with opengwasdb 0.59.2 and validated. The Store holds 268,908,033
+  of the 283,666,305 source associations; resources/generators/brainmeta-cis-eqtl/README.md accounts for
+  the rest, and says what was checked about the standard errors of strong signals.
+
+
+  Evidence: frozen Source Inventory brainmeta-cis-eqtl-2027-01-01b (sha256 6c72fe45ae49466864ee372e1752d8c8718be928b4432cf4be606f3447b08cb3);
+  preflight report /data/opengwasdb/work/brainmeta-cis-eqtl/OGS-00034/preflight/brainmeta-cis-eqtl-2027-01-01b.json;
+  resolution receipt /data/opengwasdb/work/resolution/brainmeta-cis-eqtl/evidence/bcc3d68ef4d2a601e337f98312f234a85aff2e2d9f3d35a3bf1a89d8f4b182f5.json
+  (sha256 bcc3d68ef4d2a601e337f98312f234a85aff2e2d9f3d35a3bf1a89d8f4b182f5).
+
+
+  Policy: full-reference AF ancestry assignment and source-AF-only quantitative phenotype-SD estimation
+  (issue #152); case-control rows use log_or/binary_trait; non-target/unassigned ancestry, orientation
+  failures, unusable source AF and ordinary resolution failures are controlled exclusions (sidecars/exclusions.tsv).'

@@ -247,6 +247,7 @@ class ReleaseConfigLoadingTests(unittest.TestCase):
             "dbgap-mvp/release-eas.yaml": "gwas",
             "dbgap-mvp/release-eur.yaml": "gwas",
             "dbgap-mvp/release-meta.yaml": "gwas",
+            "brainmeta-cis-eqtl/release-full.yaml": "cis",
             "eqtlgen-cis/release-full.yaml": "cis",
             "eqtlgen-cis-pilot/release-pilot-10.yaml": "cis",
             "finngen-r13/release-r13-full.yaml": "gwas",

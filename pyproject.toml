@@ -64,6 +64,7 @@ packages = [
     "ogstores",
     "manifest_generation",
     "manifest_generation.providers",
+    "manifest_generation.providers.besd",
     "manifest_generation.providers.dbgap",
     "manifest_generation.providers.dbgap.mvp",
     "manifest_generation.providers.eqtlgen",

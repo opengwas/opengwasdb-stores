@@ -1,0 +1,16 @@
+store_id: OGS-00034
+layout: ragged
+completion_state: observed_only
+build:
+  command: build-ragged-besd
+  options:
+    source-build: hg19
+    chain-file: /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz
+    store-esi-eaf: true
+    eaf-reference: /data/opengwasdb/reference/ancestry-mixture/ref_eaf.united-kingdom.hg38.tsv.gz
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+    indel-references: /data/opengwasdb/raw/brainmeta/cis-eqtl/full.indel-references.tsv.gz
+post:
+  top_hits: false
+  overview: false
