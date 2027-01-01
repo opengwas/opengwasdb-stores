@@ -1,1 +1,0 @@
-- **The engine is opengwasdb v0.58.0.** A splice holds an added Analysis's exact standard-error exceptions to the 2% budget on its observed ones alone (opengwas/opengwasdb#638, the owner's ruling of 31 December 2026, #647). Only `opengwasdb/splice/` changed since v0.57.2. It has no producer review yet, so a Hybrid completion under it is refused until the owner confirms one.
