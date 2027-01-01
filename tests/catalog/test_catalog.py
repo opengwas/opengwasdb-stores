@@ -1245,6 +1245,18 @@ class StagedCatalogTest(unittest.TestCase):
                 build_catalog(self.registry, self.live_root, staged=True)
         self.assertEqual(self.serving_snapshot(), self.live_before)
 
+    def test_a_serving_silhouettes_file_linked_to_a_staged_one_is_refused(self) -> None:
+        serving = silhouettes.path_of(self.live_root, self.store_id)
+        serving.parent.mkdir(parents=True)
+        staged = silhouettes.path_of(self.stage_root, self.store_id)
+        serving.symlink_to(staged)
+        with mock.patch.dict(os.environ, {
+            "OPENGWASDB_SERVING_ARTIFACT_ROOT": str(self.live_root),
+            "OPENGWASDB_SERVING_REGISTRY_ROOT": str(self.live_registry),
+        }):
+            with self.assertRaisesRegex(paths.StageIsolationError, "overlaps serving path"):
+                paths.require_no_serving_aliases([staged.parent])
+
     def test_stage_refuses_serving_records_aliased_to_catalog_versions(self) -> None:
         serving_records = paths.records_dir(self.store_id, root=self.live_root)
         staged_catalog = self.stage_root / "catalog"
@@ -2038,11 +2050,20 @@ class SilhouetteTest(TempDirCase):
             self.tier(store, [0, 2, 2, 3], variants, z)
             code, said = self.make()
             self.assertEqual((code, "no Top Hits" in said), (1, True))
-        # And for a lost chunk of `analysis_offsets`.
-        self.tier(store, [0, 0, 0, 0], [0, 1, 5], [-4.0, 5.0, 30.0])
+        # A tier with fewer hits than `analyses.tsv` counts.
+        self.tier(store, [0, 1, 1, 2], [0, 5], [-4.0, 30.0])
         self.assertIn("n_hits_5e4", self.make()[1])
+        # A lost chunk of `analysis_offsets`, and rows past the last offset.
+        self.tier(store, [0, 0, 0, 0], [0, 1, 5], [-4.0, 5.0, 30.0])
+        self.assertIn("offsets do not count", self.make()[1])
+        self.tier(store, [0, 2, 2, 3], [0, 1, 5, 5], [-4.0, 5.0, 30.0, 40.0])
+        self.assertIn("offsets do not count", self.make()[1])
         self.assertEqual(self.make("--store", str(self.root / "OGS-00001"))[0], 1)
         self.tier(store, [0, 2, 2, 3], [0, 1, 5], [-4.0, 5.0, 30.0])
+        whole = (store / "analyses.tsv").read_text()
+        (store / "analyses.tsv").write_text(whole.rstrip("\n").rpartition("\t")[0] + "\n", encoding="utf-8")
+        self.assertIn("OGS-00001: failed", self.make()[1])
+        (store / "analyses.tsv").write_text(whole, encoding="utf-8")
         (store / "variant_position.npy").unlink()
         self.assertEqual(self.make()[0], 1)
         self.assertFalse(silhouettes.path_of(self.root, "OGS-00001").exists())

@@ -78,6 +78,8 @@ def strongest(store: Path, layout: str, hits: np.ndarray, workers: int) -> np.nd
         offsets = tier["analysis_offsets"][:].astype(np.int64)
         if len(offsets) != n_analyses + 1:
             raise CatalogError(f"{component}: its Top-Hit tier holds {len(offsets) - 1} Analyses, not {n_analyses}")
+        if not offsets[-1] == tier["variant_index"].shape[0] == tier["z"].shape[0]:
+            raise CatalogError(f"{component}: its Top-Hit tier holds rows that its offsets do not count")
         unread -= np.diff(offsets)
         # Bands of whole Analyses, so no two workers write one row.
         cuts = np.unique(np.searchsorted(offsets, np.arange(0, offsets[-1] + BAND_ROWS, BAND_ROWS)).clip(0, n_analyses))
@@ -113,7 +115,7 @@ def _metadata(store: Path) -> tuple[bytes, bytes]:
 def analysis_rows(analyses: bytes) -> list[dict[str, str]]:
     """The Store's Analyses by `analysis_index`, which its arrays are addressed by, whatever the file's order."""
     rows = csv.DictReader(io.StringIO(analyses.decode("utf-8"), newline=""), delimiter="\t")
-    by_index = {int(row["analysis_index"]): row for row in rows}
+    by_index = {int(row["analysis_index"] or ""): row for row in rows}
     if sorted(by_index) != list(range(len(by_index))):
         raise CatalogError("its analyses.tsv does not number its Analyses 0, 1, 2 and so on")
     return [by_index[i] for i in range(len(by_index))]
@@ -127,7 +129,7 @@ def read_store(store: Path, metadata: tuple[bytes, bytes], workers: int) -> silh
     if manifest.get("reference_assembly") != silhouettes.ASSEMBLY:
         raise CatalogError(f"{store}: its assembly is {manifest.get('reference_assembly')}, not {silhouettes.ASSEMBLY}")
     rows = analysis_rows(metadata[1])
-    hits = np.array([int(row["n_hits_5e4"]) for row in rows], dtype=np.int64)
+    hits = np.array([int(row["n_hits_5e4"] or "") for row in rows], dtype=np.int64)
     z = strongest(store, manifest["primary_layout"], hits, workers)
     log10_p = np.zeros(z.shape)
     log10_p[z > 0] = np.abs(log10_p_two_sided(z[z > 0]))
