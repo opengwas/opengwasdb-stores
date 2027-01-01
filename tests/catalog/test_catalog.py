@@ -30,7 +30,7 @@ from typing import Any
 import yaml
 
 from analysis_catalog import build as catalog_build
-from analysis_catalog import descriptions
+from analysis_catalog import descriptions, years
 from analysis_catalog import policy as catalog_policy
 from analysis_catalog import publish as catalog_publish
 from analysis_catalog.columns import DDL
@@ -1809,6 +1809,97 @@ class DescriptionTest(TempDirCase):
                 for r in admitted})
 
 
+class YearTest(TempDirCase):
+    """The year of each Analysis's paper, study or release, and what the year is (#424)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.folder = years.directory(self.tmp)
+        self.folder.mkdir(parents=True)
+        self.write(years.PUBLICATIONS_FILE, years.PUBLICATIONS_COLUMNS, ["111", "2022", "PubMed", "2027-01-01"])
+        self.write(years.STUDIES_FILE, years.STUDIES_COLUMNS,
+                   ["OGS-00001", "r-2", "2021", "fixture", "2027-01-01"],
+                   ["OGS-00001", "r-4", "2021", "fixture", "2027-01-01"])
+        self.write(years.RELEASES_FILE, years.RELEASES_COLUMNS, ["OGS-00001", "r-", "2018", "fixture", "2027-01-01"])
+
+    def write(self, name: str, columns: tuple[str, ...], *rows: list[str]) -> None:
+        (self.folder / name).write_text("".join("\t".join(r) + "\n" for r in [list(columns), *rows]), encoding="utf-8")
+
+    def bundle(self, *ids: str) -> None:
+        pmids = {"r-1": "111", "r-4": "111", "r-5": "999"}
+        write_bundle(self.registry, "OGS-00001", rows=[
+            analysis_row(i, publication_pmid=pmids.get(i, "")) for i in ids or ("r-1", "r-2", "r-3", "r-4", "r-5", "x-1")])
+
+    def test_each_row_shows_its_year_and_what_the_year_is(self) -> None:
+        self.bundle()
+        # Another Store's Analysis of the same id is not of this release.
+        write_bundle(self.registry, "OGS-00002", rows=[analysis_row("r-3")])
+        self.build()
+        self.assertEqual(
+            query(self.root, "SELECT id, year, year_kind FROM listed_analyses ORDER BY id"),
+            [
+                ("OGS-00001:r-1", 2022, "published"),
+                ("OGS-00001:r-2", 2021, "recorded"),
+                ("OGS-00001:r-3", 2018, "released"),
+                # Its paper's year, now that it has one, and not its study's row.
+                ("OGS-00001:r-4", 2022, "published"),
+                # A paper the table lacks is a gap, never the release's year.
+                ("OGS-00001:r-5", None, None),
+                ("OGS-00001:x-1", None, None),
+                ("OGS-00002:r-3", None, None),
+            ])
+
+    def test_without_tables_no_row_has_a_year(self) -> None:
+        shutil.rmtree(self.folder)
+        self.bundle()
+        self.build()
+        self.assertEqual(query(self.root, "SELECT DISTINCT year, year_kind FROM analyses"), [(None, None)])
+
+    def test_a_row_that_no_longer_fits_refuses_the_build_and_keeps_the_served_version(self) -> None:
+        self.bundle()
+        served = self.build().version
+        for fault, ids in (("r-4 is not in the Store", ("r-1", "r-2")), ("no Analysis starts with 'r-'", ("x-1",))):
+            with self.subTest(fault):
+                shutil.rmtree(self.registry / "OGS-00001")
+                self.bundle(*ids)
+                with self.assertRaisesRegex(CatalogError, fault):
+                    self.build()
+                self.assertEqual((self.root / "catalog" / "current").resolve().name, served)
+
+    def test_an_unreadable_table_refuses_the_build(self) -> None:
+        self.bundle()
+        good = ["OGS-00001", "r-", "2018", "fixture", "2027-01-01"]
+        for fault, rows in (
+            ("is not a year", [[*good[:2], "18", *good[3:]]]),
+            ("is not a date", [[*good[:4], "January"]]),
+            ("blank cell", [[*good[:3], "", good[4]]]),
+            ("listed twice", [good, good]),
+            ("overlap", [good, ["OGS-00001", "r-3", *good[2:]]]),
+        ):
+            with self.subTest(fault):
+                self.write(years.RELEASES_FILE, years.RELEASES_COLUMNS, *rows)
+                with self.assertRaisesRegex(CatalogError, fault):
+                    self.build()
+
+    def test_a_change_to_a_year_table_gives_a_new_version(self) -> None:
+        self.bundle()
+        first = self.build().version
+        self.write(years.PUBLICATIONS_FILE, years.PUBLICATIONS_COLUMNS, ["111", "2023", "PubMed", "2027-01-01"])
+        self.assertNotEqual(self.build().version, first)
+        self.assertEqual(query(self.root, "SELECT year FROM analyses WHERE analysis_id = 'r-1'"), [(2023,)])
+
+    def test_the_committed_tables_fit_the_committed_bundles(self) -> None:
+        """A correction that drops a dated study fails here, not when the Catalog is next built."""
+        from opengwasdb.model import analyses as opengwasdb_analyses
+
+        committed = years.load(years.directory(paths.REPO_ROOT))
+        self.assertEqual((len(committed.studies), len(committed.releases)), (65, 7))
+        for store_id in {store for store, _ in [*committed.studies, *committed.releases]}:
+            table = opengwasdb_analyses.read_analyses(paths.REPO_ROOT / "stores" / store_id / "analyses.tsv")
+            admitted, _ = release_bundle.partition_membership(table)
+            committed.check(store_id, {r["analysis_id"] for r in admitted})
+
+
 class ToleratedLegacyIdTest(TempDirCase):
     """`check()` tolerates ':' in the analysis_id of two legacy releases (#319); the catalog does not."""
 
@@ -2078,6 +2169,17 @@ class RegistryCommitTest(TempDirCase):
         folder.mkdir(parents=True)
         (folder / descriptions.LABELS_FILE).write_text("\t".join(descriptions.LABELS_COLUMNS) + "\n", encoding="utf-8")
         with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes(.|\n)*descriptions"):
+            self.build()
+
+    def test_uncommitted_changes_in_the_year_tables_refuse_the_build(self) -> None:
+        write_bundle(self.registry, "OGS-00001")
+        self.git("init", "-q")
+        self.git("add", "stores", "resources")
+        self.git("commit", "-q", "-m", "registry")
+        folder = years.directory_of_registry(self.registry)
+        folder.mkdir(parents=True)
+        (folder / years.STUDIES_FILE).write_text("\t".join(years.STUDIES_COLUMNS) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes(.|\n)*years"):
             self.build()
 
     def test_uncommitted_changes_in_the_licence_tables_refuse_the_build(self) -> None:

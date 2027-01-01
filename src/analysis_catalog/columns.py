@@ -135,6 +135,11 @@ DERIVED_COLUMNS: dict[str, str] = {
     # no mixture is recorded, which does not say there is none. NULL share beside groups: not known.
     "ancestry_groups": "TEXT",
     "assigned_ancestry_share": "REAL CHECK (assigned_ancestry_share > 0 AND assigned_ancestry_share < 1)",
+    # The year and what it is, from the year tables (`analysis_catalog.years`, #424): the paper's, the one
+    # the source's record gives the study, or the one the source released the collection in. Never when the
+    # Analysis was run. Both are NULL when the year is not known.
+    "year": "INTEGER CHECK ((year IS NULL) = (year_kind IS NULL))",
+    "year_kind": "TEXT CHECK (year_kind IN ('published', 'recorded', 'released'))",
 }
 
 ANALYSIS_COLUMNS: dict[str, str] = {

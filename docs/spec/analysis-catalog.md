@@ -310,6 +310,17 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   carries is no error: its `label_source` is `analyses.tsv`, and the row can go.
   The tables are version inputs, and uncommitted changes to them refuse the
   build, as for the Licence Tables.
+  `year` and `year_kind` (#424) come from the Year Tables beside the registry
+  (`<registry>/../resources/annotations/years/`, `analysis_catalog.years`), as no
+  Store or bundle records a date. `published` is the year PubMed gives the row's
+  `publication_pmid` (`publications.tsv`). A row without a PubMed ID takes the year
+  its source's record gives the study (`recorded`, `studies.tsv`), else the year
+  the source released the collection (`released`, `releases.tsv`, by Store and the
+  start of the `analysis_id`). It is never the year the Analysis was run. Both are
+  `NULL` when the year is not known, which includes a paper the table lacks:
+  `tools/fetch_publication_years.py` adds those. A study row whose Analysis is not
+  in the Store, or a release row that fits none of its Analyses, refuses the
+  build. The tables are version inputs, and uncommitted changes refuse it too.
   Build internals
   (`source_file`, checksums, `inclusion_reason`, `exclude_from_build`,
   `analysis_index`) are not carried.

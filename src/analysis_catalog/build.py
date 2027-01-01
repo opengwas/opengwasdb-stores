@@ -23,7 +23,7 @@ from ld_registry.record import LD_ROOT, InvalidRecords
 from ogstores import bundle as release_bundle
 from ogstores import licences, paths
 
-from analysis_catalog import database, descriptions, publish, report, summary
+from analysis_catalog import database, descriptions, publish, report, summary, years
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import Decision, decide
 from analysis_catalog.store_snapshot import StoreSnapshot, read_store_snapshots
@@ -171,6 +171,7 @@ def _write_version(
     # build, so the version being served stays.
     try:
         described = descriptions.load(descriptions.directory_of_registry(registry))
+        dated = years.load(years.directory_of_registry(registry))
         decisions = database.write_database(
             path,
             (
@@ -180,6 +181,7 @@ def _write_version(
                     store_snapshots[store_id],
                     tables,
                     described,
+                    dated,
                 )
                 for store_id in store_ids
             ),
@@ -187,6 +189,8 @@ def _write_version(
         )
     except descriptions.DescriptionTableError as exc:
         raise CatalogError(f"the description tables do not fit the registry: {exc}") from exc
+    except years.YearTableError as exc:
+        raise CatalogError(f"the year tables do not fit the registry: {exc}") from exc
     change = None
     if previous is not None:
         connection = sqlite3.connect(path)
@@ -236,7 +240,7 @@ def registry_commit(registry: Path) -> str | None:
         return None
     read = ["."]
     top = git("rev-parse", "--show-toplevel").stdout.strip()
-    for module in (licences, descriptions):
+    for module in (licences, descriptions, years):
         tables = module.directory_of_registry(registry).resolve()
         if top and tables.is_relative_to(Path(top).resolve()):
             read.append(str(tables))
