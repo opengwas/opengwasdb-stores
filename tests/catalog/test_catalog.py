@@ -36,7 +36,7 @@ import numpy as np
 import zarr
 
 from analysis_catalog import build as catalog_build
-from analysis_catalog import descriptions, make_silhouettes, silhouettes, years
+from analysis_catalog import ancestry_estimates, descriptions, make_silhouettes, silhouettes, years
 from analysis_catalog import policy as catalog_policy
 from analysis_catalog import publish as catalog_publish
 from analysis_catalog.columns import DDL
@@ -1925,6 +1925,102 @@ class YearTest(TempDirCase):
             committed.check(store_id, {r["analysis_id"] for r in admitted})
 
 
+class AncestryEstimateTest(TempDirCase):
+    """The shares of ancestry an Analysis's allele frequencies were fitted as (#424)."""
+
+    SHARES = f"SELECT id, {', '.join(ancestry_estimates.COLUMNS)} FROM listed_analyses ORDER BY id"
+    NONE = (None,) * 7
+    #: AFR, AMR, EAS, EUR, MID, NAF, SAS
+    MIXED = ["0.807446", "0.0027428", "0", "0.153542", "0", "0.026443", "0.0098256"]
+    ROUNDED = (0.8074, 0.0027, 0.0, 0.1535, 0.0, 0.0264, 0.0098)
+
+    def sidecar(self, *rows: tuple[str, str, str, list[str]], store_id: str = "OGS-00001") -> None:
+        folder = self.registry / store_id / "sidecars"
+        folder.mkdir(exist_ok=True)
+        lines = [["analysis_id", "assigned_ancestry", "gate_reason", *ancestry_estimates.COLUMNS]]
+        lines += [[analysis, assigned, gate, *shares] for analysis, assigned, gate, shares in rows]
+        (folder / "ancestry.tsv").write_text("".join("\t".join(x) + "\n" for x in lines), encoding="utf-8")
+
+    def table(self, *rows: list[str]) -> None:
+        folder = ancestry_estimates.directory_of_registry(self.registry)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / ancestry_estimates.ESTIMATES_FILE).write_text(
+            "".join("\t".join(x) + "\n" for x in [list(ancestry_estimates.ESTIMATES_COLUMNS), *rows]), encoding="utf-8")
+
+    def bundle(self, *ids: str, store_id: str = "OGS-00001", ancestry: str = "AFR") -> None:
+        write_bundle(self.registry, store_id, rows=[analysis_row(i, assigned_ancestry=ancestry) for i in ids])
+
+    def test_a_bundles_own_sound_shares_are_shown(self) -> None:
+        self.bundle("ok", "poor", "moved", "blank", "unlisted")
+        self.sidecar(("ok", "AFR", "ok", self.MIXED), ("poor", "AFR", "residual", self.MIXED),
+                     # Its Assigned Ancestry has been corrected since, so these may be another fit's.
+                     ("moved", "EUR", "ok", self.MIXED), ("blank", "AFR", "ok", [""] * 7),
+                     ("not-in-the-store", "AFR", "ok", self.MIXED))
+        self.build()
+        self.assertEqual(query(self.root, self.SHARES), [
+            ("OGS-00001:blank", *self.NONE), ("OGS-00001:moved", *self.NONE), ("OGS-00001:ok", *self.ROUNDED),
+            ("OGS-00001:poor", *self.NONE), ("OGS-00001:unlisted", *self.NONE)])
+
+    def test_the_table_serves_a_store_with_no_sidecar(self) -> None:
+        self.bundle("A1", "A2")
+        self.bundle("A1", store_id="OGS-00002")
+        # No group is dominant enough to assign, which is no fault of the fit.
+        self.table(["OGS-00001", "A1", "margin", *self.MIXED])
+        self.build()
+        self.assertEqual(query(self.root, self.SHARES), [
+            ("OGS-00001:A1", *self.ROUNDED), ("OGS-00001:A2", *self.NONE), ("OGS-00002:A1", *self.NONE)])
+
+    def test_rows_that_do_not_fit_refuse_the_build_and_keep_the_served_version(self) -> None:
+        self.bundle("A1")
+        served = self.build().version
+        good = ["OGS-00001", "A1", "ok", *self.MIXED]
+        for fault, rows in (
+            ("OGS-00071.*does not hold", [["OGS-00071", *good[1:]]]),
+            ("'A9'.*not in the Store", [["OGS-00001", "A9", *good[2:]]]),
+            ("not a sound fit's", [[*good[:2], "residual", *good[3:]]]),
+            ("not parts of 1", [[*good[:3], "0.5", *good[4:]]]),
+            ("not parts of 1", [[*good[:3], "nan", *good[4:]]]),
+            ("could not convert", [[*good[:3], "", *good[4:]]]),
+            ("listed twice", [good, good]),
+            ("has 3 fields", [good[:3]]),
+        ):
+            with self.subTest(fault):
+                self.table(*rows)
+                with self.assertRaisesRegex(CatalogError, fault):
+                    self.build()
+                self.assertEqual((self.root / "catalog" / "current").resolve().name, served)
+
+    def test_a_store_in_both_places_refuses_the_build(self) -> None:
+        self.bundle("A1")
+        self.sidecar(("A1", "AFR", "ok", self.MIXED))
+        self.table(["OGS-00001", "A1", "ok", *self.MIXED])
+        with self.assertRaisesRegex(CatalogError, "in its own sidecars/ancestry.tsv"):
+            self.build()
+
+    def test_a_change_to_the_table_gives_a_new_version(self) -> None:
+        self.bundle("A1")
+        first = self.build().version
+        self.table(["OGS-00001", "A1", "ok", *self.MIXED])
+        self.assertNotEqual(self.build().version, first)
+
+    def test_the_committed_estimates_fit_the_committed_bundles(self) -> None:
+        from opengwasdb.model import analyses as opengwasdb_analyses
+
+        committed = ancestry_estimates.load(ancestry_estimates.directory(paths.REPO_ROOT))
+        self.assertEqual({store: len(rows) for store, rows in committed.table.items()},
+                         {"OGS-00012": 1669, "OGS-00013": 1368, "OGS-00014": 1053, "OGS-00015": 241, "OGS-00016": 1691})
+        for store_id in sorted({"OGS-00006", "OGS-00011", *committed.table}):
+            bundle = paths.REPO_ROOT / "stores" / store_id
+            admitted, _ = release_bundle.partition_membership(opengwasdb_analyses.read_analyses(bundle / "analyses.tsv"))
+            assigned = {r["analysis_id"]: r.get("assigned_ancestry") or None for r in admitted}
+            found = committed.of_bundle(store_id, bundle, assigned)
+            for analysis_id, ancestry in assigned.items():
+                shares = found.get(analysis_id)
+                if shares and ancestry:
+                    top = ancestry_estimates.GROUPS[shares.index(max(shares))]
+                    self.assertEqual(top, ancestry, analysis_id)
+
+
 class HitCountTest(TempDirCase):
     def test_the_hit_and_imputed_counts_are_the_built_stores(self) -> None:
         columns = ("n_hits_5e8", "n_hits_5e6", "n_hits_5e4", "completion_n_imputed_total")
@@ -2460,6 +2556,18 @@ class RegistryCommitTest(TempDirCase):
         folder.mkdir(parents=True)
         (folder / years.STUDIES_FILE).write_text("\t".join(years.STUDIES_COLUMNS) + "\n", encoding="utf-8")
         with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes(.|\n)*years"):
+            self.build()
+
+    def test_uncommitted_changes_in_the_ancestry_estimates_refuse_the_build(self) -> None:
+        write_bundle(self.registry, "OGS-00001")
+        self.git("init", "-q")
+        self.git("add", "stores", "resources")
+        self.git("commit", "-q", "-m", "registry")
+        folder = ancestry_estimates.directory_of_registry(self.registry)
+        folder.mkdir(parents=True)
+        (folder / ancestry_estimates.ESTIMATES_FILE).write_text(
+            "\t".join(ancestry_estimates.ESTIMATES_COLUMNS) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes(.|\n)*ancestry"):
             self.build()
 
     def test_uncommitted_changes_in_the_licence_tables_refuse_the_build(self) -> None:

@@ -24,7 +24,7 @@ from ld_registry.record import LD_ROOT, InvalidRecords
 from ogstores import bundle as release_bundle
 from ogstores import licences, paths
 
-from analysis_catalog import database, descriptions, publish, report, silhouettes, summary, years
+from analysis_catalog import ancestry_estimates, database, descriptions, publish, report, silhouettes, summary, years
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import Decision, decide
 from analysis_catalog.store_snapshot import StoreSnapshot, read_store_snapshots
@@ -179,6 +179,8 @@ def _write_version(
         described = descriptions.load(descriptions.directory_of_registry(registry))
         dated = years.load(years.directory_of_registry(registry))
         dated.check_stores(store_ids)
+        estimates = ancestry_estimates.load(ancestry_estimates.directory_of_registry(registry))
+        estimates.check_stores(store_ids)
         decisions = database.write_database(
             path,
             (
@@ -189,6 +191,7 @@ def _write_version(
                     tables,
                     described,
                     dated,
+                    estimates,
                 )
                 for store_id in store_ids
             ),
@@ -199,6 +202,8 @@ def _write_version(
         raise CatalogError(f"the description tables do not fit the registry: {exc}") from exc
     except years.YearTableError as exc:
         raise CatalogError(f"the year tables do not fit the registry: {exc}") from exc
+    except ancestry_estimates.AncestryEstimateError as exc:
+        raise CatalogError(f"the ancestry estimates do not fit the registry: {exc}") from exc
     change = None
     if previous is not None:
         connection = sqlite3.connect(path)
@@ -258,7 +263,7 @@ def registered_store_ids(registry: Path) -> list[str]:
 def registry_commit(registry: Path) -> str | None:
     """The commit the registry is at, or None when it is not in a git repository.
 
-    Refuses when the registry, or the licence (#647) or description (#696, #698) tables beside it, have
+    Refuses when the registry, or the licence (#647) description (#696, #698), year or ancestry estimate (#424) tables beside it, have
     uncommitted changes: the recorded commit would then not describe what was read.
     """
     def git(*args: str) -> subprocess.CompletedProcess[str]:
@@ -268,7 +273,7 @@ def registry_commit(registry: Path) -> str | None:
         return None
     read = ["."]
     top = git("rev-parse", "--show-toplevel").stdout.strip()
-    for module in (licences, descriptions, years):
+    for module in (licences, descriptions, years, ancestry_estimates):
         tables = module.directory_of_registry(registry).resolve()
         if top and tables.is_relative_to(Path(top).resolve()):
             read.append(str(tables))

@@ -327,6 +327,15 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `pixi run publication-years` adds those. For a listed or placeholder Store, a study
   row whose Analysis is not in it or a release row that fits none of its Analyses
   refuses the build; so does a row of a Store the registry does not hold. The tables are version inputs, and uncommitted changes refuse it too.
+  `ancestry_prop_AFR`, `_AMR`, `_EAS`, `_EUR`, `_MID`, `_NAF` and `_SAS` (#424) are the
+  shares of ancestry that ancestry assignment fitted the Analysis's allele frequencies as
+  (`analysis_catalog.ancestry_estimates`). They total 1, to rounding, or are all `NULL`. They are not
+  shares of participants (`assigned_ancestry_share` is), and a small one can be error in the fit. They come from
+  the bundle's `sidecars/ancestry.tsv`, or, where a bundle has none, from
+  `<registry>/../resources/annotations/ancestry/estimates.tsv`. They are `NULL` where no frequencies were
+  fitted, where the fit failed a gate that says it is unsound, and where the sidecar's Assigned Ancestry is not
+  the manifest's. A Store in both places, or a table row whose Analysis or Store has gone,
+  refuses the build. The table is a version input, and uncommitted changes refuse it too.
   Build internals
   (`source_file`, checksums, `inclusion_reason`, `exclude_from_build`,
   `analysis_index`) are not carried.
