@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Write ``build-ragged-besd --indel-references``' table for a GRCh37 BESD file set (opengwasdb ADR 0129).
+"""Write ``build-ragged-besd --indel-references``' table for a BESD file set (opengwasdb ADR 0129).
 
 An ``.esi`` gives an indel's two alleles and the first one's frequency, and not which is
-the reference. Each indel of two ACGT alleles is therefore read both ways, lifted and
-normalised both ways on GRCh38, and the reading is chosen by what is known of the two
+the reference. Each indel of two ACGT alleles is therefore read both ways, lifted if
+it is on GRCh37, normalised both ways on GRCh38, and the reading is chosen by what is known of the two
 variants in the population the study sampled (``opengwasdb to-cpra`` does the lifting):
 
 1. one of them is a common variant of the population (``--common-variants``, a CPRA
@@ -16,7 +16,9 @@ two rules disagree, when the chosen variant's panel frequency is more than 0.2 f
 ``.esi``'s, and when only the genome sequence would settle it (one reading fits GRCh38 and
 the other does not), which opengwasdb ADR 0108 §5 declines as evidence. It is left out too
 when the chosen reference allele is not GRCh37's own sequence there (``--source-fasta``):
-that row cannot be the source's variant, whatever the evidence says. The rsID is not
+that row cannot be the source's variant, whatever the evidence says. A GRCh38 file set
+(``--source-build GRCh38``) is read the same way with no lift and no second genome:
+``to-cpra`` already refuses a reading whose reference allele is not GRCh38's. The rsID is not
 used: on BrainMeta about a quarter of the readings it gave disagreed with the frequencies.
 
 The table has ``chromosome``, ``position``, ``ref``, ``alt`` in the source's build, which
@@ -30,6 +32,8 @@ Usage:
         --byte-genome <GRCh38 bytes> --chain-file <hg19ToHg38 chain> \\
         --common-variants <EUR-variants.cpra.txt.gz> --panel <panel/EUR> \\
         --out <file set>.indel-references.tsv.gz --workers 22
+
+    For a GRCh38 file set: --source-build GRCh38, without --source-fasta and --chain-file.
 """
 
 from __future__ import annotations
@@ -68,13 +72,17 @@ class IndelReferenceError(InventoryError):
 
 @dataclass(frozen=True)
 class Resources:
-    """The files the readings are judged by."""
+    """The files the readings are judged by. A GRCh38 source has no ``source_fasta`` and no ``chain_file``."""
 
-    source_fasta: Path
+    source_fasta: Path | None
     byte_genome: Path
-    chain_file: Path
+    chain_file: Path | None
     common_variants: Path
     panel: Path
+
+    @property
+    def assembly(self) -> str:
+        return "GRCh38" if self.chain_file is None else "GRCh37"
 
 
 @dataclass(frozen=True)
@@ -156,14 +164,15 @@ def read_indels(esi: Path) -> dict[str, list[Indel]]:
 
 
 def _cpras(keys: list[tuple[str, int, str, str]], resources: Resources) -> list[str]:
-    """The GRCh38 CPRA of each (chromosome, position, REF, ALT) on GRCh37, "" where there is none."""
+    """The GRCh38 CPRA of each (chromosome, position, REF, ALT) on the source's build, "" where there is none."""
     with tempfile.TemporaryDirectory(prefix="indel-references-") as directory:
         table, spelt = Path(directory) / "indels.tsv", Path(directory) / "cpra.tsv"
         rows = ("\t".join((chromosome, str(position), alt, ref, ref)) for chromosome, position, ref, alt in keys)
         table.write_text("\n".join(["chr\tpos\ta1\ta2\tref", *rows]) + "\n", encoding="utf-8")
         ran = subprocess.run(
             ["opengwasdb", "to-cpra", str(table), "--byte-genome", str(resources.byte_genome),
-             "--assembly", "GRCh37", "--chain-file", str(resources.chain_file), "--ref-column", "ref",
+             "--assembly", resources.assembly, "--ref-column", "ref",
+             *(["--chain-file", str(resources.chain_file)] if resources.chain_file else []),
              "--prefix", "grch38_", "--output", str(spelt), "--chunk-rows", CHUNK_ROWS],
             capture_output=True, text=True, check=False,
         )
@@ -206,7 +215,7 @@ def settle_chromosome(indels: list[Indel], resources: Resources) -> tuple[list[s
             Reading(key[2], key[3], cpra, i.frequency if alt == "a1" else 1 - i.frequency)
             for key, cpra, i in zip(keys, _cpras(keys, resources), indels)
         ])
-    source = read_contig(resources.source_fasta, indels[0].chromosome)
+    source = read_contig(resources.source_fasta, indels[0].chromosome) if resources.source_fasta else None
     wanted = {reading.cpra for side in readings for reading in side if reading.cpra}
     common = _held(resources.common_variants, wanted)
     panel = _panel_frequencies(resources.panel / indels[0].chromosome, wanted)
@@ -214,7 +223,7 @@ def settle_chromosome(indels: list[Indel], resources: Resources) -> tuple[list[s
     counts: Counter[str] = Counter()
     for indel, first, second in zip(indels, *readings):
         chosen, how = decide(first, second, common, panel)
-        if chosen and not source.startswith(chosen.ref.encode(), indel.position - 1):
+        if chosen and source is not None and not source.startswith(chosen.ref.encode(), indel.position - 1):
             chosen, how = None, "not_source_reference"
         counts[how] += 1
         if chosen is not None:
@@ -242,9 +251,10 @@ def write_table(prefix: Path, out: Path, resources: Resources, *, workers: int =
     document = {
         "written_by": f"manifest_generation.providers.besd.indel_references sha256:{sha256_file(Path(__file__))}",
         "esi": {"path": str(esi), "sha256": sha256_file(esi)},
-        "source_fasta": str(resources.source_fasta),
+        "source_build": resources.assembly,
+        "source_fasta": str(resources.source_fasta) if resources.source_fasta else None,
         "byte_genome": str(resources.byte_genome),
-        "chain_file": str(resources.chain_file),
+        "chain_file": str(resources.chain_file) if resources.chain_file else None,
         "common_variants": {
             "path": str(resources.common_variants), "sha256": sha256_file(resources.common_variants),
         },
@@ -260,15 +270,19 @@ def write_table(prefix: Path, out: Path, resources: Resources, *, workers: int =
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--prefix", required=True, type=Path, help="the GRCh37 BESD file set (only its .esi is read)")
-    parser.add_argument("--source-fasta", required=True, type=Path, help="GRCh37, contigs named as the .esi names them")
+    parser.add_argument("--prefix", required=True, type=Path, help="the BESD file set (only its .esi is read)")
+    parser.add_argument("--source-build", choices=("GRCh37", "GRCh38"), default="GRCh37")
+    parser.add_argument("--source-fasta", type=Path, help="GRCh37 source only: contigs named as the .esi names them")
     parser.add_argument("--byte-genome", required=True, type=Path)
-    parser.add_argument("--chain-file", required=True, type=Path)
+    parser.add_argument("--chain-file", type=Path, help="GRCh37 source only")
     parser.add_argument("--common-variants", required=True, type=Path, help="a gzipped CPRA Variant Reference")
     parser.add_argument("--panel", required=True, type=Path, help="an LD panel's ancestry directory of CPRA tables")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--workers", type=int, default=1)
     args = parser.parse_args(argv)
+    lifted = args.source_build == "GRCh37"
+    if any((given is None) == lifted for given in (args.source_fasta, args.chain_file)):
+        parser.error("--source-fasta and --chain-file are needed for a GRCh37 source, and only for one")
     resources = Resources(args.source_fasta, args.byte_genome, args.chain_file, args.common_variants, args.panel)
     try:
         counts = write_table(args.prefix, args.out, resources, workers=args.workers)
