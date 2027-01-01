@@ -31,6 +31,7 @@ from manifest_generation.providers.besd.indel_references import (
     Resources,
     decide,
     main,
+    read_common_indels,
     read_contig,
     read_indels,
     settle_chromosome,
@@ -289,8 +290,14 @@ class IndelReferenceTest(unittest.TestCase):
             return mock.Mock(returncode=0)
 
         with mock.patch("manifest_generation.providers.besd.indel_references.subprocess.run", to_cpra):
-            lines, _ = settle_chromosome([Indel("1", "rs1", 10, "CA", "C", 0.3)], resources)
+            lines, _ = settle_chromosome([Indel("1", "rs1", 10, "CA", "C", 0.3)], frozenset(), resources)
         return lines, ran[0]
+
+    def test_the_common_variants_are_read_once_and_by_chromosome(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name) / "common.gz"
+            path.write_bytes(gzip.compress(b"cpra\n1:10:C:CA\n1:11:C:T\n2:5:GA:G\n"))
+            self.assertEqual(read_common_indels(path), {"1": {"1:10:C:CA"}, "2": {"2:5:GA:G"}})
 
     def test_a_grch38_source_is_not_lifted_and_needs_no_other_genome(self) -> None:
         with tempfile.TemporaryDirectory() as name:

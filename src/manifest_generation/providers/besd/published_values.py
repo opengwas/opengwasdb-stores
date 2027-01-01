@@ -9,13 +9,14 @@ liver). Nothing in the file set shows it, so the values are taken from the publi
 
 The file set is on GRCh38 and the published table on GRCh37, one file a chromosome. Each
 published variant is lifted here and matched to the ``.esi`` row at that position with the
-same two alleles, complemented where the chain changes strand. An association is then
+same two alleles, complemented where the chain changes strand, and the same frequency: a
+different one is another variant, which the file set's own lift put there, and the site is
+refused, because the ``.esi`` frequency is stored in the Store. An association is then
 found by its probe and that row. Its beta is the published one, for the ``.esi``'s first
 allele, and its SE the published one. One with no published match is **left out**: either
-its position could not be confirmed by this lift, or nothing vouches for its values. So
-is a match whose two betas differ in size: the file set's lift put another variant there.
-More than one of those in 10,000 fails the run, because then the file set and the table
-are not the same results.
+its position could not be confirmed by this lift, or nothing vouches for its values. A
+matched association whose two betas differ in size fails the run, because then the file
+set and the table are not the same results.
 
 The ``.esi`` is copied whole. A probe left with no association stays in the ``.epi``, for
 ``acquire`` to leave out and name. ``<out-dir>/sample-sizes.tsv`` holds each probe's
@@ -23,6 +24,10 @@ published N, for ``source_metadata_adapter --sample-size-table``; a probe with m
 one N fails the run. Published rows of other genes, or of none, are counted and not read. ``<out-dir>/published-values.yaml`` holds every input's sha256 and the
 counts, among them the SEs that were more than 1% out. Chromosomes are read in parallel,
 one process each. Nothing is overwritten.
+
+**Memory.** A worker holds its chromosome's published table and its associations. Measured
+on Broadaway et al., whose largest chromosome has 9.9 million: 3.0 GB and 21 s.
+It grows with the associations of one chromosome, so set ``--workers`` by the largest.
 
 Usage:
     python3 -m manifest_generation.providers.besd.published_values \\
@@ -57,14 +62,14 @@ from manifest_generation.source_inventory import InventoryError, atomic_write, s
 
 #: The published table's columns: variant, effect, and the gene and its sample size.
 PUBLISHED = {
-    "POS": "position", "NEA": "other", "EA": "effect", "Beta": "beta", "SE": "se", "N": "n", "ENSG": "probe",
+    "POS": "position", "NEA": "other", "EA": "effect", "EAF": "frequency", "Beta": "beta", "SE": "se", "N": "n", "ENSG": "probe",
 }
 VARIANT = ["position", "other", "effect"]
 #: Both files round a beta to about six figures.
 BETA_MATCH = 1e-3
+#: And a frequency to four places.
+FREQUENCY_MATCH = 1e-3
 SE_CHANGED = 0.01
-#: The most matched associations that may differ: a stray lift, not other results.
-DIFFERENT_LIMIT = 1e-4
 _COMPLEMENT = str.maketrans("ACGT", "TGCA")
 
 
@@ -92,11 +97,16 @@ def lift_variants(variants: pd.DataFrame, chromosome: str, chain: LiftOver) -> p
     return variants.assign(lifted=lifted, first=first, second=second, sign=sign)
 
 
-def match(part: ChromosomeBesd, published: pd.DataFrame, chromosome: str, chain: LiftOver) -> pd.DataFrame:
-    """``published``'s rows that are in ``part``: ``key`` (probe number x SNPs + SNP row), ``beta`` and ``se``."""
+def match(
+    part: ChromosomeBesd, published: pd.DataFrame, chromosome: str, chain: LiftOver
+) -> tuple[pd.DataFrame, int]:
+    """``published``'s rows that are in ``part``, and how many sites hold another variant's frequency.
+
+    A row has its ``key`` (probe number x SNPs + SNP row), ``beta`` and ``se``.
+    """
     esi = pd.read_csv(
-        f"{part.prefix}.esi", sep="\t", header=None, usecols=[3, 4, 5], names=["lifted", "a1", "a2"],
-        dtype={"a1": str, "a2": str}, keep_default_na=False,
+        f"{part.prefix}.esi", sep="\t", header=None, usecols=[3, 4, 5, 6], names=["lifted", "a1", "a2", "esi_frequency"],
+        dtype={"a1": str, "a2": str}, keep_default_na=False, na_values={"esi_frequency": ["NA"]},
     )
     if len(esi) != part.n_snps:
         raise PublishedValuesError(f"{part.prefix}.esi: {len(esi)} rows read, not {part.n_snps}")
@@ -104,18 +114,27 @@ def match(part: ChromosomeBesd, published: pd.DataFrame, chromosome: str, chain:
     esi = pd.DataFrame({
         "lifted": esi["lifted"], "first": esi["a1"].where(forward, esi["a2"]),
         "second": esi["a2"].where(forward, esi["a1"]), "row": np.arange(len(esi)), "turn": np.where(forward, 1, -1),
+        "esi_frequency": esi["esi_frequency"],
     })
     site = ["lifted", "first", "second"]
-    variants = lift_variants(published[VARIANT].drop_duplicates(), chromosome, chain)
+    frequencies = published.groupby(VARIANT)["frequency"].agg(["min", "max"]).reset_index()
+    if (frequencies["max"] - frequencies["min"] > FREQUENCY_MATCH).any():
+        raise PublishedValuesError(f"{part.prefix}: a published variant has more than one frequency")
+    variants = lift_variants(frequencies.rename(columns={"min": "frequency"}), chromosome, chain)
     variants = variants[variants["lifted"] > 0]
     # Two variants at one site cannot be told apart there, in either file.
     variants = variants.drop_duplicates(site, keep=False).merge(esi.drop_duplicates(site, keep=False), on=site)
+    first_allele = np.where(variants["sign"] * variants["turn"] > 0, variants["frequency"], 1 - variants["frequency"])
+    # Two variants with no .esi frequency to tell them apart still have their betas compared.
+    other = (variants["esi_frequency"] - first_allele).abs() > FREQUENCY_MATCH
+    refused, variants = int(other.sum()), variants[~other].drop(columns=["frequency"])
     probes = pd.DataFrame({"probe": part.probes, "number": np.arange(len(part.probes))})
     rows = published.merge(probes, on="probe").merge(variants, on=VARIANT)
-    return pd.DataFrame({
+    found = pd.DataFrame({
         "key": rows["number"].to_numpy("i8") * part.n_snps + rows["row"].to_numpy("i8"),
         "beta": rows["beta"] * rows["sign"] * rows["turn"], "se": rows["se"],
     }).sort_values("key", ignore_index=True)
+    return found, refused
 
 
 def published_sample_sizes(published: pd.DataFrame, path: Path) -> pd.Series:
@@ -133,7 +152,7 @@ def correct(chromosome: str, *, source: str, published: str, chain_file: Path, o
     part = ChromosomeBesd.open(prefix)
     table = pd.read_csv(
         table_path, sep="\t", usecols=list(PUBLISHED), keep_default_na=False,
-        dtype={"NEA": str, "EA": str, "ENSG": str, "Beta": float, "SE": float, "N": int, "POS": int},
+        dtype={"NEA": str, "EA": str, "ENSG": str, "EAF": float, "Beta": float, "SE": float, "N": int, "POS": int},
     ).rename(columns=PUBLISHED)
     # A gene the file set does not hold, or the study gave no Ensembl id, is not an Analysis here.
     n_published, table = len(table), table[table["probe"].isin(part.probes)]
@@ -145,7 +164,7 @@ def correct(chromosome: str, *, source: str, published: str, chain_file: Path, o
     unknown = [probe for probe in part.probes if probe not in sizes.index]
     if unknown:
         raise PublishedValuesError(f"{table_path} has no {unknown[0]}, a probe of {prefix} ({len(unknown)} in all)")
-    found = match(part, table, chromosome, LiftOver(str(chain_file)))
+    found, refused = match(part, table, chromosome, LiftOver(str(chain_file)))
 
     blocks = np.diff(part.offsets.astype("i8"))[::2]
     numbers = np.repeat(np.arange(len(part.probes)), blocks)
@@ -159,13 +178,11 @@ def correct(chromosome: str, *, source: str, published: str, chain_file: Path, o
         raise PublishedValuesError(f"{prefix}: none of its associations is in {table_path}")
     at = np.minimum(np.searchsorted(keys, key), len(keys) - 1)
     kept = keys[at] == key
-    matched = int(kept.sum())
-    kept &= ~(np.abs(np.abs(found["beta"].to_numpy()[at]) - np.abs(beta)) > BETA_MATCH)
-    different = matched - int(kept.sum())
-    if different > DIFFERENT_LIMIT * matched:
-        raise PublishedValuesError(f"{prefix}: {different} of {matched} matched betas differ in size from {table_path}")
     at = at[kept]
     new_beta, new_se = found["beta"].to_numpy()[at], found["se"].to_numpy()[at]
+    differs = np.abs(np.abs(new_beta) - np.abs(beta[kept])) > BETA_MATCH
+    if differs.any():
+        raise PublishedValuesError(f"{prefix}: {int(differs.sum())} matched beta(s) differ in size from {table_path}")
     write_besd(out_dir / prefix.name, part, numbers[kept], rows[kept], new_beta, new_se)
     ratio = np.abs(se[kept] / new_se - 1)
     return {
@@ -173,8 +190,9 @@ def correct(chromosome: str, *, source: str, published: str, chain_file: Path, o
         "record": {
             "chromosome": chromosome, "prefix": str(prefix), "besd_sha256": sha256_file(Path(f"{prefix}.besd")),
             "published": str(table_path), "published_sha256": sha256_file(table_path),
-            "associations": len(key), "kept": int(kept.sum()), "left_out": int((~kept).sum()), "left_out_as_different": different,
+            "associations": len(key), "kept": int(kept.sum()), "left_out": int((~kept).sum()), "sites_with_another_variant": refused,
             "published_associations": n_published, "published_of_these_probes": len(table), "se_changed_over_1_percent": int((ratio > SE_CHANGED).sum()),
+            "of_those_too_large": int((se[kept] / new_se - 1 > SE_CHANGED).sum()),
             "largest_se_change": round(float(ratio.max(initial=0)), 4),
             "signs_changed": int((np.sign(new_beta) * np.sign(beta[kept]) < 0).sum()),
         },
@@ -218,8 +236,8 @@ def write(
     lines = [f"{probe}\t{n}" for found in done for probe, n in found["sample_sizes"].items()]
     atomic_write(out_dir / "sample-sizes.tsv", "\n".join(["source_probe_id\tsample_size", *lines]) + "\n")
     records = [found["record"] for found in done]
-    summed = ("associations", "kept", "left_out", "left_out_as_different", "published_associations", "published_of_these_probes",
-              "se_changed_over_1_percent", "signs_changed")
+    summed = ("associations", "kept", "left_out", "sites_with_another_variant", "published_associations", "published_of_these_probes",
+              "se_changed_over_1_percent", "of_those_too_large", "signs_changed")
     document = {
         "written_by": f"manifest_generation.providers.besd.published_values sha256:{sha256_file(Path(__file__))}",
         "chain_file": str(chain_file), "chain_sha256": sha256_file(Path(chain_file)),
@@ -241,7 +259,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--chromosomes", default="1-22", help="e.g. 1-22,X")
     parser.add_argument("--chain-file", required=True, type=Path)
     parser.add_argument("--out-dir", required=True, type=Path, help="a directory that does not exist yet")
-    parser.add_argument("--workers", type=int, default=1, help="each needs about 50 times its .besd in memory")
+    parser.add_argument("--workers", type=int, default=1, help="each holds one chromosome: see Memory")
     args = parser.parse_args(argv)
     if "{}" not in args.source_pattern or "{}" not in args.published_pattern:
         parser.error("both patterns need {} for the chromosome")

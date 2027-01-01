@@ -10,22 +10,23 @@ label: broadaway-liver-eqtl
 association_coverage: cis
 access_posture: public
 description: >
-  The full liver cis-eQTL meta-analysis of Broadaway et al. 2024: all 19,021 genes of the gpmap
-  copy, up to 1,183 people of European ancestry in four studies, with the published effects and
+  The full liver cis-eQTL meta-analysis of Broadaway et al. 2024: the 19,021 genes of gpmap's
+  copy that have associations, up to 1,183 people of European ancestry in four studies, with the published effects and
   standard errors and ancestry measured from the source's own allele frequencies. A Ragged
   Observed-Only candidate.
 notes: >
   Every gene of Broadaway et al., American Journal of Human Genetics 2024 (PMID 39173627, DOI
-  10.1016/j.ajhg.2024.07.017) that gpmap's GRCh38 BESD copy holds, one Analysis each. The data
+  10.1016/j.ajhg.2024.07.017) that gpmap's GRCh38 BESD copy holds associations for, one Analysis
+  each. The copy names 19,064 genes: 27 have no association in it, and 16 lose theirs below. The data
   are published under CC BY 4.0 (https://zenodo.org/records/20433104). The published file is on
   GRCh37 and gpmap lifted it. Nothing is lifted by the engine.
 
-  gpmap's copy has the published effects but not the published standard errors: 826,523 of its
-  associations (0.9%) were more than 1% out and the worst 57%, all too large, and worst for the
-  strongest signals. Every beta and SE here is the one in the authors' file (md5
+  gpmap's copy has the published effects but not the published standard errors: 826,519 of its
+  associations (0.9%) were more than 1% out, all but 88 of them too large, the worst by 57%, and
+  strong signals the most. Every beta and SE here is the one in the authors' file (md5
   f1fb76a91fe351fa965fd6859c2d291f), put back by manifest_generation.providers.besd.published_values,
-  which lifts each published variant itself and keeps an association only where that lift agrees
-  with the copy: 96,579,995 of 96,697,305 (99.9%).
+  which lifts each published variant itself and keeps an association only where that lift puts the
+  variant, its alleles and its frequency where the copy has them: 96,579,985 of 96,697,305 (99.9%).
 
   The effect scale is SD units of expression, declared and not estimated. The paper refers its
   per-study eQTL model to Etheridge et al. 2020 (PMID 31868224), which tests rank-based inverse
@@ -76,6 +77,8 @@ build:
 
 defaults:
   source_genome_build: GRCh38
+  license: CC-BY-4.0
+  publication_doi: 10.1016/j.ajhg.2024.07.017
   sample_size_scope: analysis_level
   by_study_design:
     quantitative:

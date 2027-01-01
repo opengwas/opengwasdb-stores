@@ -4,14 +4,14 @@ association_coverage: cis
 access_posture: public
 status: candidate
 derived_from: null
-created_at: '2027-01-01T15:42:00Z'
+created_at: '2027-01-01T16:03:13Z'
 source_snapshot_id: broadaway-liver-eqtl-2027-01-01
 source_snapshot:
   inventory_snapshot_id: broadaway-liver-eqtl-2027-01-01
-  inventory_tsv_sha256: c0b26cbb5d215f8763be18ae56ac523e0a075845a00e8fdfae6c77e6e850b40e
+  inventory_tsv_sha256: 218491d12d47660c469e84999b8c53a22ecaa575ef07bf071d22e6b2cd8100f5
   preflight_report: /data/opengwasdb/work/broadaway-liver-eqtl/OGS-00035/preflight/broadaway-liver-eqtl-2027-01-01.json
-  resolver_receipt: /data/opengwasdb/work/resolution/broadaway-liver-eqtl/evidence/d8c8a8ff3820a7d1cc9ba0037018f0be7d82115988483245bce2e015cf2908fe.json
-  resolver_receipt_sha256: d8c8a8ff3820a7d1cc9ba0037018f0be7d82115988483245bce2e015cf2908fe
+  resolver_receipt: /data/opengwasdb/work/resolution/broadaway-liver-eqtl/evidence/2e1c9b7ee90564b2685ab10b5746e9bd8210a2cb1b70db5dd413965494b9fef8.json
+  resolver_receipt_sha256: 2e1c9b7ee90564b2685ab10b5746e9bd8210a2cb1b70db5dd413965494b9fef8
   resolver_opengwasdb_version: 0.59.2
   besd_prefix: /data/opengwasdb/raw/broadaway-liver/full
   source_genome_build: hg38
@@ -26,21 +26,23 @@ generator:
     /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv --reference-build GRCh38 --chain-file
     /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz --default-source-reader-capability opengwasdb.besd
     --maf-floor 0.01 --tau 0.5 --delta 0.2 --n-min 5000 --residual-max 0.06 --n-workers 24 --resume
-description: 'The full liver cis-eQTL meta-analysis of Broadaway et al. 2024: all 19,021 genes of the
-  gpmap copy, up to 1,183 people of European ancestry in four studies, with the published effects and
-  standard errors and ancestry measured from the source''s own allele frequencies. A Ragged Observed-Only
-  candidate.
+description: 'The full liver cis-eQTL meta-analysis of Broadaway et al. 2024: the 19,021 genes of gpmap''s
+  copy that have associations, up to 1,183 people of European ancestry in four studies, with the published
+  effects and standard errors and ancestry measured from the source''s own allele frequencies. A Ragged
+  Observed-Only candidate.
 
   '
 notes: 'Every gene of Broadaway et al., American Journal of Human Genetics 2024 (PMID 39173627, DOI 10.1016/j.ajhg.2024.07.017)
-  that gpmap''s GRCh38 BESD copy holds, one Analysis each. The data are published under CC BY 4.0 (https://zenodo.org/records/20433104).
+  that gpmap''s GRCh38 BESD copy holds associations for, one Analysis each. The copy names 19,064 genes:
+  27 have no association in it, and 16 lose theirs below. The data are published under CC BY 4.0 (https://zenodo.org/records/20433104).
   The published file is on GRCh37 and gpmap lifted it. Nothing is lifted by the engine.
 
-  gpmap''s copy has the published effects but not the published standard errors: 826,523 of its associations
-  (0.9%) were more than 1% out and the worst 57%, all too large, and worst for the strongest signals.
-  Every beta and SE here is the one in the authors'' file (md5 f1fb76a91fe351fa965fd6859c2d291f), put
-  back by manifest_generation.providers.besd.published_values, which lifts each published variant itself
-  and keeps an association only where that lift agrees with the copy: 96,579,995 of 96,697,305 (99.9%).
+  gpmap''s copy has the published effects but not the published standard errors: 826,519 of its associations
+  (0.9%) were more than 1% out, all but 88 of them too large, the worst by 57%, and strong signals the
+  most. Every beta and SE here is the one in the authors'' file (md5 f1fb76a91fe351fa965fd6859c2d291f),
+  put back by manifest_generation.providers.besd.published_values, which lifts each published variant
+  itself and keeps an association only where that lift puts the variant, its alleles and its frequency
+  where the copy has them: 96,579,985 of 96,697,305 (99.9%).
 
   The effect scale is SD units of expression, declared and not estimated. The paper refers its per-study
   eQTL model to Etheridge et al. 2020 (PMID 31868224), which tests rank-based inverse normal transformed
@@ -65,10 +67,10 @@ notes: 'Every gene of Broadaway et al., American Journal of Human Genetics 2024 
   19021 frozen inventory rows.
 
 
-  Evidence: frozen Source Inventory broadaway-liver-eqtl-2027-01-01 (sha256 c0b26cbb5d215f8763be18ae56ac523e0a075845a00e8fdfae6c77e6e850b40e);
+  Evidence: frozen Source Inventory broadaway-liver-eqtl-2027-01-01 (sha256 218491d12d47660c469e84999b8c53a22ecaa575ef07bf071d22e6b2cd8100f5);
   preflight report /data/opengwasdb/work/broadaway-liver-eqtl/OGS-00035/preflight/broadaway-liver-eqtl-2027-01-01.json;
-  resolution receipt /data/opengwasdb/work/resolution/broadaway-liver-eqtl/evidence/d8c8a8ff3820a7d1cc9ba0037018f0be7d82115988483245bce2e015cf2908fe.json
-  (sha256 d8c8a8ff3820a7d1cc9ba0037018f0be7d82115988483245bce2e015cf2908fe).
+  resolution receipt /data/opengwasdb/work/resolution/broadaway-liver-eqtl/evidence/2e1c9b7ee90564b2685ab10b5746e9bd8210a2cb1b70db5dd413965494b9fef8.json
+  (sha256 2e1c9b7ee90564b2685ab10b5746e9bd8210a2cb1b70db5dd413965494b9fef8).
 
 
   Policy: full-reference AF ancestry assignment and source-AF-only quantitative phenotype-SD estimation

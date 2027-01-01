@@ -1,5 +1,5 @@
 status: passed
-validated_at: '2027-01-01T15:42:00Z'
+validated_at: '2027-01-01T16:03:13Z'
 validator:
   name: manifest_generation.generate_candidate
   version: null

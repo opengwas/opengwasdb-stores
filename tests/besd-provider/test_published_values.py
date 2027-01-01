@@ -14,7 +14,7 @@ from test_besd_provider import write as write_file_set
 from manifest_generation.providers.besd import published_values
 from manifest_generation.providers.besd.published_values import PublishedValuesError
 
-HEADER = "POS\tNEA\tEA\tBeta\tSE\tN\tENSG\n"
+HEADER = "POS\tNEA\tEA\tBeta\tSE\tN\tENSG\tEAF\n"
 PROBE, OTHER = "ENSG00000000001", "ENSG00000000002"
 
 
@@ -40,11 +40,16 @@ class PublishedValuesTest(unittest.TestCase):
         self.addCleanup(patched.stop)
         (self.directory / "chain").write_text("")
 
+    @staticmethod
+    def eaf(row) -> float:
+        """The effect allele's frequency where the .esi gives its first allele, A, 0.2."""
+        return 0.2 if (row[2] == "A") == (row[0] < 200) else 0.8
+
     def run_on(self, probes, rows, esi: str | None = None):
         prefix = write_file_set(self.directory / "in" / "chr1", "1", ["a", "b", "c"], probes)
         if esi is not None:
             Path(f"{prefix}.esi").write_text(esi)
-        (self.directory / "chr1.tsv").write_text(HEADER + "".join("\t".join(map(str, r)) + "\n" for r in rows))
+        (self.directory / "chr1.tsv").write_text(HEADER + "".join("\t".join(map(str, r if len(r) == 8 else (*r, self.eaf(r)))) + "\n" for r in rows))
         out = self.directory / "out"
         with mock.patch.object(published_values, "ProcessPoolExecutor", _Here):
             totals = published_values.write(
@@ -86,14 +91,14 @@ class PublishedValuesTest(unittest.TestCase):
         self.assertEqual(round(float(found[0][1]), 4), -0.5)
         self.assertEqual(totals["signs_changed"], 1)
 
-    def test_a_stray_lift_is_left_out(self) -> None:
-        with mock.patch.object(published_values, "DIFFERENT_LIMIT", 0.5):
-            totals, _, (found,) = self.run_on(
-                {PROBE: [(0, 0.5, 0.2), (1, 0.25, 0.1)]},
-                [(100, "G", "A", 0.5, 0.2, 9, PROBE), (101, "G", "A", 0.125, 0.1, 9, PROBE)],
-            )
+    def test_a_site_with_another_variants_frequency_is_refused(self) -> None:
+        # The second beta matches by chance, as a small one can.
+        totals, _, (found,) = self.run_on(
+            {PROBE: [(0, 0.5, 0.2), (1, 0.0001, 0.1)]},
+            [(100, "G", "A", 0.5, 0.2, 9, PROBE), (101, "G", "A", 0.0002, 0.1, 9, PROBE, 0.6)],
+        )
         self.assertEqual([int(row[0]) for row in found], [0])
-        self.assertEqual((totals["left_out"], totals["left_out_as_different"]), (1, 1))
+        self.assertEqual((totals["left_out"], totals["sites_with_another_variant"]), (1, 1))
 
     def test_different_results_and_mixed_sample_sizes_are_refused(self) -> None:
         row = (100, "G", "A", 0.5, 0.2, 9, PROBE)

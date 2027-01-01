@@ -1,5 +1,5 @@
 acquisition_manifest: resources/generators/broadaway-liver-eqtl/connectors/broadaway-liver-eqtl.acquisition-manifest.tsv
-sha256: 3d4871182ffafa9c79b3eadc132fe79a249a5fc42d96610b56f08d019eac4c61
+sha256: 83b582e577279e11b956431303e0798f4b9956d0baeb8e067776eadad95f73a1
 rows: 19021
 readiness_counts:
   ok: 19021
@@ -98,8 +98,8 @@ joined_from:
 - prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr7
   members:
     .besd:
-      bytes: 74076496
-      sha256: 9dbfd74b939386125a442c1473ea5f825dd478ecb3a09208810dfd625fe1d26e
+      bytes: 74076448
+      sha256: aaf9de43f2e8354f8550cd892e434fb70d6f3b69a1783dcc91edc27ce6fc4b43
     .epi:
       bytes: 34774
       sha256: d13c84492bd1312a3f627fb5b8ae1448351b938ba77fc2ee60fe0faccfe6566c
@@ -109,7 +109,7 @@ joined_from:
   counts:
     probes: 916
     snps: 441605
-    associations: 4628860
+    associations: 4628857
 - prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr8
   members:
     .besd:
@@ -143,8 +143,8 @@ joined_from:
 - prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr10
   members:
     .besd:
-      bytes: 68313568
-      sha256: 964f78147d5e2b6afabb774672ca02514ffc844a0fbac5e5ceeb01b77ff40c92
+      bytes: 68313456
+      sha256: 1a8561d0b65a0d372dc90772dfe176300dba787f6c9efcd10163b602087434f9
     .epi:
       bytes: 29225
       sha256: 9b52cade4d3c96625f3e1a50a9110c197ea8eb28079f27590b52876756fc9644
@@ -154,7 +154,7 @@ joined_from:
   counts:
     probes: 752
     snps: 394641
-    associations: 4268841
+    associations: 4268834
 - prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr11
   members:
     .besd:
@@ -339,8 +339,8 @@ joined:
   prefix: /data/opengwasdb/raw/broadaway-liver/full
   members:
     .besd:
-      bytes: 1545584336
-      sha256: f5caa57a33157e774dfd3224ba7c12377699acedf23c351657884665c06b9112
+      bytes: 1545584176
+      sha256: e14c05609bb5d8147ed9bf362dfdefb0aaddd361ad439fae1985dc095d530f95
     .epi:
       bytes: 727485
       sha256: 92945b5d7da167cbff3a3ab613126d6bb2490803b15d63eaddba2d387489ef53
@@ -350,7 +350,7 @@ joined:
   counts:
     probes: 19021
     snps: 7486431
-    associations: 96579995
+    associations: 96579985
 probes_without_associations:
 - ENSG00000265808
 - ENSG00000263353

@@ -186,9 +186,18 @@ def _cpras(keys: list[tuple[str, int, str, str]], resources: Resources) -> list[
     return cpras
 
 
-def _held(path: Path, wanted: set[str]) -> set[str]:
+def read_common_indels(path: Path) -> dict[str, frozenset[str]]:
+    """The CPRA Variant Reference's indels by chromosome, in one pass: no other variant is ever asked for."""
+    found: dict[str, set[str]] = {}
     with gzip.open(path, "rt", encoding="utf-8") as lines:
-        return {name for line in lines if (name := line.rstrip("\n")) in wanted}
+        for line in lines:
+            name = line.rstrip("\n")
+            chromosome, _, rest = name.partition(":")
+            _position, _, alleles = rest.partition(":")
+            ref, _, alt = alleles.partition(":")
+            if len(ref) != len(alt):  # a header or comment line has no alleles, so it is passed over
+                found.setdefault(chromosome, set()).add(name)
+    return {chromosome: frozenset(names) for chromosome, names in found.items()}
 
 
 def _panel_frequencies(directory: Path, wanted: set[str]) -> dict[str, float]:
@@ -206,7 +215,9 @@ def _panel_frequencies(directory: Path, wanted: set[str]) -> dict[str, float]:
     return found
 
 
-def settle_chromosome(indels: list[Indel], resources: Resources) -> tuple[list[str], Counter[str]]:
+def settle_chromosome(
+    indels: list[Indel], common: frozenset[str], resources: Resources
+) -> tuple[list[str], Counter[str]]:
     """One chromosome's table lines, and how many indels each rule or reason covers."""
     readings = []
     for ref, alt in (("a2", "a1"), ("a1", "a2")):
@@ -217,7 +228,6 @@ def settle_chromosome(indels: list[Indel], resources: Resources) -> tuple[list[s
         ])
     source = read_contig(resources.source_fasta, indels[0].chromosome) if resources.source_fasta else None
     wanted = {reading.cpra for side in readings for reading in side if reading.cpra}
-    common = _held(resources.common_variants, wanted)
     panel = _panel_frequencies(resources.panel / indels[0].chromosome, wanted)
     lines: list[str] = []
     counts: Counter[str] = Counter()
@@ -240,8 +250,10 @@ def write_table(prefix: Path, out: Path, resources: Resources, *, workers: int =
     by_chromosome = read_indels(esi)
     if not by_chromosome:
         raise IndelReferenceError(f"{esi} has no indels")
+    held = read_common_indels(resources.common_variants)
+    common = [held.get(chromosome, frozenset()) for chromosome in by_chromosome]
     with ProcessPoolExecutor(min(workers, len(by_chromosome))) as pool:
-        settled = list(pool.map(partial(settle_chromosome, resources=resources), by_chromosome.values()))
+        settled = list(pool.map(partial(settle_chromosome, resources=resources), by_chromosome.values(), common))
     counts = sum((found for _, found in settled), Counter())
     if not any(lines for lines, _ in settled):
         raise IndelReferenceError(f"{esi}: no indel was settled: {dict(counts)}")
