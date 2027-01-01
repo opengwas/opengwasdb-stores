@@ -898,7 +898,7 @@ config names as a Reference Resource (#292).
 
 ### QTL studies published as per-chromosome BESD files
 
-`src/manifest_generation/providers/besd/` has five modules for a gene-level QTL study
+`src/manifest_generation/providers/besd/` has six modules for a QTL study
 whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the first user:
 `resources/generators/brainmeta-cis-eqtl/README.md` has its commands).
 
@@ -921,6 +921,11 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   (`1.6e+07`) read back as one digit, which also lost associations. Both are put right, and
   a published row with no SE is left out. GTEx's `variant_id` names the reference allele, so
   the indel table comes from it. The counts are in `<out>.published-values.yaml`.
+- **`interval_values`** writes a whole file set from the INTERVAL blood RNA study's own
+  tables, eQTL or sQTL, and reads no BESD copy of them. The study's effect allele is the
+  genome's reference allele, so the indel table comes from it. An insertion and a deletion
+  of the same bases at one place are both left out, because that table cannot tell them
+  apart, and so is a row with no SE. The counts are in `<out>.published-values.yaml`.
 - **`source_metadata_adapter`** writes the Source Metadata Table from the `.epi`, one row
   per Ensembl gene. The Analysis id is the probe as the file spells it, with any version;
   the target gene is unversioned; the label is the `.epi`'s gene symbol. The tissue and
