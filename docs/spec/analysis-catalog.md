@@ -318,9 +318,9 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   the source released the collection (`released`, `releases.tsv`, by Store and the
   start of the `analysis_id`). It is never the year the Analysis was run. Both are
   `NULL` when the year is not known, which includes a paper the table lacks:
-  `pixi run publication-years` adds those. A study row whose Analysis is not in
-  the Store, a release row that fits none of its Analyses, or a row of a Store
-  the registry does not hold refuses the build. The tables are version inputs, and uncommitted changes refuse it too.
+  `pixi run publication-years` adds those. For a listed or placeholder Store, a study
+  row whose Analysis is not in it or a release row that fits none of its Analyses
+  refuses the build; so does a row of a Store the registry does not hold. The tables are version inputs, and uncommitted changes refuse it too.
   Build internals
   (`source_file`, checksums, `inclusion_reason`, `exclude_from_build`,
   `analysis_index`) are not carried.
