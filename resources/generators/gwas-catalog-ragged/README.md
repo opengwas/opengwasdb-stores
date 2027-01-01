@@ -11,7 +11,7 @@ their recorded commands as history.
 |---|---|---|
 | `release-chen-2023-european.yaml` | OGS-00006 (1,400 Analyses) | `signals_only`: significant-trans flanks and suggestive leads |
 | `release-sun-2018-pilot-10.yaml` | OGS-00007 (10 Analyses) | `cis_and_signals`: also a 1 Mb flank around each target gene |
-| `release-qin-2022.yaml` | not built yet (469 Analyses) | `signals_only`, and also 1 Mb around every P < 1e-5 row at MAF >= 1%, for later fine-mapping |
+| `release-qin-2022.yaml` | OGS-00036 (469 Analyses, candidate) | `signals_only`, and also 1 Mb around every P < 1e-5 row at MAF >= 1%, for later fine-mapping |
 
 Both keep the QC panel (`qc-panel-hg38`), so Analysis Resolution can measure
 ancestry and phenotype SD from the filtered rows.
