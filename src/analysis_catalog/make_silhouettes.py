@@ -5,7 +5,8 @@
 Writes `<artifact-root>/catalog/silhouettes/<store_id>.npz` (`analysis_catalog.silhouettes`) for every
 registered Store that has none for the release on disk, and leaves the others alone. Run it before
 `pixi run catalog`. It reads two arrays of the loosest Top-Hit tier and the clumps of the strictest, never
-the association planes, and writes nothing else. A Store that covers only cis regions has no silhouette: it would be one bar.
+an association plane but one, the Z that counts the observed associations, which is most of the time it takes.
+It writes nothing else. A Store that covers only cis regions gets the counts and no silhouette: it would be one bar.
 """
 
 from __future__ import annotations
@@ -35,6 +36,8 @@ from ogstores import paths
 BAND_ROWS = 1 << 23
 #: The first format read here. Registered Stores before it are trials, which no Catalog lists.
 OLDEST = "0.4.0"
+#: The Z code of an association the Store does not hold (store-format §6).
+MISSING_Z = -32768
 #: Variants the silhouette does not draw (Y, MT) fall in this slice, which is dropped.
 OFF = silhouettes.N_BINS
 
@@ -142,6 +145,47 @@ def clump_leads(store: Path, layout: str, loci: np.ndarray, found: np.ndarray) -
     return drawn
 
 
+def observed_counts(store: Path, layout: str, imputed: np.ndarray, workers: int) -> np.ndarray:
+    """How many associations each Analysis's source reported: those the Store holds, less the `imputed`."""
+    held = np.zeros(len(imputed), dtype=np.int64)
+    for component, _ in _components(store, layout):
+        group = zarr.open_group(component / "data.zarr", mode="r")
+        ragged = "ragged" in group
+        z = group["ragged/z"] if ragged else group["z"]
+        if z.dtype != np.int16:
+            raise CatalogError(f"{component}: its Z is {z.dtype}, whose missing code is not known here")
+        # A whole shard at a time: a part of one costs nearly as much to read.
+        if ragged:
+            offsets = group["ragged/offsets"][:].astype(np.int64)
+            if len(offsets) != len(held) + 1 or offsets[-1] != z.shape[0]:
+                raise CatalogError(f"{component}: its offsets do not fit its associations")
+
+            def count(first: int) -> np.ndarray:
+                last = min(first + BAND_ROWS, z.shape[0])
+                before = np.concatenate([[0], np.cumsum(z[first:last] != MISSING_Z)])
+                return np.diff(before[np.clip(offsets, first, last) - first])
+
+            parts = [(first,) for first in range(0, z.shape[0], BAND_ROWS)]
+        else:
+            if z.shape[1] != len(held):
+                raise CatalogError(f"{component}: its Z holds {z.shape[1]} Analyses, not {len(held)}")
+            rows, columns = z.shards or z.chunks
+
+            def count(row: int, column: int) -> np.ndarray:
+                found = np.zeros(len(held), dtype=np.int64)
+                found[column:column + columns] = np.count_nonzero(
+                    z[row:row + rows, column:column + columns] != MISSING_Z, axis=0)
+                return found
+
+            parts = [(row, column) for row in range(0, z.shape[0], rows) for column in range(0, z.shape[1], columns)]
+        with ThreadPoolExecutor(workers) as pool:
+            for found in pool.map(lambda part: count(*part), parts):
+                held += found
+    if np.any(held < imputed):
+        raise CatalogError(f"{store}: an Analysis holds fewer associations than its completion_n_imputed_total")
+    return held - imputed
+
+
 def _metadata(store: Path) -> tuple[bytes, bytes]:
     return (store / "manifest.json").read_bytes(), (store / "analyses.tsv").read_bytes()
 
@@ -156,25 +200,28 @@ def analysis_rows(analyses: bytes) -> list[dict[str, str]]:
 
 
 def read_store(store: Path, metadata: tuple[bytes, bytes], workers: int) -> silhouettes.Silhouettes | None:
-    """A Store's silhouettes, or None where it can have none: its coverage is cis, or its format too old."""
+    """A Store's silhouettes and counts, or None where its format is too old. A cis Store's slices are blank."""
     manifest = json.loads(metadata[0])
-    if manifest.get("association_coverage") == "cis" or _older(manifest["format_version"]):
+    if _older(manifest["format_version"]):
         return None
     if manifest.get("reference_assembly") != silhouettes.ASSEMBLY:
         raise CatalogError(f"{store}: its assembly is {manifest.get('reference_assembly')}, not {silhouettes.ASSEMBLY}")
     rows = analysis_rows(metadata[1])
-    hits = np.array([int(row["n_hits_5e4"] or "") for row in rows], dtype=np.int64)
-    z = strongest(store, manifest["primary_layout"], hits, workers)
+    layout, cis = manifest["primary_layout"], manifest.get("association_coverage") == "cis"
+    hits = np.array([0 if cis else int(row["n_hits_5e4"] or "") for row in rows], dtype=np.int64)
+    z = np.zeros((len(rows), OFF), dtype=np.float32) if cis else strongest(store, layout, hits, workers)
     loci = np.array([int(row.get("n_loci_5e8") or -1) for row in rows], dtype=np.int64)
     # A release whose clumping was interrupted holds arrays that it does not declare (store-format §2).
-    leads = (clump_leads(store, manifest["primary_layout"], loci, z) if manifest.get("clumps")
+    leads = (clump_leads(store, layout, loci, z) if manifest.get("clumps") and not cis
              else np.zeros(z.shape, dtype=np.int64))
+    imputed = np.array([int(row.get("completion_n_imputed_total") or 0) for row in rows], dtype=np.int64)
+    observed = observed_counts(store, layout, imputed, workers)
     log10_p = np.zeros(z.shape)
     log10_p[z > 0] = np.abs(log10_p_two_sided(z[z > 0]))
     if _metadata(store) != metadata:
         raise CatalogError(f"{store} was replaced while it was read; run this again")
     return silhouettes.Silhouettes([row["analysis_id"] for row in rows], silhouettes.encode(log10_p),
-                                   np.minimum(leads, 255).astype(np.uint8))
+                                   np.minimum(leads, 255).astype(np.uint8), observed)
 
 
 def _held(output: Path, store_id: str, metadata: tuple[bytes, bytes]) -> bool:
@@ -229,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             found = read_store(store, metadata, args.workers)
             if found is None:
-                print(f"{store_id}: cis only, or a format before {OLDEST}, so no silhouette")
+                print(f"{store_id}: a format before {OLDEST}, so nothing to read")
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             partial = target.with_suffix(f".{os.getpid()}.partial")

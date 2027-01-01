@@ -68,10 +68,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"current: {result.path.parent.parent / 'current'}")
     with contextlib.closing(sqlite3.connect(f"file:{result.path / DATABASE}?mode=ro", uri=True)) as catalog:
         lacking = [row[0] for row in catalog.execute(
-            "SELECT store_id FROM stores s WHERE association_coverage IS NOT 'cis' AND NOT EXISTS "
-            "(SELECT 1 FROM silhouettes JOIN analyses USING (id) WHERE store_id = s.store_id) ORDER BY 1")]
+            "SELECT store_id FROM stores s WHERE NOT EXISTS (SELECT 1 FROM analyses "
+            "WHERE store_id = s.store_id AND n_observed IS NOT NULL) ORDER BY 1")]
     if lacking:
-        print(f"no silhouettes for {', '.join(lacking)}: run `pixi run silhouettes`, then this again")
+        print(f"no silhouettes or observed counts for {', '.join(lacking)}: run `pixi run silhouettes`, then this again")
     return 0
 
 

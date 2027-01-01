@@ -41,6 +41,9 @@ STORE_COLUMNS: dict[str, str] = {
     # The release_id the Validation Record served (#627), so a reader pinned to
     # this catalog version can refuse a Store that now holds another release.
     "release_id": "TEXT",
+    # The LD Panel its imputed associations were completed against, an `ld_id` of `ld_resources`, from the
+    # built Store's manifest.json (#424). NULL where none is recorded, and in an Observed-Only Store.
+    "completion_panel": "TEXT",
 }
 
 # The Release Manifest columns the catalog carries, in table order, after `id`,
@@ -144,6 +147,9 @@ DERIVED_COLUMNS: dict[str, str] = {
     # The year and what it is, from the year tables (`analysis_catalog.years`, #424): the paper's, the one
     # the source's record gives the study, or the one the source released the collection in. Never when the
     # Analysis was run. Both are NULL when the year is not known.
+    # The associations the source reported and the Store holds, imputed ones not included: counted from the
+    # Store by `pixi run silhouettes` (`analysis_catalog.silhouettes`, #424). NULL until that has run.
+    "n_observed": "INTEGER",
     "year": "INTEGER CHECK ((year IS NULL) = (year_kind IS NULL))",
     "year_kind": "TEXT CHECK (year_kind IN ('published', 'recorded', 'released'))",
 }

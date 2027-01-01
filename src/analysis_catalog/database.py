@@ -108,7 +108,13 @@ def _write_store(connection: sqlite3.Connection, decision: Decision) -> Decision
 def _write_silhouettes(
     connection: sqlite3.Connection, store_id: str, release_id: str | None, found: silhouettes.Silhouettes
 ) -> None:
-    """A Store's silhouettes, for the Analyses the Catalog has; none when its path holds another release (#627)."""
+    """A Store's silhouettes and observed counts, for the Analyses the Catalog has; none when its path holds
+    another release (#627)."""
+    connection.executemany(
+        "UPDATE analyses SET n_observed = ? WHERE id = ? AND store_id IN "
+        "(SELECT store_id FROM stores WHERE release_id IS NULL OR release_id = ?)",
+        ((n, f"{store_id}:{analysis_id}", release_id) for analysis_id, n in found.counts()),
+    )
     connection.executemany(
         "INSERT INTO silhouettes (id, bins, leads) SELECT a.id, ?, ? FROM analyses a JOIN stores s USING (store_id) "
         "WHERE a.id = ? AND (s.release_id IS NULL OR s.release_id = ?)",

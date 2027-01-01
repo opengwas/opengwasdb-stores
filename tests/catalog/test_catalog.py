@@ -1950,13 +1950,15 @@ class SilhouetteTest(TempDirCase):
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
         store = write_store_analyses(
             # Not in the order of `analysis_index`, which alone places a row.
-            self.root, "OGS-00001", [{"analysis_id": a, "analysis_index": i, "n_hits_5e4": n, "n_loci_5e8": loci}
-                                     for i, a, n, loci in ((2, "A3", 2, ""), (0, "A1", 4, 2), (1, "A2", 0, 0))],
-            columns=("analysis_index", "n_loci_5e8", "n_hits_5e4")).parent
+            self.root, "OGS-00001", [{"analysis_id": a, "analysis_index": i, "n_hits_5e4": n, "n_loci_5e8": loci,
+                                      "completion_n_imputed_total": imputed}
+                                     for i, a, n, loci, imputed in ((2, "A3", 2, "", ""), (0, "A1", 4, 2, 1), (1, "A2", 0, 0, 0))],
+            columns=("analysis_index", "completion_n_imputed_total", "n_loci_5e8", "n_hits_5e4")).parent
         (store / "manifest.json").write_text(json.dumps({
             "release_id": "OGS-00001", "primary_layout": "hybrid", "association_coverage": "gwas",
             "reference_assembly": "GRCh38", "format_version": "0.4.0",
-            "clumps": {"tier": "p_5e_08", "configuration": "default"}, **manifest}), encoding="utf-8")
+            "clumps": {"tier": "p_5e_08", "configuration": "default"},
+            "provenance": {"completion": {"ld_panel_id": "OGL-00007"}}, **manifest}), encoding="utf-8")
         # Chromosome 1 at 1, 6,000,000 and 6,000,001; 2 at 5; X at 7; Y at 9, which is not drawn.
         np.save(store / "variant_position.npy", np.array([1, 6_000_000, 6_000_001, 5, 7, 9], dtype=np.uint32))
         np.save(store / "variant_position_chromosomes.npy", np.array([b"1", b"2", b"X", b"Y"]))
@@ -1969,6 +1971,13 @@ class SilhouetteTest(TempDirCase):
         # in the overflow that leads itself, as its third row. A3 is not clumped.
         self.clumps(store / "dense", [0, 2, 2, 2], [0, 2], [2, 1])
         self.clumps(store, [0, 1, 1, 2], [1, 5], [2, -2])
+        # Z itself: A1 holds two of the panel's three variants and three of four overflow rows, one of them imputed.
+        gone = make_silhouettes.MISSING_Z
+        zarr.open_group(store / "dense" / "data.zarr", mode="a").create_array(
+            "z", data=np.array([[60, 0, gone], [600, gone, -36], [gone, gone, 1]], dtype=np.int16), chunks=(2, 2))
+        ragged = zarr.open_group(store / "data.zarr", mode="a").create_group("ragged", overwrite=True)
+        ragged.create_array("offsets", data=np.array([0, 4, 4, 5], dtype=np.int64))
+        ragged.create_array("z", data=np.array([-40, 56, gone, 2, 300], dtype=np.int16))
         return store
 
     @staticmethod
@@ -2016,6 +2025,24 @@ class SilhouetteTest(TempDirCase):
         # A1's leads: X's row in the Dense Component, and the overflow's, which follows the Dense rows.
         self.assertEqual(self.rows(self.LEADS), {"OGS-00001:A1": {0: 1, x: 1}, "OGS-00001:A2": {}, "OGS-00001:A3": {}})
 
+    def test_observed_associations_are_those_held_less_the_imputed(self) -> None:
+        self.store()
+        self.build()
+        counts = "SELECT analysis_id, n_observed FROM analyses ORDER BY 1"
+        self.assertEqual(query(self.root, counts), [("A1", None), ("A2", None), ("A3", None)])
+        for band in (make_silhouettes.BAND_ROWS, 2):  # in one band, and with an Analysis's rows over three
+            with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
+                self.assertEqual(self.make("--force")[0], 0)
+            self.build()
+            self.assertEqual(query(self.root, counts), [("A1", 4), ("A2", 1), ("A3", 3)])
+        self.assertEqual(query(self.root, "SELECT completion_panel FROM stores"), [("OGL-00007",)])
+
+    def test_a_store_that_holds_fewer_associations_than_it_imputed_is_refused(self) -> None:
+        store = self.store()
+        zarr.open_group(store / "data.zarr", mode="a")["ragged/z"][:] = make_silhouettes.MISSING_Z
+        zarr.open_group(store / "dense" / "data.zarr", mode="a")["z"][:] = make_silhouettes.MISSING_Z
+        self.assertIn("completion_n_imputed_total", self.make()[1])
+
     def test_clumps_the_store_does_not_declare_are_not_read(self) -> None:
         self.store(clumps=None)
         self.assertEqual(self.make()[0], 0)
@@ -2051,11 +2078,15 @@ class SilhouetteTest(TempDirCase):
         self.build()
         self.assertEqual(self.rows(), {})
 
-    def test_cis_unbuilt_and_older_stores_are_left_out(self) -> None:
+    def test_a_cis_store_has_counts_alone_and_unbuilt_and_older_ones_nothing(self) -> None:
         store = self.store(association_coverage="cis")
         write_bundle(self.registry, "OGS-00002")
         code, said = self.make()
-        self.assertEqual((code, "cis only" in said, "OGS-00002: not built here" in said), (0, True, True))
+        self.assertEqual((code, "OGS-00002: not built here" in said), (0, True))
+        self.build()
+        self.assertEqual(self.rows(), {})
+        self.assertEqual(query(self.root, "SELECT SUM(n_observed) FROM analyses"), [(8,)])
+        silhouettes.path_of(self.root, "OGS-00001").unlink()
         manifest = json.loads((store / "manifest.json").read_text())
         (store / "manifest.json").write_text(json.dumps(
             {**manifest, "association_coverage": "gwas", "format_version": "0.3.2"}), encoding="utf-8")

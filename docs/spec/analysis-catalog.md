@@ -32,7 +32,7 @@ pixi run catalog [--registry stores] [--artifact-root PATH] [--stage]
   Tables beside it (`resources/annotations/licences/`, #647), have uncommitted
   or untracked changes, because the commit it records would then be false. A registry that is not a git repository (a test
   fixture) records a `NULL` commit.
-- Run `pixi run silhouettes` first: it reads only Stores that changed since. It takes
+- Run `pixi run silhouettes` first: it reads only Stores that changed since, some minutes for a large one. It takes
   `--stage` for a staged Artifact Root, as below.
 - Run it on the host after a merge to `main`, from a dedicated clean checkout of
   `origin/main`, not a shared working checkout. It prints each registered Store
@@ -344,6 +344,10 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   with and its `release_id` the registered one. Without one the Store's Analyses have no row,
   and the command says which Stores lack them; a file that cannot be read refuses
   the build. A cis-only Store has none.
+  The same file fills `analyses.n_observed` (`INTEGER`), for cis-only Stores too: the associations each
+  Analysis holds less its `completion_n_imputed_total`. No Store records that count, so the command reads the
+  whole Z plane for it. `NULL` is not counted yet, never none. `stores.completion_panel` is the `ld_id` in
+  `ld_resources` of the LD Panel the Store's manifest says it was completed against.
 - **`selection`**: `store_id`, `decision`, `reason`, for every registered Store
   Release.
 - **`catalog_meta`**: `key`, `value`: `version`, `built_at`, `registry_commit`

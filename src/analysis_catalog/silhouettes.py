@@ -13,6 +13,9 @@ there: the two are not told apart. Observed and imputed associations both count.
 `leads` counts the Clump Leads in each slice, at P = `LEAD_THRESHOLD`. They are observed variants only, so a
 slice can reach that height and have none.
 
+The file also holds `observed`, how many associations each Analysis's source reported. No Store records it, and
+counting them reads a whole plane. A cis-only Store has that count and blank slices, so no row of `silhouettes`.
+
 A file is used only while the Store's `manifest.json` and `analyses.tsv` are the ones it was read with
 (`current`): rebuilding a Top-Hit Index in place rewrites the hit counts of the second and not the first.
 """
@@ -78,8 +81,14 @@ class Silhouettes:
     analysis_ids: list[str]
     bins: np.ndarray
     leads: np.ndarray
+    observed: np.ndarray
+
+    def counts(self) -> Iterator[tuple[str, int]]:
+        yield from zip(self.analysis_ids, self.observed.tolist())
 
     def rows(self) -> Iterator[tuple[str, bytes, bytes]]:
+        if not self.bins.any():
+            return
         for analysis_id, bins, leads in zip(self.analysis_ids, self.bins, self.leads):
             yield analysis_id, zlib.compress(bins.tobytes(), 9), zlib.compress(leads.tobytes(), 9)
 
@@ -92,7 +101,7 @@ def to_bytes(silhouettes: Silhouettes, manifest: bytes, analyses: bytes) -> byte
     buffer = io.BytesIO()
     np.savez_compressed(buffer, layout=np.array(layout()), store=np.array(store_digest(manifest, analyses)),
                         analysis_ids=np.array(silhouettes.analysis_ids, dtype=str), bins=silhouettes.bins,
-                        leads=silhouettes.leads)
+                        leads=silhouettes.leads, observed=silhouettes.observed)
     return buffer.getvalue()
 
 
@@ -107,12 +116,14 @@ def current(content: bytes | None, manifest: bytes | None, analyses: bytes | Non
         with np.load(io.BytesIO(content), allow_pickle=False) as held:
             if str(held["layout"]) != layout() or str(held["store"]) != store_digest(manifest, analyses):
                 return None
-            found = Silhouettes(held["analysis_ids"].tolist(), held["bins"], held["leads"])
+            found = Silhouettes(held["analysis_ids"].tolist(), held["bins"], held["leads"], held["observed"])
     except (OSError, KeyError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
         raise ValueError(f"not a silhouettes file: {exc}") from exc
     for name, held in (("bins", found.bins), ("leads", found.leads)):
         if held.dtype != np.uint8 or held.shape != (len(found.analysis_ids), N_BINS):
             raise ValueError(f"its {name} are {held.dtype} {held.shape}, not {N_BINS} bytes per Analysis")
+    if found.observed.dtype != np.int64 or found.observed.shape != (len(found.analysis_ids),):
+        raise ValueError("its observed counts are not one integer per Analysis")
     return found
 
 
