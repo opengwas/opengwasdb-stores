@@ -20,7 +20,7 @@ the real active opengwasdb CLI/API (pinned at dev SHA a9e8bc8 via issue #106):
   4. Each of the seven releases is derived as executable today against the real CLI.
   5. The source_genome_build/source_assembly mismatch is resolved live via
      --source-assembly, with the option value matching the normalized build of
-     every row in analyses.tsv.
+     every row in analyses.tsv that no Increment gave.
 
 Run from repository root:
     python3 tests/reconcile-build-yaml/test_reconcile_build_yaml.py
@@ -339,12 +339,16 @@ def test_reconcile_stores() -> None:
             norm_opt = normalise_build(options["source-assembly"])
             check(norm_opt in ("hg38", "hg19"), f"{store_id} source-assembly normalises to {norm_opt}")
 
-            # Verify every row in analyses.tsv matches the normalised source-assembly option
+            # Every row the recipe built is in the assembly its option names, and declares no other. A row
+            # a published Increment gave (#647) is read in its own `source_assembly`.
+            increments = sorted((store_path / "increments").glob("*/analyses.tsv"))
+            given = {r["analysis_id"] for table in increments for r in read_analyses(table).rows}
             for r in analyses_table.rows:
-                row_build = r.get("source_genome_build")
+                row_build, own = r.get("source_genome_build"), r.get("source_assembly")
+                read_in = normalise_build(own) if own and r["analysis_id"] in given else norm_opt
                 check(
-                    row_build is not None and normalise_build(row_build) == norm_opt,
-                    f"{store_id} row {r.get('analysis_id')} source_genome_build ({row_build}) matches normalised option ({norm_opt})",
+                    row_build is not None and normalise_build(row_build) == read_in,
+                    f"{store_id} row {r.get('analysis_id')} source_genome_build ({row_build}) matches the assembly it is read in ({read_in})",
                 )
 
 
