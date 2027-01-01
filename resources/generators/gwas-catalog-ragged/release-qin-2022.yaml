@@ -31,6 +31,8 @@ notes: >
 
 source_collection:
   source_collection_id: gwas-catalog-ssf
+  # Each study's licence, read from the Catalog (#647).
+  licences: resources/annotations/licences/gwas-catalog-ssf.tsv
   connectors:
     source_metadata_table: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-10-20/gwas-catalog-ssf.source-metadata.tsv
     acquisition_manifest: resources/generators/gwas-catalog-ragged/connectors/qin-2022.acquisition-manifest.tsv

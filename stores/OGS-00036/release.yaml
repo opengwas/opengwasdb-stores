@@ -4,20 +4,19 @@ association_coverage: signals_only
 access_posture: public
 status: candidate
 derived_from: null
-created_at: '2027-01-01T19:15:03Z'
+created_at: '2027-01-01T19:26:48Z'
 source_snapshot_id: gwas-catalog-ssf-qin-2022-2027-01-01
 source_snapshot:
   inventory_snapshot_id: gwas-catalog-ssf-qin-2022-2027-01-01
   inventory_tsv_sha256: 24778a2fde9ab687fc54eb012f9ce3fb69a86a630b067109de5f67480c5b54dc
   preflight_report: /data/opengwasdb/work/gwas-catalog-ragged/OGS-00036/preflight/gwas-catalog-ssf-qin-2022-2027-01-01.json
-  resolver_receipt: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/1a54c190150a46c84a8b5737d0165982ff8807f95b97e1882b17edd98a66c33a.json
-  resolver_receipt_sha256: 1a54c190150a46c84a8b5737d0165982ff8807f95b97e1882b17edd98a66c33a
+  resolver_receipt: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/56e658a7190d4ddce6bb42594b7867f319c4e7d584d521cb768a07ced21ba27e.json
+  resolver_receipt_sha256: 56e658a7190d4ddce6bb42594b7867f319c4e7d584d521cb768a07ced21ba27e
   resolver_opengwasdb_version: 0.57.2
 generator:
   version: sha256:b3ae259ae5c7bcd876ebaf2f2d202d6677ecfe3f80655182230ef56d36f3e439
   commands:
   - python3 -m manifest_generation.generate_candidate OGS-00036 --config resources/generators/gwas-catalog-ragged/release-qin-2022.yaml
-    --cores 32
   - opengwasdb resolve-analyses /data/opengwasdb/work/gwas-catalog-ragged/OGS-00036/resolver/analyses.tsv
     /data/opengwasdb/work/resolution/gwas-catalog-ssf/checkpoint/61ba336a091793f4188c822fe2e71975da8c9e28d1f137661c45fed1dbf7f465
     --ancestry-reference /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz --ancestry-groups
@@ -45,8 +44,8 @@ notes: 'The cohort is Finnish. Assigned Ancestry and the LD panel are European, 
 
   Evidence: frozen Source Inventory gwas-catalog-ssf-qin-2022-2027-01-01 (sha256 24778a2fde9ab687fc54eb012f9ce3fb69a86a630b067109de5f67480c5b54dc);
   preflight report /data/opengwasdb/work/gwas-catalog-ragged/OGS-00036/preflight/gwas-catalog-ssf-qin-2022-2027-01-01.json;
-  resolution receipt /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/1a54c190150a46c84a8b5737d0165982ff8807f95b97e1882b17edd98a66c33a.json
-  (sha256 1a54c190150a46c84a8b5737d0165982ff8807f95b97e1882b17edd98a66c33a).
+  resolution receipt /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/56e658a7190d4ddce6bb42594b7867f319c4e7d584d521cb768a07ced21ba27e.json
+  (sha256 56e658a7190d4ddce6bb42594b7867f319c4e7d584d521cb768a07ced21ba27e).
 
 
   Policy: full-reference AF ancestry assignment and source-AF-only quantitative phenotype-SD estimation

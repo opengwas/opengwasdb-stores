@@ -91,6 +91,8 @@ copy are indels.
   them), 7 `CORECT-academic`, 2 `CC-BY-NC-ND-4.0`, 1 `not-stated`
   (GCST90255677) and 23 `not-listed` (Venkatesh et al. 2025, GCST90483463 to
   483502 with gaps).
+  Added on 1 January 2027: the 469 studies of Qin et al. 2022 in OGS-00036, all
+  `CC0-1.0` (answers in `evidence-2027-01-01/`).
 - **`opengwas-ieu-ab.tsv`**: the 393 legacy studies on the splice list that are
   not out (`/data/opengwasdb/work/legacy-migration/splice-list.tsv`), each on
   the owner's permission.
