@@ -38,6 +38,7 @@ from manifest_generation.trait_ontology_mapping import (
     map_trait_ontology,
     normalise_trait_ontology_id,
     source_traits_from_source_metadata_table,
+    unassessed_labels,
 )
 
 SOURCE_PROVIDED = TraitOntologyMappingMethod.SOURCE_PROVIDED
@@ -197,6 +198,34 @@ class PrecedenceTests(_TableCase):
                 [SourceTrait("GCST1", "a", "", ""), SourceTrait("GCST1", "b", "", "")],
                 self.table,
             )
+
+
+class AssessedByDefaultTests(_TableCase):
+    """An unmapped phenotype label is a result only once curation has looked for its term."""
+
+    def unassessed(self, *sources: SourceTrait, assessed: str | None = None) -> dict[str, list[str]]:
+        directory = self.tmp / "resources/reference-resources/canonical-trait-mapping-efo"
+        if assessed is not None:
+            (directory / "assessed.tsv").write_text(assessed, encoding="utf-8")
+        return unassessed_labels(map_trait_ontologies(sources, load_canonical_trait_mapping_table(directory)))
+
+    def test_only_an_unmapped_label_nobody_assessed_is_named(self) -> None:
+        found = self.unassessed(
+            SourceTrait("A1", " New trait ", "", ""), SourceTrait("A2", "new TRAIT", "", ""),
+            SourceTrait("A3", "Weight", "", ""), SourceTrait("A4", "Other", "EFO:0000001", "other"),
+            SourceTrait("A5", '"Quoted" trait', "", ""), SourceTrait("A6", "", "", ""),
+            assessed='trait_label\toutcome\n"quoted" trait\treview\n')
+        self.assertEqual(found, {"New trait": ["A1", "A2"]})
+
+    def test_a_molecular_analysis_is_exempt(self) -> None:
+        self.assertEqual(self.unassessed(SourceTrait("A1", "DPM1", "", "", molecular=True)), {})
+
+    def test_without_the_file_every_unmapped_label_is_unassessed(self) -> None:
+        self.assertEqual(self.unassessed(SourceTrait("A1", "New", "", "")), {"New": ["A1"]})
+
+    def test_a_file_without_its_label_column_is_refused(self) -> None:
+        with self.assertRaisesRegex(TraitOntologyMappingError, "trait_label"):
+            self.unassessed(SourceTrait("A1", "New", "", ""), assessed="label\nnew\n")
 
 
 class SourceMetadataTableTests(_TableCase):

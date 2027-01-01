@@ -261,7 +261,7 @@ The controlled value describing how a Trait Ontology Mapping was produced, such 
 _Avoid_: mapping confidence, mapping status
 
 **Canonical Trait Mapping Table**:
-A curated, versioned Reference Resource that maps trait labels to ontology terms such as EFO or MONDO, produced by a candidate-generation-and-review process outside any single Manifest Generator, and consulted by generators as a deterministic, offline, build-time lookup rather than a live external call. It maps Trait labels only; gene, transcript, and UniProt identity is carried as Target annotation and the assay identifier, never as a Trait Ontology Mapping.
+A curated, versioned Reference Resource that maps trait labels to ontology terms such as EFO or MONDO, produced by a candidate-generation-and-review process outside any single Manifest Generator, and consulted by generators as a deterministic, offline, build-time lookup rather than a live external call. Beside it, `assessed.tsv` lists the labels that process looked for and did not map; a new Store Release's phenotype labels must each be in one or the other. It maps Trait labels only; gene, transcript, and UniProt identity is carried as Target annotation and the assay identifier, never as a Trait Ontology Mapping.
 _Avoid_: ontology snapshot, mapping service
 
 **Effect Scale**:

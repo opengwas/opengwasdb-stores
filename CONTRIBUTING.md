@@ -440,7 +440,9 @@ chooser, resumable curation rounds and promotion into
 `resources/reference-resources/canonical-trait-mapping-efo/`. It runs in its
 own pixi environment, outside the `main` solve group, so its dependencies
 cannot change what a Manifest Generator or a build resolves
-(`pixi run -e curation <task>`).
+(`pixi run -e curation <task>`). `map-traits` runs a whole round for one new
+release after its freeze; `generate-candidate` refuses phenotype labels it has
+not assessed (ADR 0021).
 
 ### `workflow/`
 

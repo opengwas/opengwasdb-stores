@@ -375,6 +375,9 @@ class FixtureBuilder:
             encoding="utf-8",
         )
         (trait_table_dir / "mapping.tsv").write_text(TRAIT_TABLE_TEXT, encoding="utf-8")
+        (trait_table_dir / "assessed.tsv").write_text(
+            "trait_label\nTrait GCST90000003\n", encoding="utf-8"
+        )
 
         config = {
             "release_config_version": RELEASE_CONFIG_VERSION,
@@ -2609,6 +2612,16 @@ class CandidateWorkflowTests(unittest.TestCase):
                 for analysis_id, (label, uri, term_label) in traits.items()
             },
         )
+
+    def test_a_label_nobody_assessed_is_refused_before_anything_is_resolved(self) -> None:
+        self._rewrite_candidate_traits({"GCST90000003": ("A new trait", "", "")})
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertIn("1 trait label(s) have no source ontology term and were never assessed", result.stderr)
+        self.assertIn("'A new trait'", result.stderr)
+        self.assertIn("map-traits --config", result.stderr)
+        self.assertNotIn("Resolver manifest:", result.stdout)
+        self.assertFalse((self.fixture.registry_root / STORE_ID).exists())
 
     def test_emitted_trait_columns_come_from_the_trait_ontology_mapping_step(self) -> None:
         self._rewrite_candidate_traits(

@@ -92,7 +92,7 @@ import time
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Callable, Mapping, Protocol, Sequence
+from typing import Callable, Iterable, Mapping, Protocol, Sequence
 
 import numpy as np
 import yaml
@@ -543,6 +543,61 @@ class HttpEmbedder:
                     "hosted embedding response carried no embedding vector"
                 )
             vectors.append(tuple(float(component) for component in vector))
+        return vectors
+
+
+class LocalModelEmbedder:
+    """A mean-pooled sentence encoder read from a local directory, run in process on the CPU.
+
+    The same vectors a hosted server gives for the same model, without the
+    server. ``torch`` and ``transformers`` ship in the curation environment only
+    and are imported on first use. Texts are batched by length, so a few long
+    ones do not pad the rest.
+    """
+
+    def __init__(
+        self,
+        model_dir: Path | str,
+        model_id: str = PINNED_EMBEDDING_MODEL_ID,
+        batch_size: int = DEFAULT_EMBEDDING_BATCH_SIZE,
+        threads: int = 16,
+    ) -> None:
+        self._model_dir = Path(model_dir)
+        self._model_id = model_id
+        self._batch_size = batch_size
+        self._threads = threads
+        self._loaded: tuple[object, object] | None = None
+
+    @property
+    def model_id(self) -> str:
+        return self._model_id
+
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        import torch
+        from transformers import AutoModel, AutoTokenizer
+
+        if self._loaded is None:
+            if not (self._model_dir / "config.json").is_file():
+                raise EmbeddingUnavailableError(f"no embedding model at {self._model_dir}")
+            torch.set_num_threads(min(self._threads, os.cpu_count() or 1))
+            self._loaded = (
+                AutoTokenizer.from_pretrained(self._model_dir, local_files_only=True),
+                AutoModel.from_pretrained(self._model_dir, local_files_only=True).eval(),
+            )
+        tokenizer, model = self._loaded
+        order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
+        vectors: list[list[float]] = [[] for _ in texts]
+        with torch.inference_mode():
+            for start in range(0, len(order), self._batch_size):
+                part = order[start : start + self._batch_size]
+                batch = tokenizer(
+                    [texts[i] for i in part],
+                    padding=True, truncation=True, max_length=512, return_tensors="pt",
+                )
+                mask = batch["attention_mask"].unsqueeze(-1).float()
+                pooled = (model(**batch).last_hidden_state * mask).sum(1) / mask.sum(1)
+                for i, vector in zip(part, torch.nn.functional.normalize(pooled, dim=1).tolist()):
+                    vectors[i] = vector
         return vectors
 
 
@@ -1299,6 +1354,7 @@ class SemanticRetriever:
         self._trait_store = trait_store
         self._top_k = top_k
         self._min_score = min_score
+        self._ranked: dict[str, list[tuple[str, float]]] = {}
 
     @property
     def store(self) -> EmbeddingStore:
@@ -1362,8 +1418,23 @@ class SemanticRetriever:
     def embed_query(self, text: str) -> tuple[float, ...]:
         return tuple(float(component) for component in self.query_vector(text))
 
+    def rank_ahead(self, texts: Iterable[str], batch_size: int = 256) -> None:
+        """Rank every text the trait store has a vector for, as matrices, for :meth:`rank` to return."""
+        if self._trait_store is None:
+            return
+        rows = {key: self._trait_store.row_for(key) for key in map(normalise_label, texts)}
+        found = [(key, row) for key, row in rows.items() if row is not None]
+        for start in range(0, len(found), batch_size):
+            part = found[start : start + batch_size]
+            vectors = self._trait_store.vectors[[row for _, row in part]]
+            ranked = self._store.nearest(vectors, self._top_k, self._min_score)
+            self._ranked.update(zip((key for key, _ in part), ranked))
+
     def rank(self, text: str) -> list[tuple[str, float]]:
         """Rank the ontology store for ``text`` by cosine similarity."""
+        ahead = self._ranked.get(normalise_label(text))
+        if ahead is not None:
+            return ahead
         vector = self.query_vector(text)
         ranked = self._store.nearest(vector, self._top_k, self._min_score)
         return ranked[0] if ranked else []
@@ -1675,6 +1746,12 @@ def build_ontology_parser() -> argparse.ArgumentParser:
             "--model (e.g. a local path); required to accept such a response"
         ),
     )
+    parser.add_argument(
+        "--model-dir",
+        default=None,
+        metavar="DIR",
+        help="run the model in this directory in process, on the CPU, instead of calling --endpoint",
+    )
     return parser
 
 
@@ -1760,7 +1837,7 @@ def _embed_ontology_main(argv: Sequence[str]) -> int:
     args = parser.parse_args(argv)
     try:
         ontology_index = load_index(args.ontology_index)
-        embedder = embedder_for_model(
+        embedder = LocalModelEmbedder(args.model_dir, args.model) if args.model_dir else embedder_for_model(
             args.model,
             endpoint=args.endpoint,
             api_key=args.api_key,

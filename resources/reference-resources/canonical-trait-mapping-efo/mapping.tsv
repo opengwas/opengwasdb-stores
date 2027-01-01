@@ -549,3 +549,113 @@ vitamin and/or mineral supplement use: other vitamin	EFO:0009116	vitamin supplem
 vitamin d	EFO:0008539	vitamin D dietary intake measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2026-09-30
 vitamin e	EFO:0020089	dietary vitamin E intake measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2026-09-30
 white fish intake	EFO:0010139	fish consumption measurement	efo/v3.94.0	jev:jev-1.13.0	0.890000	0.890000	auto_accepted		2026-09-30
+waist-to-hip ratio	EFO:0004343	waist-hip ratio	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+body mass index	EFO:0004340	body mass index	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+height	OBA:VT0001253	body height	efo/v3.94.0	jev:jev-1.13.0	0.870000	0.820000	auto_accepted		2027-01-01
+lung cancer	MONDO:0008903	lung cancer	efo/v3.94.0	jev:jev-1.13.0	0.890000	0.860000	auto_accepted		2027-01-01
+sitting height ratio	EFO:0007118	sitting height ratio	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+urinary albumin-to-creatinine ratio	EFO:0007778	urinary albumin to creatinine ratio	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+age of smoking initiation	EFO:0021784	age at initiation of smoking	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+anorexia nervosa	MONDO:0005351	anorexia nervosa	efo/v3.94.0	jev:jev-1.13.0	0.980000	0.980000	auto_accepted		2027-01-01
+bipolar disorder	MONDO:0004985	bipolar disorder	efo/v3.94.0	jev:jev-1.13.0	0.880000	0.860000	auto_accepted		2027-01-01
+er+ breast cancer (icogs)	MONDO:0006512	estrogen-receptor positive breast cancer	efo/v3.94.0	jev:jev-1.13.0	0.980000	0.980000	auto_accepted		2027-01-01
+ferritin	EFO:0004459	ferritin measurement	efo/v3.94.0	jev:jev-1.13.0	0.970000	0.960000	auto_accepted		2027-01-01
+hdl cholesterol	EFO:0004612	high density lipoprotein cholesterol measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+left ventricular ejection fraction	EFO:0008373	left ventricular ejection fraction measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+lung adenocarcinoma	MONDO:0005061	lung adenocarcinoma	efo/v3.94.0	jev:jev-1.13.0	0.960000	0.950000	auto_accepted		2027-01-01
+major depressive disorder	MONDO:0002009	major depressive disorder	efo/v3.94.0	jev:jev-1.13.0	0.890000	0.880000	auto_accepted		2027-01-01
+triglycerides	EFO:0004530	triglyceride measurement	efo/v3.94.0	jev:jev-1.13.0	0.980000	0.970000	auto_accepted		2027-01-01
+ulcerative colitis	MONDO:0005101	ulcerative colitis	efo/v3.94.0	jev:jev-1.13.0	0.980000	0.980000	auto_accepted		2027-01-01
+urinary sodium-potassium ratio	EFO:0009884	urinary sodium to potassium ratio	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+2-choice reaction time	EFO:0008393	reaction time measurement	efo/v3.94.0	jev:jev-1.13.0	0.950000	0.950000	auto_accepted		2027-01-01
+4-choice reaction time	EFO:0008393	reaction time measurement	efo/v3.94.0	jev:jev-1.13.0	0.960000	0.950000	auto_accepted		2027-01-01
+8-choice reaction time	EFO:0008393	reaction time measurement	efo/v3.94.0	jev:jev-1.13.0	0.950000	0.950000	auto_accepted		2027-01-01
+adhd	MONDO:0007743	attention deficit-hyperactivity disorder	efo/v3.94.0	jev:jev-1.13.0	0.950000	0.930000	auto_accepted		2027-01-01
+age at menarche	EFO:0004703	age at menarche	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+age at menopause	EFO:0004704	age at menopause	efo/v3.94.0	jev:jev-1.13.0	0.990000	0.990000	auto_accepted		2027-01-01
+alzheimer's disease	MONDO:0004975	Alzheimer disease	efo/v3.94.0	jev:jev-1.13.0	0.890000	0.870000	auto_accepted		2027-01-01
+amygdala volume	OBA:2050034	amygdala volume	efo/v3.94.0	jev:jev-1.13.0	0.950000	0.940000	auto_accepted		2027-01-01
+amyotrophic lateral sclerosis	MONDO:0004976	amyotrophic lateral sclerosis	efo/v3.94.0	jev:jev-1.13.0	0.980000	0.970000	auto_accepted		2027-01-01
+anti-alpha-casein protein igg levels	EFO:0801086	anti-alpha-casein IgG measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+anti-beta-casein protein igg levels	EFO:0801087	anti-beta-casein IgG measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+anti-cytomegalovirus igg levels	EFO:0009347	Anti-cytomegalovirus IgG measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+anti-feline herpes virus igg levels	EFO:0801088	anti-feline herpes IgG measurement	efo/v3.94.0	jev:jev-1.13.0	0.980000	0.980000	auto_accepted		2027-01-01
+anti-herpes simplex virus 1 igg levels	EFO:0009349	Anti-herpes simplex virus 1 IgG measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+anti-influenza virus subtype h1n1 igg levels	EFO:0801089	anti-influenza A subtype H1N1 IgG measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+anti-influenza virus subtype h3n2 igg levels	EFO:0801090	anti-influenza A subtype H3N2 IgG measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+anti-measles virus igg levels	EFO:0009355	Anti-measles virus IgG measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+anti-saccharomyces cerevisiae iga levels	EFO:0801091	anti-saccharomyces cerevisiae IgA measurement	efo/v3.94.0	jev:jev-1.13.0	0.990000	0.990000	auto_accepted		2027-01-01
+anti-theiler's virus igg levels	EFO:0801092	anti-Theiler's virus IgG measurement	efo/v3.94.0	jev:jev-1.13.0	0.990000	0.990000	auto_accepted		2027-01-01
+anti-toxoplasma gondii igg levels	EFO:0009353	Anti-Toxoplasma gondii IgG measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+antihypertensive use	EFO:0009927	Antihypertensive use measurement	efo/v3.94.0	jev:jev-1.13.0	0.970000	0.950000	auto_accepted		2027-01-01
+apolipoprotein b	EFO:0004615	apolipoprotein B measurement	efo/v3.94.0	jev:jev-1.13.0	0.920000	0.850000	auto_accepted		2027-01-01
+autism spectrum disorder	MONDO:0005258	autism spectrum disorder	efo/v3.94.0	jev:jev-1.13.0	0.970000	0.960000	auto_accepted		2027-01-01
+birth length	EFO:0006784	body height at birth	efo/v3.94.0	jev:jev-1.13.0	0.990000	0.990000	auto_accepted		2027-01-01
+breast cancer (icogs)	MONDO:0007254	breast cancer	efo/v3.94.0	jev:jev-1.13.0	0.890000	0.840000	auto_accepted		2027-01-01
+c-reactive protein level	EFO:0004458	C-reactive protein measurement	efo/v3.94.0	jev:jev-1.13.0	0.970000	0.960000	auto_accepted		2027-01-01
+caudate volume	EFO:0004830	caudate nucleus volume	efo/v3.94.0	jev:jev-1.13.0	0.990000	0.990000	auto_accepted		2027-01-01
+cigarettes per day	EFO:0006525	cigarettes per day measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+cigarettes smoked per day	EFO:0006525	cigarettes per day measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+clear cell ovarian cancer	MONDO:0000548	ovarian clear cell cancer	efo/v3.94.0	jev:jev-1.13.0	0.860000	0.810000	auto_accepted		2027-01-01
+crohn's disease	MONDO:0005011	Crohn disease	efo/v3.94.0	jev:jev-1.13.0	0.910000	0.900000	auto_accepted		2027-01-01
+diastolic blood pressure	EFO:0006336	diastolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+diastolic blood pressure (dbp)	EFO:0006336	diastolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+early-onset hypertension	MONDO:0005430	early onset hypertension	efo/v3.94.0	jev:jev-1.13.0	0.940000	0.930000	auto_accepted		2027-01-01
+er+ breast cancer (combined oncoarray; icogs; gwas meta analysis)	MONDO:0006512	estrogen-receptor positive breast cancer	efo/v3.94.0	jev:jev-1.13.0	0.940000	0.910000	auto_accepted		2027-01-01
+er+ breast cancer (gwas)	MONDO:0006512	estrogen-receptor positive breast cancer	efo/v3.94.0	jev:jev-1.13.0	0.940000	0.930000	auto_accepted		2027-01-01
+er+ breast cancer (oncoarray)	MONDO:0006512	estrogen-receptor positive breast cancer	efo/v3.94.0	jev:jev-1.13.0	0.970000	0.960000	auto_accepted		2027-01-01
+ever vs never smoked	EFO:0006527	smoking status measurement	efo/v3.94.0	jev:jev-1.13.0	0.890000	0.790000	auto_accepted		2027-01-01
+extreme waist-to-hip ratio	EFO:0004343	waist-hip ratio	efo/v3.94.0	jev:jev-1.13.0	0.950000	0.950000	auto_accepted		2027-01-01
+head and neck cancer	MONDO:0005627	head and neck cancer	efo/v3.94.0	jev:jev-1.13.0	0.870000	0.830000	auto_accepted		2027-01-01
+head and neck cancer (excl. ukb)	MONDO:0005627	head and neck cancer	efo/v3.94.0	jev:jev-1.13.0	0.920000	0.890000	auto_accepted		2027-01-01
+high grade serous ovarian cancer	EFO:1001958	high grade ovarian serous adenocarcinoma	efo/v3.94.0	jev:jev-1.13.0	0.920000	0.890000	auto_accepted		2027-01-01
+hip osteoarthritis	MONDO:0006629	osteoarthritis, hip	efo/v3.94.0	jev:jev-1.13.0	0.910000	0.890000	auto_accepted		2027-01-01
+hippocampus volume	EFO:0005035	hippocampal volume	efo/v3.94.0	jev:jev-1.13.0	0.970000	0.960000	auto_accepted		2027-01-01
+iga nephropathy	MONDO:0005342	IgA glomerulonephritis	efo/v3.94.0	jev:jev-1.13.0	0.890000	0.870000	auto_accepted		2027-01-01
+inflammatory bowel disease	MONDO:0005265	inflammatory bowel disease	efo/v3.94.0	jev:jev-1.13.0	0.960000	0.950000	auto_accepted		2027-01-01
+internalizing problems	EFO:0020971	internalizing disorder	efo/v3.94.0	jev:jev-1.13.0	0.850000	0.820000	auto_accepted		2027-01-01
+intracranial volume	EFO:0004886	intracranial volume measurement	efo/v3.94.0	jev:jev-1.13.0	0.910000	0.890000	auto_accepted		2027-01-01
+knee osteoarthritis	MONDO:0005416	osteoarthritis, knee	efo/v3.94.0	jev:jev-1.13.0	0.930000	0.910000	auto_accepted		2027-01-01
+laryngeal cancer	MONDO:0002352	larynx cancer	efo/v3.94.0	jev:jev-1.13.0	0.880000	0.840000	auto_accepted		2027-01-01
+laryngeal cancer (excl. ukb)	MONDO:0002352	larynx cancer	efo/v3.94.0	jev:jev-1.13.0	0.910000	0.860000	auto_accepted		2027-01-01
+leukaemia	MONDO:0005059	leukemia	efo/v3.94.0	jev:jev-1.13.0	0.950000	0.950000	auto_accepted		2027-01-01
+microalbuminuria	HP:0012594	Moderate albuminuria	efo/v3.94.0	jev:jev-1.13.0	0.850000	0.800000	auto_accepted		2027-01-01
+multiple sclerosis	MONDO:0005301	multiple sclerosis	efo/v3.94.0	jev:jev-1.13.0	0.960000	0.950000	auto_accepted		2027-01-01
+neo-agreeableness	EFO:0007915	agreeableness measurement	efo/v3.94.0	jev:jev-1.13.0	0.850000	0.840000	auto_accepted		2027-01-01
+neo-openness to experience	EFO:0007914	openness measurement	efo/v3.94.0	jev:jev-1.13.0	0.900000	0.890000	auto_accepted		2027-01-01
+nephrotic syndrome	MONDO:0005377	nephrotic syndrome	efo/v3.94.0	jev:jev-1.13.0	0.940000	0.930000	auto_accepted		2027-01-01
+nucleus accumbens volume	OBA:2050020	nucleus accumbens volume	efo/v3.94.0	jev:jev-1.13.0	0.950000	0.950000	auto_accepted		2027-01-01
+number of children	EFO:0009102	number of children ever born measurement	efo/v3.94.0	jev:jev-1.13.0	0.980000	0.960000	auto_accepted		2027-01-01
+number of children ever born (neb)	EFO:0009102	number of children ever born measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+obesity class 3	HP:0025501	Class III obesity	efo/v3.94.0	jev:jev-1.13.0	0.900000	0.880000	auto_accepted		2027-01-01
+obsessive compulsive disorder	MONDO:0008114	obsessive-compulsive disorder	efo/v3.94.0	jev:jev-1.13.0	0.930000	0.920000	auto_accepted		2027-01-01
+oral cavity cancer	MONDO:0005515	oral cavity cancer	efo/v3.94.0	jev:jev-1.13.0	0.940000	0.930000	auto_accepted		2027-01-01
+oral cavity cancer (excl. ukb)	MONDO:0005515	oral cavity cancer	efo/v3.94.0	jev:jev-1.13.0	0.920000	0.900000	auto_accepted		2027-01-01
+ovarian cancer	MONDO:0008170	ovarian cancer	efo/v3.94.0	jev:jev-1.13.0	0.860000	0.830000	auto_accepted		2027-01-01
+pallidum volume	OBA:2050027	pallidum volume	efo/v3.94.0	jev:jev-1.13.0	0.940000	0.940000	auto_accepted		2027-01-01
+plasma cortisol	EFO:0005843	cortisol measurement	efo/v3.94.0	jev:jev-1.13.0	0.980000	0.980000	auto_accepted		2027-01-01
+platelet count	EFO:0004309	platelet count	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+pulse pressure (pp)	EFO:0005763	pulse pressure measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+putamen volume	OBA:2050016	putamen volume	efo/v3.94.0	jev:jev-1.13.0	0.930000	0.920000	auto_accepted		2027-01-01
+schizophrenia	MONDO:0005090	schizophrenia	efo/v3.94.0	jev:jev-1.13.0	0.890000	0.880000	auto_accepted		2027-01-01
+sepsis	HP:0100806	Sepsis	efo/v3.94.0	jev:jev-1.13.0	0.870000	0.840000	auto_accepted		2027-01-01
+serous ovarian cancer: low malignant potential	MONDO:0020662	borderline ovarian serous tumor	efo/v3.94.0	jev:jev-1.13.0	0.920000	0.890000	auto_accepted		2027-01-01
+simple reaction time	EFO:0008393	reaction time measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+small cell lung carcinoma	MONDO:0008433	small cell lung carcinoma	efo/v3.94.0	jev:jev-1.13.0	0.960000	0.950000	auto_accepted		2027-01-01
+subjective well being	EFO:0007869	wellbeing measurement	efo/v3.94.0	jev:jev-1.13.0	0.980000	0.980000	auto_accepted		2027-01-01
+systolic blood pressure	EFO:0006335	systolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+systolic blood pressure (sbp)	EFO:0006335	systolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+systolic blood pressure, automated and manual reading, medication adjusted (add class-specific constant)	EFO:0006335	systolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	0.930000	0.930000	auto_accepted		2027-01-01
+systolic blood pressure, automated and manual reading, medication adjusted (add constant +10mmhg)	EFO:0006335	systolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	0.970000	0.970000	auto_accepted		2027-01-01
+systolic blood pressure, automated and manual reading, medication adjusted (censored normal regression)	EFO:0006335	systolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+systolic blood pressure, automated and manual reading, medication adjusted (restrict to 38-49 years)	EFO:0006335	systolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	0.940000	0.940000	auto_accepted		2027-01-01
+systolic blood pressure, automated and manual reading, medication adjusted (restrict to untreated)	EFO:0006335	systolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	0.940000	0.940000	auto_accepted		2027-01-01
+systolic blood pressure, automated and manual reading, medication unadjusted	EFO:0006335	systolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	0.990000	0.990000	auto_accepted		2027-01-01
+systolic blood pressure, automated and manual reading, restrict to 50-59 years	EFO:0006335	systolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	0.960000	0.960000	auto_accepted		2027-01-01
+systolic blood pressure, automated and manual reading, restrict to 60-73 years	EFO:0006335	systolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	0.970000	0.970000	auto_accepted		2027-01-01
+systolic blood pressure, automated and manual reading, restrict to treated	EFO:0006335	systolic blood pressure	efo/v3.94.0	jev:jev-1.13.0	0.890000	0.860000	auto_accepted		2027-01-01
+thalamus volume	EFO:0006935	thalamus volume	efo/v3.94.0	jev:jev-1.13.0	0.980000	0.980000	auto_accepted		2027-01-01
+total cholesterol	EFO:0004574	total cholesterol measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+transferrin	EFO:0006341	transferrin measurement	efo/v3.94.0	jev:jev-1.13.0	0.940000	0.940000	auto_accepted		2027-01-01
+transferrin saturation	EFO:0006333	transferrin saturation measurement	efo/v3.94.0	jev:jev-1.13.0	0.960000	0.950000	auto_accepted		2027-01-01
+type 2 diabetes	MONDO:0005148	type 2 diabetes mellitus	efo/v3.94.0	jev:jev-1.13.0	0.970000	0.960000	auto_accepted		2027-01-01

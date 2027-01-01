@@ -35,6 +35,13 @@ identifier authority, is rejected: it falls through to the table, and the
 rejection and its reason are recorded. A table row of either kind is a curation
 error and fails the load. The guards are the Release Bundle contract's own
 (``ogstores.bundle``).
+
+**Assessed by default.** An unmapped Trait is a result only once the curation
+pipeline has looked for its term. ``assessed.tsv``, beside the table, lists the
+labels it looked for and could not map; :func:`unassessed_labels` names those in
+neither file, and generation refuses them before it resolves anything. ``pixi run map-traits``
+(``curation.map_traits``) assesses them, and is the only step that calls a model.
+A molecular Analysis is not a phenotype, so its label is never looked for.
 """
 
 from __future__ import annotations
@@ -76,6 +83,13 @@ CANONICAL_TRAIT_MAPPING_RESOURCE = Path(
 _RESOURCE_KIND = "trait_ontology_mapping"
 _LOCATION_KIND = "tracked_file"
 _LOOKUP_COLUMNS = ("trait_label", "trait_ontology_id", "trait_ontology_label")
+#: The labels curation assessed and did not map, beside the table it writes.
+ASSESSED_FILENAME = "assessed.tsv"
+#: Source Metadata Table columns that say an Analysis measures a molecule: its
+#: target's identity or position, or the tissue or context it was measured in.
+MOLECULAR_COLUMNS: tuple[str, ...] = (
+    "target_assay_id", "target_symbol", "target_ensembl_gene_id", "target_chromosome", "tissue", "context",
+)
 
 #: URI prefix -> CURIE prefix, or None when the URI's own ``NS_`` names it.
 _URI_FORMS: tuple[tuple[str, str | None], ...] = (
@@ -101,6 +115,8 @@ class SourceTrait:
     ontology_id: str
     #: ``source_trait_ontology_label``.
     ontology_label: str
+    #: Whether it measures a molecule (:data:`MOLECULAR_COLUMNS`), not a phenotype.
+    molecular: bool = False
 
 
 class CanonicalTraitTerm(NamedTuple):
@@ -133,6 +149,8 @@ class CanonicalTraitMappingTable:
     sha256: str
     #: Normalised trait label -> its ontology term.
     entries: Mapping[str, CanonicalTraitTerm] = field(repr=False)
+    #: Normalised trait labels curation assessed and left unmapped.
+    assessed: frozenset[str] = field(default=frozenset(), repr=False)
 
     def provenance(self) -> dict[str, Any]:
         return {
@@ -218,6 +236,17 @@ def _table_path(resource_dir: Path, declaration_path: Path, declaration: Mapping
     return resource_dir / declared.name
 
 
+def _assessed_labels(path: Path) -> frozenset[str]:
+    """The normalised labels ``assessed.tsv`` lists; none when there is no such file."""
+    if not path.is_file():
+        return frozenset()
+    with path.open(encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE)
+        if "trait_label" not in (reader.fieldnames or []):
+            raise TraitOntologyMappingError(f"{path} has no trait_label column")
+        return frozenset(_normalise_label(row["trait_label"] or "") for row in reader)
+
+
 def load_canonical_trait_mapping_table(resource_dir: Path) -> CanonicalTraitMappingTable:
     """Load the Canonical Trait Mapping Table in ``resource_dir``.
 
@@ -292,6 +321,18 @@ def load_canonical_trait_mapping_table(resource_dir: Path) -> CanonicalTraitMapp
         location=declaration["location"],
         sha256=hashlib.sha256(data).hexdigest(),
         entries=entries,
+        assessed=_assessed_labels(resource_dir / ASSESSED_FILENAME),
+    )
+
+
+def source_trait(analysis_id: str, row: Mapping[str, str]) -> SourceTrait:
+    """One Analysis's input to the step, from its Source Metadata Table row."""
+    return SourceTrait(
+        analysis_id=analysis_id,
+        label=row.get("source_trait_label", ""),
+        ontology_id=row.get("source_trait_ontology_id", ""),
+        ontology_label=row.get("source_trait_ontology_label", ""),
+        molecular=any(row.get(column, "") for column in MOLECULAR_COLUMNS),
     )
 
 
@@ -312,15 +353,7 @@ def source_traits_from_source_metadata_table(
         )
     sources: list[SourceTrait] = []
     for analysis_id in wanted:
-        row = table.row(analysis_id)
-        sources.append(
-            SourceTrait(
-                analysis_id=analysis_id,
-                label=row.get("source_trait_label", ""),
-                ontology_id=row.get("source_trait_ontology_id", ""),
-                ontology_label=row.get("source_trait_ontology_label", ""),
-            )
-        )
+        sources.append(source_trait(analysis_id, table.row(analysis_id)))
     return sources
 
 
@@ -426,7 +459,29 @@ def map_trait_ontologies(
     return TraitOntologyMappingRun(mappings=mappings, sources=by_id, table=table)
 
 
+def unassessed_labels(run: TraitOntologyMappingRun) -> dict[str, list[str]]:
+    """The unmapped phenotype labels curation has not assessed, each with its Analyses.
+
+    Keyed by the Source Trait Label as the first Analysis gives it. A blank
+    label, a molecular Analysis and a label ``assessed.tsv`` lists are left out.
+    """
+    found: dict[str, list[str]] = {}
+    shown: dict[str, str] = {}
+    for analysis_id, mapping in run.mappings.items():
+        source = run.sources[analysis_id]
+        key = _normalise_label(source.label)
+        if (
+            mapping.method is TraitOntologyMappingMethod.UNMAPPED
+            and key
+            and not source.molecular
+            and key not in run.table.assessed
+        ):
+            found.setdefault(shown.setdefault(key, source.label.strip()), []).append(analysis_id)
+    return found
+
+
 __all__ = [
+    "ASSESSED_FILENAME",
     "CANONICAL_TRAIT_MAPPING_RESOURCE",
     "CanonicalTraitMappingTable",
     "CanonicalTraitTerm",
@@ -439,5 +494,7 @@ __all__ = [
     "map_trait_ontologies",
     "map_trait_ontology",
     "normalise_trait_ontology_id",
+    "source_trait",
     "source_traits_from_source_metadata_table",
+    "unassessed_labels",
 ]

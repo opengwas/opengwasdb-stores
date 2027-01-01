@@ -15,7 +15,9 @@ Stages, in order (``--stage``, default ``all``):
                 files for the Selection (#283), or prove the frozen one is this
                 release's; a frozen inventory is never overwritten
     preflight   prove the frozen inventory before any association row is read (#151)
-    prepare     derive the canonical resolver manifest from the frozen exact paths
+    prepare     derive the canonical resolver manifest from the frozen exact paths,
+                and refuse a phenotype label nobody has looked for an ontology term
+                for (`pixi run -e curation map-traits`, run after the freeze)
     resolve     invoke `opengwasdb resolve-analyses` (owns the pool and checkpoints)
                 into the Source Collection's Resolution Area, reusing every record
                 whose fingerprint still matches; keep the records, write the receipt
@@ -178,8 +180,10 @@ from manifest_generation.resolution_area import (
 )
 from manifest_generation.safe_write import atomic_write_bytes
 from manifest_generation.trait_ontology_mapping import (
+    CanonicalTraitMappingTable,
     TraitOntologyMappingError,
     load_canonical_trait_mapping_table,
+    unassessed_labels,
 )
 from manifest_generation.source_inventory import (
     InventoryError,
@@ -783,6 +787,31 @@ def parent_analyses_columns(pipeline: Pipeline) -> tuple[str, ...]:
         return tuple(handle.readline().rstrip("\r\n").split("\t"))
 
 
+def trait_mapping_table(pipeline: Pipeline) -> CanonicalTraitMappingTable:
+    """The Canonical Trait Mapping Table the release config names."""
+    try:
+        return load_canonical_trait_mapping_table(pipeline.config.base.canonical_trait_mapping_table)
+    except TraitOntologyMappingError as exc:
+        raise CandidateError(str(exc)) from exc
+
+
+def require_assessed_traits(pipeline: Pipeline, metadata: dict) -> None:
+    """Refuse a phenotype label with no term that curation never looked for, before anything is resolved."""
+    table = trait_mapping_table(pipeline)
+    try:
+        run = map_candidate_trait_ontologies(metadata, table)[1]
+    except CandidateError:
+        return  # A source term in an unknown form does not block resolution; render refuses it by name.
+    labels = list(unassessed_labels(run))
+    if labels:
+        raise CandidateError(
+            f"{len(labels)} trait label(s) have no source ontology term and were never assessed for "
+            f"one, e.g. {', '.join(map(repr, labels[:5]))}. Assess them, review and commit the changed "
+            "Canonical Trait Mapping Table, then run this again:\n"
+            f"    pixi run -e curation map-traits --config {pipeline.config.base.path}"
+        )
+
+
 def stage_prepare(pipeline: Pipeline, listed: Sequence[str] | None = None) -> tuple[list, dict]:
     rows = read_inventory(pipeline.inventory_path)
     ready_ids = [row.analysis_id for row in rows if row.ready]
@@ -793,6 +822,7 @@ def stage_prepare(pipeline: Pipeline, listed: Sequence[str] | None = None) -> tu
     if pipeline.args.increment:
         manifest = increment_selection(pipeline, rows, manifest, listed)
     require_licences(pipeline.config, [row.analysis_id for row in manifest])
+    require_assessed_traits(pipeline, {row.analysis_id: metadata[row.analysis_id] for row in manifest})
     pipeline.resolver_manifest_path.parent.mkdir(parents=True, exist_ok=True)
     pipeline.resolver_manifest_path.write_text(
         render_resolver_manifest(manifest), encoding="utf-8"
@@ -984,11 +1014,7 @@ def render_tables(
     # Trait Ontology Mapping (#286, ADR 0036 step 5): after verification, from
     # the frozen Source Metadata Table's source terms and the Canonical Trait
     # Mapping Table the release config names.
-    try:
-        table = load_canonical_trait_mapping_table(pipeline.config.base.canonical_trait_mapping_table)
-    except TraitOntologyMappingError as exc:
-        raise CandidateError(str(exc)) from exc
-    metadata, trait_ontology_run = map_candidate_trait_ontologies(metadata, table)
+    metadata, trait_ontology_run = map_candidate_trait_ontologies(metadata, trait_mapping_table(pipeline))
     print(
         "Trait Ontology Mapping: "
         + ", ".join(

@@ -426,7 +426,7 @@ def read_proposals(path: Path | str) -> list[ProposalRecord]:
         raise ProposalFormatError(f"proposals table does not exist: {proposals_path}")
 
     with open(proposals_path, "r", encoding="utf-8", newline="") as f:
-        reader = csv.reader(f, delimiter="\t")
+        reader = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
         header = next(reader, None)
         columns = list(header) if header is not None else []
         missing = [column for column in PROPOSAL_COLUMNS if column not in columns]
@@ -665,7 +665,13 @@ def read_reviewed_queue(path: Path | str | None) -> list[ReviewDecision]:
         raise ReviewQueueFormatError(f"reviewed queue does not exist: {reviewed_path}")
 
     with open(reviewed_path, "r", encoding="utf-8", newline="") as f:
-        reader = csv.reader(f, delimiter="\t")
+        # Written unquoted, so a label may open with a quotation mark; a
+        # spreadsheet that saved it quoted the JSON cells.
+        saved_by_spreadsheet = any('\t"[' in line or '\t"{' in line for line in f)
+        f.seek(0)
+        reader = csv.reader(
+            f, delimiter="\t", quoting=csv.QUOTE_MINIMAL if saved_by_spreadsheet else csv.QUOTE_NONE
+        )
         header = next(reader, None)
         columns = list(header) if header is not None else []
         missing = [column for column in PROPOSAL_COLUMNS if column not in columns]

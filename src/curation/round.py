@@ -55,6 +55,7 @@ import concurrent.futures
 import csv
 import hashlib
 import math
+import multiprocessing
 import os
 import re
 import sys
@@ -751,7 +752,7 @@ def _queue_entries_from_tsv(path: Path) -> list[gap_scan.QueueEntry]:
     if not path.is_file():
         raise RoundStateError(f"queue TSV does not exist: {path}")
     with open(path, "r", encoding="utf-8", newline="") as f:
-        reader = csv.reader(f, delimiter="\t")
+        reader = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
         header = next(reader, None)
         columns = list(header) if header is not None else []
         if "trait_label" not in columns:
@@ -921,6 +922,40 @@ def _resolve_round_embedding(config: RoundConfig) -> EmbeddingChannel | None:
     return EmbeddingChannel(retriever)
 
 
+#: Processes that search for candidates, and the fewest labels worth one of them.
+MAX_CANDIDATE_WORKERS: int = 16
+_LABELS_PER_WORKER: int = 50
+
+#: What :func:`_map_forked`'s processes call: set before they fork, so neither
+#: the function nor the index and vectors it holds is pickled.
+_forked_call: Any = None
+
+
+def candidate_workers(labels: int) -> int:
+    return max(1, min(MAX_CANDIDATE_WORKERS, len(os.sched_getaffinity(0)), labels // _LABELS_PER_WORKER))
+
+
+def _call_forked(item: Any) -> Any:
+    return _forked_call(item)
+
+
+def _map_forked(call: Any, items: Sequence[Any], workers: int) -> list[Any]:
+    """``[call(item) for item in items]``, in order, over ``workers`` forked processes.
+
+    The first item is done here, so the processes inherit what it caches.
+    """
+    global _forked_call
+    if workers <= 1:
+        return [call(item) for item in items]
+    first = [call(items[0])]
+    _forked_call = call
+    try:
+        with multiprocessing.get_context("fork").Pool(workers) as pool:
+            return first + pool.map(_call_forked, items[1:], chunksize=8)
+    finally:
+        _forked_call = None
+
+
 def run_candidates(
     round_dir: Path | str,
     *,
@@ -934,21 +969,23 @@ def run_candidates(
 
     channel = embedding if embedding is not None else _resolve_round_embedding(config)
     resolver = _load_showcase_resolver(config)
-    rows: list[candidates_mod.Candidate] = []
-    for label in labels:
+
+    query_texts = {label: _showcase_texts_for(resolver, label)[0] for label in labels}
+    if channel is not None and channel.retriever is not None:
+        channel.retriever.rank_ahead(query_texts[label] or label for label in labels)
+
+    def shortlist(label: str) -> list[candidates_mod.Candidate]:
         # A coded ukb-b label is retrieved on its value text (``c20 malignant
         # neoplasm of rectum`` -> ``malignant neoplasm of rectum``) while the
         # candidate keeps the raw queue label (issue #185).
-        query_text, _ = _showcase_texts_for(resolver, label)
-        rows.extend(
-            candidates_mod.generate_shortlist(
-                label,
-                index,
-                config.shortlist_size,
-                channel,
-                query_text=query_text,
-            )
+        return candidates_mod.generate_shortlist(
+            label, index, config.shortlist_size, channel, query_text=query_texts[label]
         )
+
+    # A caller's own channel may hold a connection, so only the pinned stores,
+    # which are read from disk, are searched by several processes.
+    workers = candidate_workers(len(labels)) if embedding is None else 1
+    rows = [row for found in _map_forked(shortlist, labels, workers) for row in found]
     _atomic_write_text(
         candidates_mod.format_shortlist_tsv(rows), config.shortlists_path
     )
