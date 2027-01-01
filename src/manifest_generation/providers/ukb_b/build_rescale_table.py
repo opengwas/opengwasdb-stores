@@ -15,7 +15,8 @@ It reads, from `resources/generators/ukb-b/effect-scale-review/`:
   value it gives a questionnaire respondent with no answer.
 
 It checks that the traits are exactly the registered Store's (`stores/OGS-00009/analyses.tsv`),
-each once, before it writes anything. It writes `rescale-ogs-00009.tsv`, the table `opengwasdb
+each once, before it writes anything. The studies an Increment added (`increments/*/analyses.tsv`)
+are not among them: they came in on their scales after this correction (#647). It writes `rescale-ogs-00009.tsv`, the table `opengwasdb
 rescale-effects` reads; `unchanged-ogs-00009.tsv`, the traits left as they are, with why;
 `recoded-ogs-00009.tsv`, the categorical traits whose codes PHESANT changed before the model;
 and, with `--showcase`, `showcase-fields.tsv`. Every unit comes from the Showcase and PHESANT,
@@ -253,7 +254,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     needed = {t["showcase_field"] for t in traits if t["showcase_field"]}
     fields = (showcase_fields(args.showcase, needed) if args.showcase
               else {row["field_id"]: row for row in read(args.inputs / FIELDS)})
-    registered = [row["analysis_id"] for row in read(args.registered)]
+    added = {row["analysis_id"] for table in sorted(args.registered.parent.glob("increments/*/analyses.tsv"))
+             for row in read(table)}
+    registered = [row["analysis_id"] for row in read(args.registered) if row["analysis_id"] not in added]
     built = tables(traits, fields, phesant_rules(args.inputs / PHESANT), registered)
     columns = {"rescale-ogs-00009.tsv": TABLE_COLUMNS, "unchanged-ogs-00009.tsv": UNCHANGED_COLUMNS,
                "recoded-ogs-00009.tsv": RECODED_COLUMNS}
