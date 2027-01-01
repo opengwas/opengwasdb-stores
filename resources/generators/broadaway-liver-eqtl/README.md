@@ -43,3 +43,23 @@ gpmap's SEs are not the published ones: 826,519 associations were more than 1% o
 chromosome. 117,320 associations (0.1%) are left out, because the lift here puts no published
 variant of that gene where gpmap has it, or, at five sites, puts one of another frequency there.
 gpmap's copy names 19,064 genes: 27 have no association in it and 16 lose theirs here.
+
+## What was built
+
+`pixi run release OGS-00035` on ieu-p1, 1 January 2027, opengwasdb 0.59.2: 17 minutes, 43 GB of
+memory at most, a 1.3 GB Store. It holds 7,464,548 variants and 96,324,965 associations, of the
+96,579,985 in its input. The rest were left out by the build:
+
+| Associations | Reason |
+|---|---|
+| 254,875 | an indel whose reference allele the indel table does not settle |
+| 81 | neither allele is the reference base |
+| 64 | `off_axis` |
+
+Every association was then read back through the engine and compared with the authors' file,
+lifted separately. All 85,302,754 single-letter variants matched by position and alleles have the
+right sign, an SE within 0.05% of the published one, a z within 0.0005 and the same frequency.
+The other 36,331 single-letter associations are 36,328 published as longer alleles, which the
+build trims, and 3 at sites where the two genome builds run in opposite directions; they agree
+too. All 10,985,880 indels have a published indel of that gene within 200 bp with the same
+change in length, effect, SE and frequency.

@@ -2,7 +2,7 @@ store_id: OGS-00035
 label: broadaway-liver-eqtl
 association_coverage: cis
 access_posture: public
-status: accepted
+status: validated
 accepted_at: '2027-01-01T16:37:25Z'
 derived_from: null
 created_at: '2027-01-01T16:03:13Z'
@@ -64,8 +64,12 @@ notes: 'Every gene of Broadaway et al., American Journal of Human Genetics 2024 
   to the published Store later.
 
 
-  Candidate status: human review required before acceptance (issue #153). 19021 included, 0 excluded of
-  19021 frozen inventory rows.
+  19021 included, 0 excluded of 19021 frozen inventory rows.
+
+
+  2027-01-01: accepted by the owner, built with opengwasdb 0.59.2 on ieu-p1 and validated. The Store holds
+  96,324,965 of the 96,579,985 associations in its input; resources/generators/broadaway-liver-eqtl/README.md
+  accounts for the rest and says how every value was checked against the authors'' file.
 
 
   Evidence: frozen Source Inventory broadaway-liver-eqtl-2027-01-01 (sha256 218491d12d47660c469e84999b8c53a22ecaa575ef07bf071d22e6b2cd8100f5);
