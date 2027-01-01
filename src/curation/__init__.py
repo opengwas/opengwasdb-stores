@@ -41,4 +41,8 @@ committed Release Manifests without changing them:
   candidate generation, choice, promotion, and the coverage report -- into one
   end-to-end round over a Release Manifest, without modifying any Manifest,
   bundle, or store (issue #170).
+- :mod:`curation.round` runs the same stages resumably, one file per answer
+  (issue #161).
+- :mod:`curation.map_traits` runs one such round over a new release's frozen
+  labels. Every new Store goes through it (ADR 0021).
 """

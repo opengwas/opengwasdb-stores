@@ -59,8 +59,10 @@ class Render(unittest.TestCase):
         granted.start()
         self.addCleanup(granted.stop)
         (self.root / "stores" / "OGS-00009").mkdir(parents=True)
+        # The Store's table as it stood before this Increment was published into it.
         with (REPO_ROOT / "stores/OGS-00009/analyses.tsv").open() as handle:
-            self.header = handle.readline()
+            held = handle.readline().rstrip("\n").split("\t")
+        self.header = "\t".join(c for c in held if c not in splice.ADDED_COLUMNS) + "\n"
         (self.root / "stores/OGS-00009/analyses.tsv").write_text(self.header)
         self.rows = [self.study("ukb-d-1", cases=20, controls=80), self.study("ukb-a-2"), self.study("GCST1")]
 
@@ -220,9 +222,13 @@ class ReviewedTable(unittest.TestCase):
         admitted = registry_increment.SEVERAL_SOURCE_STORES[splice.STORE_ID]
         self.assertEqual([r["analysis_id"] for r in self.rows if not any(d.holds(r) for d in admitted)], [])
 
-    def test_no_row_is_in_the_store_already(self) -> None:
-        held = {r["analysis_id"] for r in _read((REPO_ROOT / "stores/OGS-00009/analyses.tsv").read_text())}
-        self.assertEqual(held & {r["analysis_id"] for r in self.rows}, set())
+    def test_the_store_holds_each_row_as_its_published_increment_gave_it(self) -> None:
+        bundle = REPO_ROOT / "stores/OGS-00009"
+        held = {r["analysis_id"]: r for r in _read((bundle / "analyses.tsv").read_text())}
+        given = {r["analysis_id"]: r for r in _read((bundle / "increments/0001/analyses.tsv").read_text())}
+        self.assertEqual(set(given), {r["analysis_id"] for r in self.rows})
+        self.assertEqual([name for name, row in given.items()
+                          if {**row, "analysis_index": ""} != {**held.get(name, {}), "analysis_index": ""}], [])
 
     def test_each_row_has_the_licence_its_collections_table_gives_it(self) -> None:
         self.assertEqual([why for row in self.rows if (why := splice.licence_problem(row))], [])

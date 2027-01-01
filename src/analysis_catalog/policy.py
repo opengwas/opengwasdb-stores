@@ -11,8 +11,9 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from functools import cache
 from math import isfinite
@@ -23,6 +24,8 @@ from ogstores import bundle as release_bundle
 from ogstores import licences
 
 from analysis_catalog import descriptions as reviewed
+from analysis_catalog import ancestry_estimates as estimated
+from analysis_catalog import corrections
 from analysis_catalog import years as dated
 from analysis_catalog.columns import (
     ANALYSIS_COLUMNS, MANIFEST_COLUMNS, PHYSICAL_MANIFEST_COLUMNS, STORE_ANALYSIS_COLUMNS, STORE_COLUMNS,
@@ -99,18 +102,22 @@ class Decision:
     # writer can drop the Store's rows and refuse it.
     store: tuple | None = None
     analyses: Iterable[tuple] = ()
+    #: How many Analyses a listed Store left out, by reason (`corrections.excluded`).
+    exclusions: Mapping[str, int] = field(default_factory=dict)
 
 
 def decide(bundle: release_bundle.Bundle, registry: Path, snapshot: StoreSnapshot,
            tables: licences.Tables | None = None,
            descriptions: reviewed.Descriptions | None = None,
-           years: dated.Years | None = None) -> Decision:
+           years: dated.Years | None = None,
+           estimates: estimated.Estimates | None = None) -> Decision:
     """Apply `RULES` to one Release Bundle and its built Store's per-Analysis table.
 
     `tables` are the licence tables each row's licence is resolved through (#647); none, none applies.
     `descriptions` are the reviewed labels and ancestry mixtures (#696, #698). A row of theirs that no longer
     fits its Analysis raises `DescriptionTableError`, which refuses the build and not the Store.
     `years` are the year tables (#424), and a row of theirs that no longer fits raises `YearTableError`.
+    `estimates` are the ancestry estimates no bundle carries (#424); they raise `AncestryEstimateError` alike.
     """
     store_id = bundle.store_id
     # `check()` first: `Bundle.trial` raises on a malformed `trial`.
@@ -134,11 +141,11 @@ def decide(bundle: release_bundle.Bundle, registry: Path, snapshot: StoreSnapsho
     if status in RETIRED_STATUSES:
         return _admit(
             bundle, result, PLACEHOLDER, f"Release Status is {status}: kept as placeholder rows, not listed",
-            snapshot, tables, descriptions, years,
+            snapshot, tables, descriptions, years, estimates,
         )
     return _admit(
         bundle, result, LISTED, f"Release Status is validated, Access Posture is {posture}", snapshot, tables,
-        descriptions, years,
+        descriptions, years, estimates,
     )
 
 
@@ -156,6 +163,7 @@ def _admit(
     tables: licences.Tables | None = None,
     descriptions: reviewed.Descriptions | None = None,
     years: dated.Years | None = None,
+    estimates: estimated.Estimates | None = None,
 ) -> Decision:
     """Read a Store's rows as `decision` (listed or placeholder), or refuse it.
 
@@ -168,7 +176,7 @@ def _admit(
     observed = _mapping((bundle.validation or {}).get("observed"))
     expected = observed.get("n_analyses")
     table = opengwasdb_analyses.read_analyses(bundle.analyses_path)
-    admitted, _ = release_bundle.partition_membership(table)
+    admitted, left_out = release_bundle.partition_membership(table)
     if isinstance(expected, bool) or not isinstance(expected, int):
         return Decision(store_id, REFUSED, "Validation Record has no integer observed.n_analyses")
     if len(admitted) != expected:
@@ -185,10 +193,11 @@ def _admit(
                 f"tolerated by bundle.check() under {gap.citation}",
             )
     try:
-        store = _store_row(bundle, observed)
+        store = _store_row(bundle, observed, completion_panel(snapshot, _registered_release_id(bundle)))
         store_analyses = _parse_store_analyses(snapshot, _registered_release_id(bundle))
-        notes = effect_scale_notes(bundle)
-    except RefusedRow as exc:
+        record = corrections.read(bundle)
+        exclusions = corrections.excluded(bundle, left_out) if decision == LISTED else {}
+    except ValueError as exc:
         return Decision(store_id, REFUSED, str(exc))
     descriptions = descriptions or reviewed.Descriptions()
     descriptions.check(store_id, {
@@ -198,12 +207,15 @@ def _admit(
     })
     years = years or dated.Years()
     years.check(store_id, {_text(row, "analysis_id") or "" for row in admitted})
+    shares = (estimates or estimated.Estimates()).of_bundle(store_id, bundle.analyses_path.parent, {
+        _text(row, "analysis_id") or "": _text(row, "assigned_ancestry") for row in admitted})
+    notes, corrected = effect_scale_notes(record), record.codes()
     rows = (
         _analysis_row(bundle, row, decision == LISTED, store_analyses.get((row.get("analysis_id") or "").strip(), {}),
-                      notes, tables or NO_LICENCE_TABLES, descriptions, years)
+                      record, notes, corrected, tables or NO_LICENCE_TABLES, descriptions, years, shares)
         for row in admitted
     )
-    return Decision(store_id, decision, reason, store=store, analyses=rows)
+    return Decision(store_id, decision, reason, store=store, analyses=rows, exclusions=exclusions)
 
 
 def _registered_release_id(bundle: release_bundle.Bundle) -> str:
@@ -287,7 +299,20 @@ def _published_completion_state(bundle: release_bundle.Bundle) -> str:
         raise RefusedRow(f"Validation Record: {exc}") from exc
 
 
-def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tuple:
+def completion_panel(snapshot: StoreSnapshot, release_id: str | None) -> str | None:
+    """The `ld_id` of the LD Panel the Store on disk was completed against, when it is this release."""
+    try:
+        manifest = _mapping(json.loads(snapshot.manifest or b"{}"))
+    except json.JSONDecodeError as exc:
+        raise RefusedRow("Store manifest.json is not JSON") from exc
+    if release_id is not None and manifest.get("release_id") != release_id:
+        return None
+    panel = _mapping(_mapping(manifest.get("provenance")).get("completion")).get("ld_panel_id")
+    # A completion not told its panel's id records the panel's digest instead, which names no row.
+    return panel if isinstance(panel, str) and re.fullmatch(r"OGL-\d{5}", panel) else None
+
+
+def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any], panel: str | None) -> tuple:
     release, validation = bundle.release, bundle.validation or {}
     environment = _mapping(validation.get("build_environment"))
     facts: dict[str, Any] = {
@@ -321,6 +346,7 @@ def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tu
         "validated_at": validation.get("validated_at"),
         "notes": release.get("notes"),
         "release_id": release_bundle.registered_release_id(bundle),
+        "completion_panel": panel,
     }
     row = []
     for column, kind in STORE_COLUMNS.items():
@@ -380,34 +406,16 @@ def trait_class(context: str | None, tissue: str | None, trait_chr: str | None) 
     return "molecular" if any(value is not None for value in (context, tissue, trait_chr)) else "phenotype"
 
 
-def effect_scale_notes(bundle: release_bundle.Bundle) -> dict[str, str]:
-    """What each Analysis's stored scale means, by id, where the Validation Record's effect-scale
-    corrections say more than its code: the latest correction of an Analysis that divided it by the SD
-    its own SEs imply (`divide_sd`) makes it `bundle.DIVIDE_SD_WORDS`, never the trait's
-    own SD (#643). An Analysis read from a copy that `z_to_beta` repaired is
-    `bundle.Z_TO_BETA_WORDS`, from the bundle's record of its repaired copies, which holds the rows as
-    they stand. Read from those records, never from the cells, which a Store with a source SD of the
-    same method would share."""
-    repairs = bundle.root / release_bundle.SOURCE_REPAIRS_SIDECAR
-    notes = (dict.fromkeys(release_bundle.z_to_beta_ids(*release_bundle.read_sidecar_rows(repairs)),
-                           release_bundle.Z_TO_BETA_WORDS) if repairs.is_file() else {})
-    entries = _mapping(bundle.validation).get(release_bundle.EFFECT_SCALE_HISTORY)
-    if entries is None:
-        return notes
-    if not isinstance(entries, list) or not all(isinstance(e, Mapping) for e in entries):
-        raise RefusedRow(f"validation.yaml's {release_bundle.EFFECT_SCALE_HISTORY} is not a list of corrections")
-    latest: dict[str, str] = {}
-    for entry in entries:
-        for item in entry.get("rescaled") or []:
-            if not (isinstance(item, Mapping) and isinstance(item.get("analysis_id"), str)
-                    and isinstance(item.get("basis"), str)):
-                raise RefusedRow(f"validation.yaml's {release_bundle.EFFECT_SCALE_HISTORY} holds a rescaled Analysis "
-                                 f"without an analysis_id and basis: {item!r:.120}")
-            # Neither moves the scale: one corrects a recorded N, the other says what the effect is.
-            if item["basis"] not in ("sample_size_only", "labels_only"):
-                latest[item["analysis_id"]] = item["basis"]
+def effect_scale_notes(record: corrections.Record) -> dict[str, str]:
+    """What each Analysis's stored scale means, by id, where its bundle's record of corrections says more than its
+    code: the latest correction of an Analysis that divided it by the SD its own SEs imply (`divide_sd`) makes it
+    `bundle.DIVIDE_SD_WORDS`, never the trait's own SD (#643). An Analysis read from a copy that `z_to_beta` repaired
+    is `bundle.Z_TO_BETA_WORDS`. Never read from the cells, which a Store with a source SD of the same method would
+    share."""
+    # Neither of the two left out moves the scale: one corrects a recorded N, the other says what the effect is.
+    latest = {aid: basis for aid, basis in record.rescaled if basis not in ("sample_size_only", "labels_only")}
     return {**{aid: release_bundle.DIVIDE_SD_WORDS for aid, basis in latest.items() if basis == "divide_sd"},
-            **notes}
+            **{aid: release_bundle.Z_TO_BETA_WORDS for aid, repair in record.repairs.items() if repair == "z_to_beta"}}
 
 
 def _analysis_row(
@@ -415,10 +423,13 @@ def _analysis_row(
     row: Mapping[str, str],
     listed: bool,
     store_measurements: Mapping[str, Any],
+    record: corrections.Record,
     notes: Mapping[str, str],
+    corrected: Mapping[str, str],
     tables: licences.Tables,
     descriptions: reviewed.Descriptions,
     years: dated.Years,
+    shares: Mapping[str, estimated.Shares],
 ) -> tuple:
     analysis_id = (row.get("analysis_id") or "").strip()
     values = {
@@ -451,9 +462,14 @@ def _analysis_row(
         ancestry_category=ancestry_category(values["assigned_ancestry"], values["source_ancestry_label"]),
         trait_class=trait_class(values["context"], values["tissue"], values["trait_chr"]),
         effect_scale_note=notes.get(analysis_id),
+        corrections=corrected.get(analysis_id),
+        lifted_from=record.lifted_from(row),
         year=year,
         year_kind=year_kind,
+        # Filled in from the Store's silhouettes file, when there is one (`database._write_silhouettes`).
+        n_observed=None,
     )
+    values.update(zip(estimated.COLUMNS, shares.get(analysis_id) or (None,) * len(estimated.COLUMNS)))
     # The study is the source's id, which the tables are keyed by; a row without one is its own.
     shown = tables.resolve(values["license"], values["source_analysis_id"] or analysis_id)
     values.update(license=shown.license, license_commercial_use=shown.commercial_use, license_source=shown.source)

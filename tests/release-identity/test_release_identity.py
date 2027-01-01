@@ -501,6 +501,8 @@ class TestRegisterRefusesAServedIdentity(Fixture):
                        {"completion_state": "reference_completed"},
                        {"acceptance": {"recorded_at": "2026-12-01T00:00:00Z", "commit": "abc"}},
                        {"replaced": {"archive": "replaced/20261201T000000Z"}},
+                       {"correction": {"release_id": "OGS-00042"}},
+                       {"effect_scale_corrections": [{"analysis_id": "a"}]},
                        {"rewrite": {"release_id": "OGS-00042"}},
                        {"increments": [{"release_id": "OGS-00042"}]},
                        {"post_additions": [{"release_id": "OGS-00042"}]}):

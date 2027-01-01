@@ -92,7 +92,7 @@ import time
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Callable, Mapping, Protocol, Sequence
+from typing import Callable, Iterable, Mapping, Protocol, Sequence
 
 import numpy as np
 import yaml
@@ -102,7 +102,7 @@ from curation.ontology import (
     OntologyIndex,
     OntologyTerm,
     load_index,
-    normalise_label,
+    normalize_trait_label,
 )
 
 # ---------------------------------------------------------------------------
@@ -187,7 +187,7 @@ DEFAULT_EMBEDDING_BACKOFF_BASE: float = 0.5
 ONTOLOGY_TEXT_RECIPE: str = "ontology-label-synonyms-definition"
 ONTOLOGY_TEXT_RECIPE_VERSION: str = "1"
 TRAIT_TEXT_RECIPE: str = "trait-label"
-TRAIT_TEXT_RECIPE_VERSION: str = "1"
+TRAIT_TEXT_RECIPE_VERSION: str = "2"
 
 _META_FILENAME = "meta.yaml"
 _VECTORS_FILENAME = "vectors.npy"
@@ -543,6 +543,61 @@ class HttpEmbedder:
                     "hosted embedding response carried no embedding vector"
                 )
             vectors.append(tuple(float(component) for component in vector))
+        return vectors
+
+
+class LocalModelEmbedder:
+    """A mean-pooled sentence encoder read from a local directory, run in process on the CPU.
+
+    The same vectors a hosted server gives for the same model, without the
+    server. ``torch`` and ``transformers`` ship in the curation environment only
+    and are imported on first use. Texts are batched by length, so a few long
+    ones do not pad the rest.
+    """
+
+    def __init__(
+        self,
+        model_dir: Path | str,
+        model_id: str = PINNED_EMBEDDING_MODEL_ID,
+        batch_size: int = DEFAULT_EMBEDDING_BATCH_SIZE,
+        threads: int = 16,
+    ) -> None:
+        self._model_dir = Path(model_dir)
+        self._model_id = model_id
+        self._batch_size = batch_size
+        self._threads = threads
+        self._loaded: tuple[object, object] | None = None
+
+    @property
+    def model_id(self) -> str:
+        return self._model_id
+
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        import torch
+        from transformers import AutoModel, AutoTokenizer
+
+        if self._loaded is None:
+            if not (self._model_dir / "config.json").is_file():
+                raise EmbeddingUnavailableError(f"no embedding model at {self._model_dir}")
+            torch.set_num_threads(min(self._threads, os.cpu_count() or 1))
+            self._loaded = (
+                AutoTokenizer.from_pretrained(self._model_dir, local_files_only=True),
+                AutoModel.from_pretrained(self._model_dir, local_files_only=True).eval(),
+            )
+        tokenizer, model = self._loaded
+        order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
+        vectors: list[list[float]] = [[] for _ in texts]
+        with torch.inference_mode():
+            for start in range(0, len(order), self._batch_size):
+                part = order[start : start + self._batch_size]
+                batch = tokenizer(
+                    [texts[i] for i in part],
+                    padding=True, truncation=True, max_length=512, return_tensors="pt",
+                )
+                mask = batch["attention_mask"].unsqueeze(-1).float()
+                pooled = (model(**batch).last_hidden_state * mask).sum(1) / mask.sum(1)
+                for i, vector in zip(part, torch.nn.functional.normalize(pooled, dim=1).tolist()):
+                    vectors[i] = vector
         return vectors
 
 
@@ -1198,13 +1253,14 @@ def build_trait_embedding_store(
 ) -> EmbeddingStore:
     """Embed trait labels into a store keyed by the normalised label.
 
-    Duplicate normalised labels collapse to one row (the first raw label seen),
-    so a lookup by :func:`curation.ontology.normalise_label` is unambiguous.
+    The key is the mapping table's own (:func:`curation.ontology.normalize_trait_label`).
+    The retrieval key drops punctuation, which gave ``ER- breast cancer`` the
+    vector of ``ER+ breast cancer``.
     Rows are ordered by the normalised key for determinism.
     """
     representatives: dict[str, str] = {}
     for label in labels:
-        key = normalise_label(label)
+        key = normalize_trait_label(label)
         if not key:
             continue
         representative = (label or "").strip()
@@ -1299,6 +1355,7 @@ class SemanticRetriever:
         self._trait_store = trait_store
         self._top_k = top_k
         self._min_score = min_score
+        self._ranked: dict[str, list[tuple[str, float]]] = {}
 
     @property
     def store(self) -> EmbeddingStore:
@@ -1331,7 +1388,7 @@ class SemanticRetriever:
         :class:`EmbeddingQueryUnavailable` when neither can serve the label.
         """
         if self._trait_store is not None:
-            row = self._trait_store.row_for(normalise_label(text))
+            row = self._trait_store.row_for(normalize_trait_label(text))
             if row is not None:
                 return self._trait_store.vectors[row]
         if self._embedder is not None:
@@ -1362,8 +1419,31 @@ class SemanticRetriever:
     def embed_query(self, text: str) -> tuple[float, ...]:
         return tuple(float(component) for component in self.query_vector(text))
 
+    def rank_ahead(
+        self, texts: Iterable[str], batch_size: int = 256
+    ) -> dict[str, list[tuple[str, float]]]:
+        """Rank every text the trait store has a vector for, as matrices. :meth:`use_ranks` takes the result."""
+        if self._trait_store is None:
+            return {}
+        ranks: dict[str, list[tuple[str, float]]] = {}
+        rows = {key: self._trait_store.row_for(key) for key in map(normalize_trait_label, texts)}
+        found = [(key, row) for key, row in rows.items() if row is not None]
+        for start in range(0, len(found), batch_size):
+            part = found[start : start + batch_size]
+            vectors = self._trait_store.vectors[[row for _, row in part]]
+            ranked = self._store.nearest(vectors, self._top_k, self._min_score)
+            ranks.update(zip((key for key, _ in part), ranked))
+        return ranks
+
+    def use_ranks(self, ranks: Mapping[str, list[tuple[str, float]]]) -> None:
+        """Have :meth:`rank` return these for their texts."""
+        self._ranked.update(ranks)
+
     def rank(self, text: str) -> list[tuple[str, float]]:
         """Rank the ontology store for ``text`` by cosine similarity."""
+        ahead = self._ranked.get(normalize_trait_label(text))
+        if ahead is not None:
+            return ahead
         vector = self.query_vector(text)
         ranked = self._store.nearest(vector, self._top_k, self._min_score)
         return ranked[0] if ranked else []
@@ -1529,6 +1609,11 @@ def resolve_retriever(
                 f"trait store model {trait_store.model_id!r} does not match "
                 f"ontology store model {store.model_id!r}"
             )
+        if trait_store.text_recipe_version != TRAIT_TEXT_RECIPE_VERSION:
+            raise EmbeddingUnavailableError(
+                f"trait store {trait_embeddings} was built with text recipe "
+                f"{trait_store.text_recipe_version!r}, not {TRAIT_TEXT_RECIPE_VERSION!r}: embed the labels again"
+            )
         if trait_store.ontology_release != store.ontology_release:
             raise EmbeddingUnavailableError(
                 f"trait store release {trait_store.ontology_release!r} does not "
@@ -1675,6 +1760,12 @@ def build_ontology_parser() -> argparse.ArgumentParser:
             "--model (e.g. a local path); required to accept such a response"
         ),
     )
+    parser.add_argument(
+        "--model-dir",
+        default=None,
+        metavar="DIR",
+        help="run the model in this directory in process, on the CPU, instead of calling --endpoint",
+    )
     return parser
 
 
@@ -1760,7 +1851,7 @@ def _embed_ontology_main(argv: Sequence[str]) -> int:
     args = parser.parse_args(argv)
     try:
         ontology_index = load_index(args.ontology_index)
-        embedder = embedder_for_model(
+        embedder = LocalModelEmbedder(args.model_dir, args.model) if args.model_dir else embedder_for_model(
             args.model,
             endpoint=args.endpoint,
             api_key=args.api_key,

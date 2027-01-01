@@ -26,3 +26,13 @@ and `trait_chr`/`trait_bp` -- never a Trait Ontology Mapping, and an aggregate
 assay is identified by its SomaScan SeqId rather than one member gene.
 `bundle.check()` rejects a gene-shaped `trait_ontology_id` and an authority-name
 `trait_ontology_label` so the class cannot recur (issue #141).
+
+**Amended January 2027: every new Store's phenotype labels are assessed.** The
+lookup was always the default, but filling the table was not: only UK Biobank's
+labels were ever curated, so other Stores shipped `unmapped` Analyses nobody had
+looked at. `map-traits` now runs one curation round over a release's labels after
+the freeze, and records each label it does not map in `assessed.tsv`.
+`generate-candidate` refuses a phenotype label that is in neither file, before it
+resolves anything. The decision above stands: generation reads tracked files only,
+and the model is called in a separate, reviewed step. Source-provided terms still
+win. Molecular Analyses, and those the Store already publishes, are exempt.

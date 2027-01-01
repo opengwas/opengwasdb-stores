@@ -196,4 +196,10 @@ notes: 'Membership is the frozen Source Inventory ukb-b-restored-2026-10-11: 2,5
   so the Store and its Validation Record are unchanged. Reference Completion (#601) declares the hm3
   subset again. The exception rests on the owner''s ruling of 7 Dec 2026 on #566 that the Artifact
   Root is switched to the 0.4.0 Store Releases now, and on the release coordinator''s ruling on #602
-  to record the opt-out in the recipe rather than change the audit.'
+  to record the opt-out in the recipe rather than change the audit.
+
+  2027-01-01: Increment 0001 published (#647). The Store now holds 3,640 Analyses: the 2,514 ukb-b
+  ones the description and source_snapshot name, and 1,126 more UK Biobank studies (legacy ukb-a and
+  ukb-d, Mbatchou 2021, Zoodsma 2025), which increments/0001 declares with their sources and terms.
+  The Variant Axis did not change. observed.n_associations is the splice''s count of stored cells
+  (ADR 0045), which the analyses'' completion totals show to include 4,431,078,057 imputed ones.'

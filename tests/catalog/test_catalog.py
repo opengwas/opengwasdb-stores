@@ -14,6 +14,10 @@ from __future__ import annotations
 import csv
 import gzip
 import json
+import zlib
+import math
+import io
+import contextlib
 import os
 import random
 import re
@@ -28,9 +32,11 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+import numpy as np
+import zarr
 
 from analysis_catalog import build as catalog_build
-from analysis_catalog import descriptions, years
+from analysis_catalog import ancestry_estimates, descriptions, imputation, make_silhouettes, silhouettes, years
 from analysis_catalog import policy as catalog_policy
 from analysis_catalog import publish as catalog_publish
 from analysis_catalog.columns import DDL
@@ -825,7 +831,8 @@ class ServingPolicyTest(unittest.TestCase):
 
     def test_catalog_meta_records_the_build(self) -> None:
         meta = dict(query(self.root, "SELECT key, value FROM catalog_meta"))
-        self.assertEqual(sorted(meta), ["builder_version", "built_at", "registry_commit", "serving_policy", "version"])
+        self.assertEqual(sorted(meta), ["builder_version", "built_at", "registry_commit", "serving_policy",
+                                        "silhouette_layout", "version"])
         self.assertEqual(meta["version"], os.path.basename(os.readlink(self.root / "catalog" / "current")))
         self.assertIsNone(meta["registry_commit"])
         self.assertEqual(json.loads(meta["serving_policy"]), list(POLICY))
@@ -1237,6 +1244,18 @@ class StagedCatalogTest(unittest.TestCase):
             with self.assertRaisesRegex(paths.StageIsolationError, "overlaps"):
                 build_catalog(self.registry, self.live_root, staged=True)
         self.assertEqual(self.serving_snapshot(), self.live_before)
+
+    def test_a_serving_silhouettes_file_linked_to_a_staged_one_is_refused(self) -> None:
+        serving = silhouettes.path_of(self.live_root, self.store_id)
+        serving.parent.mkdir(parents=True)
+        staged = silhouettes.path_of(self.stage_root, self.store_id)
+        serving.symlink_to(staged)
+        with mock.patch.dict(os.environ, {
+            "OPENGWASDB_SERVING_ARTIFACT_ROOT": str(self.live_root),
+            "OPENGWASDB_SERVING_REGISTRY_ROOT": str(self.live_registry),
+        }):
+            with self.assertRaisesRegex(paths.StageIsolationError, "overlaps serving path"):
+                paths.require_no_serving_aliases([staged.parent])
 
     def test_stage_refuses_serving_records_aliased_to_catalog_versions(self) -> None:
         serving_records = paths.records_dir(self.store_id, root=self.live_root)
@@ -1906,6 +1925,597 @@ class YearTest(TempDirCase):
             committed.check(store_id, {r["analysis_id"] for r in admitted})
 
 
+class AncestryEstimateTest(TempDirCase):
+    """The shares of ancestry an Analysis's allele frequencies were fitted as (#424)."""
+
+    SHARES = f"SELECT id, {', '.join(ancestry_estimates.COLUMNS)} FROM listed_analyses ORDER BY id"
+    NONE = (None,) * 7
+    #: AFR, AMR, EAS, EUR, MID, NAF, SAS
+    MIXED = ["0.807446", "0.0027428", "0", "0.153542", "0", "0.026443", "0.0098256"]
+    ROUNDED = (0.8074, 0.0027, 0.0, 0.1535, 0.0, 0.0264, 0.0098)
+
+    def sidecar(self, *rows: tuple[str, str, str, list[str]], store_id: str = "OGS-00001") -> None:
+        folder = self.registry / store_id / "sidecars"
+        folder.mkdir(exist_ok=True)
+        lines = [["analysis_id", "assigned_ancestry", "gate_reason", *ancestry_estimates.COLUMNS]]
+        lines += [[analysis, assigned, gate, *shares] for analysis, assigned, gate, shares in rows]
+        (folder / "ancestry.tsv").write_text("".join("\t".join(x) + "\n" for x in lines), encoding="utf-8")
+
+    def table(self, *rows: list[str]) -> None:
+        folder = ancestry_estimates.directory_of_registry(self.registry)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / ancestry_estimates.ESTIMATES_FILE).write_text(
+            "".join("\t".join(x) + "\n" for x in [list(ancestry_estimates.ESTIMATES_COLUMNS), *rows]), encoding="utf-8")
+
+    def bundle(self, *ids: str, store_id: str = "OGS-00001", ancestry: str = "AFR") -> None:
+        write_bundle(self.registry, store_id, rows=[analysis_row(i, assigned_ancestry=ancestry) for i in ids])
+
+    def test_a_bundles_own_sound_shares_are_shown(self) -> None:
+        self.bundle("ok", "poor", "moved", "blank", "unlisted")
+        self.sidecar(("ok", "AFR", "ok", self.MIXED), ("poor", "AFR", "residual", self.MIXED),
+                     # Its Assigned Ancestry has been corrected since, so these may be another fit's.
+                     ("moved", "EUR", "ok", self.MIXED), ("blank", "AFR", "ok", [""] * 7),
+                     ("not-in-the-store", "AFR", "ok", self.MIXED))
+        self.build()
+        self.assertEqual(query(self.root, self.SHARES), [
+            ("OGS-00001:blank", *self.NONE), ("OGS-00001:moved", *self.NONE), ("OGS-00001:ok", *self.ROUNDED),
+            ("OGS-00001:poor", *self.NONE), ("OGS-00001:unlisted", *self.NONE)])
+
+    def test_the_table_serves_a_store_with_no_sidecar(self) -> None:
+        self.bundle("A1", "A2")
+        self.bundle("A1", store_id="OGS-00002")
+        # No group is dominant enough to assign, which is no fault of the fit.
+        self.table(["OGS-00001", "A1", "AFR", "margin", *self.MIXED])
+        self.build()
+        self.assertEqual(query(self.root, self.SHARES), [
+            ("OGS-00001:A1", *self.ROUNDED), ("OGS-00001:A2", *self.NONE), ("OGS-00002:A1", *self.NONE)])
+
+    def test_rows_that_do_not_fit_refuse_the_build_and_keep_the_served_version(self) -> None:
+        self.bundle("A1")
+        served = self.build().version
+        good = ["OGS-00001", "A1", "AFR", "ok", *self.MIXED]
+        for fault, rows in (
+            ("another Assigned Ancestry for .'A1'", [[*good[:2], "", *good[3:]]]),
+            ("OGS-00071.*does not hold", [["OGS-00071", *good[1:]]]),
+            ("'A9'.*not in the Store", [["OGS-00001", "A9", *good[2:]]]),
+            ("not a sound fit's", [[*good[:3], "residual", *good[4:]]]),
+            ("not parts of 1", [[*good[:4], "0.5", *good[5:]]]),
+            ("not parts of 1", [[*good[:4], "nan", *good[5:]]]),
+            ("could not convert", [[*good[:4], "", *good[5:]]]),
+            ("listed twice", [good, good]),
+            ("has 3 fields", [good[:3]]),
+        ):
+            with self.subTest(fault):
+                self.table(*rows)
+                with self.assertRaisesRegex(CatalogError, fault):
+                    self.build()
+                self.assertEqual((self.root / "catalog" / "current").resolve().name, served)
+
+    def test_a_store_in_both_places_refuses_the_build(self) -> None:
+        self.bundle("A1")
+        self.sidecar(("A1", "AFR", "residual", self.MIXED))  # Even one with nothing to show.
+        self.table(["OGS-00001", "A1", "AFR", "ok", *self.MIXED])
+        with self.assertRaisesRegex(CatalogError, "in its own sidecars/ancestry.tsv"):
+            self.build()
+
+    def test_a_header_that_is_wrong_refuses_the_build(self) -> None:
+        self.bundle("A1")
+        sidecar = self.registry / "OGS-00001" / "sidecars" / "ancestry.tsv"
+        self.sidecar(("A1", "AFR", "ok", self.MIXED))
+        good = sidecar.read_text(encoding="utf-8")
+        for fault, text in (("no column.*ancestry_prop_AFR", good.replace("prop_AFR", "prop_AFRICA")),
+                            ("named twice", good.replace("prop_AFR", "prop_AMR"))):
+            with self.subTest(fault), self.assertRaisesRegex(CatalogError, fault):
+                sidecar.write_text(text, encoding="utf-8")
+                self.build()
+        # One that recorded no proportions at all is no fault.
+        sidecar.write_text("analysis_id\tassigned_ancestry\nA1\tAFR\n", encoding="utf-8")
+        self.build()
+        self.assertEqual(query(self.root, self.SHARES), [("OGS-00001:A1", *self.NONE)])
+        sidecar.unlink()
+        self.table()
+        table = ancestry_estimates.directory_of_registry(self.registry) / ancestry_estimates.ESTIMATES_FILE
+        table.write_text("store_id\n", encoding="utf-8")
+        with self.assertRaisesRegex(CatalogError, "the header must be exactly"):
+            self.build()
+
+    def test_a_change_to_the_table_gives_a_new_version(self) -> None:
+        self.bundle("A1")
+        first = self.build().version
+        self.table(["OGS-00001", "A1", "AFR", "ok", *self.MIXED])
+        self.assertNotEqual(self.build().version, first)
+
+    def test_the_committed_estimates_fit_the_committed_bundles(self) -> None:
+        from opengwasdb.model import analyses as opengwasdb_analyses
+
+        committed = ancestry_estimates.load(ancestry_estimates.directory(paths.REPO_ROOT))
+        self.assertEqual({store: len(rows) for store, rows in committed.table.items()},
+                         {"OGS-00012": 1669, "OGS-00013": 1368, "OGS-00014": 1053, "OGS-00015": 241, "OGS-00016": 1691})
+        for store_id in sorted({"OGS-00006", "OGS-00011", *committed.table}):
+            bundle = paths.REPO_ROOT / "stores" / store_id
+            admitted, _ = release_bundle.partition_membership(opengwasdb_analyses.read_analyses(bundle / "analyses.tsv"))
+            assigned = {r["analysis_id"]: r.get("assigned_ancestry") or None for r in admitted}
+            found = committed.of_bundle(store_id, bundle, assigned)
+            for analysis_id, ancestry in assigned.items():
+                shares = found.get(analysis_id)
+                if shares and ancestry:
+                    top = ancestry_estimates.GROUPS[shares.index(max(shares))]
+                    self.assertEqual(top, ancestry, analysis_id)
+
+
+class CorrectionsTest(TempDirCase):
+    """What was checked, corrected and left out (#424)."""
+
+    def sidecar(self, name: str, header: str, *rows: str) -> None:
+        folder = self.registry / "OGS-00001" / "sidecars"
+        folder.mkdir(exist_ok=True)
+        (folder / name).write_text("\n".join([header, *rows]) + "\n", encoding="utf-8")
+
+    def corrections(self, entries: Any) -> None:
+        path = self.registry / "OGS-00001" / "validation.yaml"
+        record = yaml.safe_load(path.read_text(encoding="utf-8"))
+        record["effect_scale_corrections"] = entries
+        path.write_text(yaml.safe_dump(record), encoding="utf-8")
+
+    def test_repairs_and_published_corrections_are_given_once_in_order(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row(a) for a in ("A1", "A2", "A3")])
+        self.sidecar("source_repairs.tsv", "analysis_id\trepair\tfault\toriginal_sha256\tsha256\tparameters",
+                     f"A1\tlinear_0_1\tlinear_0_1\t{'0' * 64}\t{'a' * 64}\t{{\"case_fraction\":0.25}}",
+                     f"A2\treverse_effects\teffects_for_the_other_allele\t{'0' * 64}\t{'a' * 64}\t")
+        self.corrections([
+            {"release_id": "R2", "rescaled": [{"analysis_id": "A1", "basis": "linear_0_1"},
+                                              {"analysis_id": "A2", "basis": "correct_sd"}]},
+            {"release_id": "R3", "rescaled": [{"analysis_id": "A2", "basis": "undo_estimate"},
+                                              {"analysis_id": "gone", "basis": "undo_sd"}]}])
+        # A reviewed table is not a published correction.
+        (self.registry / "OGS-00001" / "corrections").mkdir()
+        (self.registry / "OGS-00001" / "corrections" / "t.tsv").write_text("analysis_id\tbasis\nA3\tundo_sd\n", encoding="utf-8")
+        self.build()
+        self.assertEqual(query(self.root, "SELECT analysis_id, corrections FROM listed_analyses ORDER BY id"), [
+            ("A1", "linear_0_1"), ("A2", "reverse_effects correct_sd undo_estimate"), ("A3", None)])
+
+    def test_a_malformed_record_of_corrections_refuses_the_store(self) -> None:
+        for entries, fault in (("none", "not a list"), ([{"rescaled": [{"analysis_id": "A1"}]}], "without an analysis_id"),
+                               ([{"rescaled": [{"analysis_id": "A1", "basis": ""}]}], "a known basis"),
+                               ([{"rescaled": [{"analysis_id": "A1", "basis": ["undo_sd"]}]}], "a known basis"),
+                               ([{"rescaled": 7}], "not a list"), ([{"rescaled": False}], "not a list")):
+            write_bundle(self.registry, "OGS-00001")
+            write_bundle(self.registry, "OGS-00002")
+            self.corrections(entries)
+            self.build()
+            bad, good = query(self.root, "SELECT decision, reason FROM selection ORDER BY store_id")
+            self.assertEqual((bad[0], good[0]), ("refused", "listed"))
+            self.assertIn(fault, bad[1])
+
+    def test_a_row_an_increment_published_after_a_correction_is_its_own(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("kept"), analysis_row("replaced")])
+        entries = [{"release_id": r, "rescaled": [{"analysis_id": a, "basis": basis} for a in ("kept", "replaced")]}
+                   for r, basis in (("R2", "divide_sd"), ("R4", "labels_only"))]
+        self.corrections(entries)
+        # R2 was published before the Store's one increment, R4 after it.
+        with mock.patch("ogstores.increment.correction_placements", return_value=([], list(zip(entries, (0, 1))))), \
+                mock.patch("ogstores.increment.row_publications", return_value={"replaced": 1}):
+            self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_id, corrections, effect_scale_note FROM listed_analyses ORDER BY id"),
+            [("kept", "divide_sd labels_only", "per SD, estimated from the study's SEs"), ("replaced", "labels_only", None)])
+
+    def test_a_source_on_grch37_is_named_whoever_lifted_it(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[
+            analysis_row("A1", source_genome_build="GRCh37"), analysis_row("A2", source_genome_build="GRCh38"),
+            analysis_row("A3", source_genome_build="GRCh38"), analysis_row("A4", source_genome_build="hg19")])
+        header = "\t".join(release_bundle.SOURCE_LIFTS_COLUMNS)
+        sums = ["0" * 64, "a" * 64, "1" * 64, "2" * 64, "3" * 64]
+        self.sidecar("source_lifts.tsv", header, "\t".join(["A3", *sums, "converter 1", "10", "0", "{}", "4" * 64]))
+        self.build()
+        self.assertEqual(query(self.root, "SELECT analysis_id, lifted_from FROM analyses ORDER BY id"),
+                         [("A1", "GRCh37"), ("A2", None), ("A3", "GRCh37"), ("A4", "GRCh37")])
+
+    def test_the_checks_are_the_built_stores(self) -> None:
+        columns = ("eaf_orientation", "effect_consistency", "effect_consistency_reason", "completion_median_pearson_r")
+        write_bundle(self.registry, "OGS-00001")
+        write_store_analyses(self.root, "OGS-00001", [
+            dict(zip(("analysis_id", *columns), ("A1", "passed", "skipped", "too_few_rows", "0.98"))),
+            dict(zip(("analysis_id", *columns), ("A2", "unverified", "passed", "", "")))], columns=columns)
+        self.build()
+        self.assertEqual(query(self.root, f"SELECT {', '.join(columns)} FROM analyses ORDER BY id"),
+                         [("passed", "skipped", "too_few_rows", 0.98), ("unverified", "passed", None, None)])
+
+    def test_the_analyses_left_out_are_counted_by_reason(self) -> None:
+        out = [analysis_row(a, exclude_from_build="true") for a in ("X1", "X2", "X3")]
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), *out])
+        write_bundle(self.registry, "OGS-00002")
+        self.sidecar("exclusions.tsv", "analysis_id\treason", "X1\torientation_failure", "X2\tmis_scaled_z", "X3\tmis_scaled_z",
+                     "A1\torientation_failure")  # since admitted
+        self.build()
+        self.assertEqual(query(self.root, "SELECT * FROM exclusions ORDER BY reason"),
+                         [("OGS-00001", "mis_scaled_z", 2), ("OGS-00001", "orientation_failure", 1)])
+        for lines in (("analysis_id\treason", "X1\tmis_scaled_z", "X1\tmis_scaled_z"), ("analysis_id\tcategory",),
+                      ("analysis_id\treason\treason", "X1\ta\tb"), ("analysis_id\treason", "X1\t" + "x" * 200_000)):
+            with self.subTest(lines[0]):
+                self.sidecar("exclusions.tsv", *lines)
+                self.build()
+                self.assertEqual(query(self.root, "SELECT store_id, decision FROM selection ORDER BY store_id"),
+                                 [("OGS-00001", "refused"), ("OGS-00002", "listed")])
+
+
+class HitCountTest(TempDirCase):
+    def test_the_hit_and_imputed_counts_are_the_built_stores(self) -> None:
+        columns = ("n_hits_5e8", "n_hits_5e6", "n_hits_5e4", "completion_n_imputed_total")
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "n_hits_5e8": "0", "n_hits_5e6": "3", "n_hits_5e4": "40",
+             "completion_n_imputed_total": "9"},
+            {"analysis_id": "A2", "n_hits_5e8": "1", "n_hits_5e6": "2", "n_hits_5e4": "3",
+             "completion_n_imputed_total": ""}], columns=columns)
+        self.build()
+        self.assertEqual(query(self.root, f"SELECT {', '.join(columns)} FROM analyses ORDER BY id"),
+                         [(0, 3, 40, 9), (1, 2, 3, None)])
+
+
+class BuiltStoreCase(TempDirCase):
+    """A small built Hybrid, and what `pixi run silhouettes` and the Catalog make of it (#424)."""
+
+    ROWS = "SELECT id, bins FROM silhouettes ORDER BY id"
+    LEADS = "SELECT id, leads FROM silhouettes ORDER BY id"
+
+    def store(self, **manifest: Any) -> Path:
+        """A built Hybrid with a Dense component: its overflow and its panel rows interleave on one axis."""
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
+        store = write_store_analyses(
+            # Not in the order of `analysis_index`, which alone places a row.
+            self.root, "OGS-00001", [{"analysis_id": a, "analysis_index": i, "n_hits_5e4": n, "n_loci_5e8": loci,
+                                      "completion_n_imputed_total": imputed}
+                                     for i, a, n, loci, imputed in ((2, "A3", 2, "", ""), (0, "A1", 4, 2, 1), (1, "A2", 0, 0, 0))],
+            columns=("analysis_index", "completion_n_imputed_total", "n_loci_5e8", "n_hits_5e4")).parent
+        (store / "manifest.json").write_text(json.dumps({
+            "release_id": "OGS-00001", "primary_layout": "hybrid", "association_coverage": "gwas",
+            "reference_assembly": "GRCh38", "format_version": "0.4.0",
+            "clumps": {"tier": "p_5e_08", "configuration": "default"},
+            "provenance": {"completion": {"ld_panel_id": "OGL-00007"}}, **manifest}), encoding="utf-8")
+        # Chromosome 1 at 1, 6,000,000 and 6,000,001; 2 at 5; X at 7; Y at 9, which is not drawn.
+        np.save(store / "variant_position.npy", np.array([1, 6_000_000, 6_000_001, 5, 7, 9], dtype=np.uint32))
+        np.save(store / "variant_position_chromosomes.npy", np.array([b"1", b"2", b"X", b"Y"]))
+        np.save(store / "variant_position_chromosome_offsets.npy", np.array([0, 3, 4, 5, 6]))
+        self.tier(store, [0, 2, 2, 3], [0, 1, 5], [-4.0, 5.6, 30.0])
+        (store / "dense").mkdir(exist_ok=True)
+        np.save(store / "dense" / "dense_to_shared.npy", np.array([2, 3, 4]))
+        self.tier(store / "dense", [0, 2, 2, 3], [0, 2, 1], [6.0, 60.0, -3.6])
+        # The strict tier: A1's rows are X's and chromosome 1's second slice in the Dense Component, then one
+        # in the overflow that leads itself, as its third row. A3 is not clumped.
+        self.clumps(store / "dense", [0, 2, 2, 2], [0, 2], [2, 1])
+        self.clumps(store, [0, 1, 1, 2], [1, 5], [2, -2])
+        # Z itself: A1 holds two of the panel's three variants and three of four overflow rows, one of them imputed.
+        gone = make_silhouettes.MISSING_Z
+        zarr.open_group(store / "dense" / "data.zarr", mode="a").create_array(
+            "z", data=np.array([[60, 0, gone], [600, gone, -36], [gone, gone, 1]], dtype=np.int16), chunks=(2, 2), overwrite=True)
+        none = imputation.R2_NONE
+        self.scores(store / "dense", [[none, none, none], [127, none, none], [none, none, none]], [0.3, 0.995, np.nan])
+        ragged = zarr.open_group(store / "data.zarr", mode="a").create_group("ragged", overwrite=True)
+        ragged.create_array("offsets", data=np.array([0, 4, 4, 5], dtype=np.int64))
+        ragged.create_array("z", data=np.array([-40, 56, gone, 2, 300], dtype=np.int16), chunks=(2,))
+        return store
+
+    @staticmethod
+    def scores(component: Path, codes: list, frequency: list[float], group: str = "") -> None:
+        plane = zarr.open_group(component / "data.zarr", mode="a").require_group(group) if group else zarr.open_group(component / "data.zarr", mode="a")
+        plane.create_array("r2_pred", data=np.array(codes, dtype=np.uint8), chunks=(2,) * np.ndim(codes),
+                           fill_value=imputation.R2_NONE, overwrite=True)
+        plane.create_array("eaf_reference", data=np.array(frequency, dtype=np.float32), overwrite=True)
+
+    @staticmethod
+    def clumps(component: Path, offsets: list[int], variants: list[int], lead: list[int]) -> None:
+        group = zarr.open_group(component / "data.zarr", mode="a").create_group("top_hits/p_5e_08", overwrite=True)
+        group.create_array("analysis_offsets", data=np.array(offsets, dtype=np.uint64))
+        group.create_array("variant_index", data=np.array(variants, dtype=np.uint32))
+        group.create_array("clumps/default/lead", data=np.array(lead, dtype=np.int32))
+
+    @staticmethod
+    def tier(component: Path, offsets: list[int], variants: list[int], z: list[float]) -> None:
+        group = zarr.open_group(component / "data.zarr", mode="a").create_group("top_hits/p_5e_04", overwrite=True)
+        for name, values in (("analysis_offsets", np.array(offsets, dtype=np.uint64)),
+                             ("variant_index", np.array(variants, dtype=np.uint32)),
+                             ("z", np.array(z, dtype=np.float32))):
+            group.create_array(name, data=values)
+
+    def make(self, *args: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = make_silhouettes.main(
+                ["--registry", str(self.registry), "--artifact-root", str(self.root), *args])
+        return code, out.getvalue()
+
+    def rows(self, sql: str = ROWS) -> dict[str, dict[int, int]]:
+        found = {}
+        for analysis, blob in query(self.root, sql):
+            held = zlib.decompress(blob)
+            self.assertEqual(len(held), silhouettes.N_BINS)
+            found[analysis] = {i: v for i, v in enumerate(held) if v}
+        return found
+
+
+class SilhouetteTest(BuiltStoreCase):
+    """Manhattan silhouettes, read from a built Store's Top Hits and carried by the Catalog (#424)."""
+
+    def test_each_slice_holds_its_strongest_association_from_both_components(self) -> None:
+        self.store()
+        self.assertEqual(self.make()[0], 0)
+        self.build()
+        x = silhouettes.N_BINS - silhouettes.BINS_OF["X"]
+        two = silhouettes.BINS_OF["1"]
+        # -log10 P of |z| 5.6, 6, 60 and 3.6: 7.669, 8.704, 783.8 and 3.498.
+        self.assertEqual(self.rows(), {
+            "OGS-00001:A1": {0: round(7.669 * 6), 1: round(8.704 * 6), x: round((10 + 10 * math.log10(78.38)) * 6)},
+            "OGS-00001:A2": {},
+            "OGS-00001:A3": {two: round(3.498 * 6)},
+        })
+        # A1's leads: X's row in the Dense Component, and the overflow's, which follows the Dense rows.
+        self.assertEqual(self.rows(self.LEADS), {"OGS-00001:A1": {0: 1, x: 1}, "OGS-00001:A2": {}, "OGS-00001:A3": {}})
+
+    def test_observed_associations_are_those_held_less_the_imputed(self) -> None:
+        self.store()
+        self.build()
+        counts = "SELECT analysis_id, n_observed FROM analyses ORDER BY 1"
+        self.assertEqual(query(self.root, counts), [("A1", None), ("A2", None), ("A3", None)])
+        for band in (make_silhouettes.BAND_ROWS, 2):  # in one band, and with an Analysis's rows over three
+            with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
+                self.assertEqual(self.make("--force")[0], 0)
+            self.build()
+            self.assertEqual(query(self.root, counts), [("A1", 4), ("A2", 1), ("A3", 3)])
+        self.assertEqual(query(self.root, "SELECT completion_panel FROM stores"), [("OGL-00007",)])
+
+    def test_a_store_that_holds_fewer_associations_than_it_imputed_is_refused(self) -> None:
+        store = self.store()
+        zarr.open_group(store / "data.zarr", mode="a")["ragged/z"][:] = make_silhouettes.MISSING_Z
+        zarr.open_group(store / "dense" / "data.zarr", mode="a")["z"][:] = make_silhouettes.MISSING_Z
+        self.assertIn("completion_n_imputed_total", self.make()[1])
+
+    def test_a_z_that_lost_a_part_or_does_not_fit_its_offsets_is_refused(self) -> None:
+        store = self.store()
+        shutil.rmtree(store / "data.zarr" / "ragged" / "z" / "c" / "1", ignore_errors=True)
+        (store / "data.zarr" / "ragged" / "z" / "c" / "1").unlink(missing_ok=True)
+        self.assertIn("part of its Z is lost", self.make()[1])
+        store = self.store()
+        zarr.open_group(store / "data.zarr", mode="a")["ragged/offsets"][:] = [1, 4, 4, 5]
+        self.assertIn("offsets do not fit", self.make()[1])
+
+    def test_a_panel_recorded_by_its_digest_alone_names_no_row(self) -> None:
+        self.store(provenance={"completion": {"ld_panel_id": "sha256:0123"}})
+        self.build()
+        self.assertEqual(query(self.root, "SELECT completion_panel FROM stores"), [(None,)])
+
+    def test_clumps_the_store_does_not_declare_are_not_read(self) -> None:
+        self.store(clumps=None)
+        self.assertEqual(self.make()[0], 0)
+        self.build()
+        self.assertEqual(self.rows(self.LEADS), {"OGS-00001:A1": {}, "OGS-00001:A2": {}, "OGS-00001:A3": {}})
+        self.assertTrue(self.rows()["OGS-00001:A1"])
+
+    def test_the_layout_says_how_to_draw_the_rows(self) -> None:
+        self.build()
+        told = json.loads(query(self.root, "SELECT value FROM catalog_meta WHERE key = 'silhouette_layout'")[0][0])
+        self.assertEqual(sum(n for _, n in told["chromosomes"]), silhouettes.N_BINS)
+
+    def test_a_store_written_since_has_none_until_they_are_made_again(self) -> None:
+        store = self.store()
+        self.make()
+        first = self.build().version
+        self.assertIn("up to date", self.make()[1])
+        manifest = json.loads((store / "manifest.json").read_text())
+        (store / "manifest.json").write_text(json.dumps({**manifest, "created_at": "later"}), encoding="utf-8")
+        self.assertNotEqual(self.build().version, first)
+        self.assertEqual(self.rows(), {})
+        self.make()
+        self.build()
+        self.assertEqual(len(self.rows()), 3)
+        # Rebuilding the Top-Hit Index in place recounts `analyses.tsv` and leaves the manifest.
+        (store / "analyses.tsv").write_text((store / "analyses.tsv").read_text() + "\n", encoding="utf-8")
+        self.build()
+        self.assertEqual(self.rows(), {})
+
+    def test_a_later_release_on_disk_gives_the_registered_one_none(self) -> None:
+        self.store(release_id="OGS-00001-later")
+        self.make()
+        self.build()
+        self.assertEqual(self.rows(), {})
+
+    def test_a_cis_store_has_counts_alone_and_unbuilt_and_older_ones_nothing(self) -> None:
+        store = self.store(association_coverage="cis")
+        write_bundle(self.registry, "OGS-00002")
+        code, said = self.make()
+        self.assertEqual((code, "OGS-00002: not built here" in said), (0, True))
+        self.build()
+        self.assertEqual(self.rows(), {})
+        self.assertEqual(query(self.root, "SELECT SUM(n_observed) FROM analyses"), [(8,)])
+        silhouettes.path_of(self.root, "OGS-00001").unlink()
+        manifest = json.loads((store / "manifest.json").read_text())
+        (store / "manifest.json").write_text(json.dumps(
+            {**manifest, "association_coverage": "gwas", "format_version": "0.3.2"}), encoding="utf-8")
+        self.assertIn("format before 0.4.0", self.make()[1])
+        self.assertFalse(silhouettes.path_of(self.root, "OGS-00001").exists())
+
+    def test_what_cannot_be_read_fails_and_writes_nothing(self) -> None:
+        store = self.store(reference_assembly="GRCh37")
+        self.assertEqual(self.make()[0], 1)
+        shutil.rmtree(store)
+        store = self.store()
+        # What Zarr reads for a lost chunk of `z`, and of `variant_index`.
+        for variants, z in (([0, 1, 5], [-4.0, 0.0, 30.0]), ([0, 0, 5], [-4.0, 5.0, 30.0])):
+            self.tier(store, [0, 2, 2, 3], variants, z)
+            code, said = self.make()
+            self.assertEqual((code, "no Top Hits" in said), (1, True))
+        # A tier with fewer hits than `analyses.tsv` counts.
+        self.tier(store, [0, 1, 1, 2], [0, 5], [-4.0, 30.0])
+        self.assertIn("n_hits_5e4", self.make()[1])
+        # A lost chunk of `analysis_offsets`, and rows past the last offset.
+        self.tier(store, [0, 0, 0, 0], [0, 1, 5], [-4.0, 5.0, 30.0])
+        self.assertIn("offsets do not count", self.make()[1])
+        self.tier(store, [0, 2, 2, 3], [0, 1, 5, 5], [-4.0, 5.0, 30.0, 40.0])
+        self.assertIn("offsets do not count", self.make()[1])
+        self.assertEqual(self.make("--store", str(self.root / "OGS-00001"))[0], 1)
+        self.tier(store, [0, 2, 2, 3], [0, 1, 5], [-4.0, 5.0, 30.0])
+        self.tier(store, [0, 2, 2, 3], [0, 1, 5], [-4.0, 5.6, 30.0])
+        # Clumps that are not those `analyses.tsv` counts, then a lead where no Top Hit is as strong.
+        self.clumps(store, [0, 1, 1, 2], [1, 5], [0, -2])
+        self.assertIn("n_loci_5e8", self.make()[1])
+        self.clumps(store, [0, 1, 1, 2], [3, 5], [2, -2])
+        self.assertIn("no Top Hit does", self.make()[1])
+        self.clumps(store, [0, 1, 1, 2], [1, 5], [2, -2])
+        whole = (store / "analyses.tsv").read_text()
+        (store / "analyses.tsv").write_text(whole.rstrip("\n").rpartition("\t")[0] + "\n", encoding="utf-8")
+        self.assertIn("OGS-00001: silhouettes failed", self.make()[1])
+        (store / "analyses.tsv").write_text(whole, encoding="utf-8")
+        (store / "variant_position.npy").unlink()
+        self.assertEqual(self.make()[0], 1)
+        self.assertFalse(silhouettes.path_of(self.root, "OGS-00001").exists())
+
+    def test_a_staged_run_never_writes_through_a_link(self) -> None:
+        self.store()
+        served = self.tmp / "served"
+        served.mkdir()
+        (self.root / "catalog").symlink_to(served)
+        with unittest.mock.patch.object(paths, "staged_roots", return_value=(self.root, self.registry)):
+            code, said = self.make("--stage")
+        self.assertEqual((code, "refused" in said, list(served.iterdir())), (1, True, []))
+
+    def test_a_file_without_every_part_is_out_of_date(self) -> None:
+        self.store()
+        self.make()
+        path = silhouettes.path_of(self.root, "OGS-00001")
+        with np.load(path) as held:
+            parts = {name: held[name] for name in held.files if name != "observed"}
+        np.savez_compressed(path, **parts)
+        self.build()
+        self.assertEqual(self.rows(), {})
+        self.assertNotIn("silhouettes up to date", self.make()[1])
+
+    def test_an_unrelated_file_is_refused(self) -> None:
+        unrelated = io.BytesIO()
+        np.savez_compressed(unrelated, other=np.zeros(3))
+        with self.assertRaisesRegex(ValueError, "not a silhouettes file"):
+            silhouettes.current(unrelated.getvalue(), b"", b"")
+
+    def test_a_damaged_file_refuses_the_build(self) -> None:
+        self.store()
+        self.make()
+        path = silhouettes.path_of(self.root, "OGS-00001")
+        path.write_bytes(path.read_bytes()[:200])
+        with self.assertRaisesRegex(CatalogError, "not a silhouettes file"):
+            self.build()
+        self.make()
+        self.build()
+        self.assertEqual(len(self.rows()), 3)
+
+
+class ImputationTest(BuiltStoreCase):
+    """`r2_pred` by the panel's minor allele frequency, read from a built Store and carried by the Catalog (#424)."""
+
+    QUALITY = "SELECT id, maf_from, maf_to, n, r2_mean, r2_p5, r2_p25, r2_p50, r2_p75, r2_p95 FROM imputation_quality ORDER BY 1, 2"
+
+    def imputed(self, *counts: int) -> None:
+        path = self.root / "OGS-00001" / "store.opengwasdb" / "analyses.tsv"
+        rows = list(csv.DictReader(io.StringIO(path.read_text()), delimiter="\t"))
+        for row in rows:
+            row["completion_n_imputed_total"] = str(counts[int(row["analysis_index"])])
+        text = io.StringIO()
+        writer = csv.DictWriter(text, rows[0].keys(), delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+        path.write_text(text.getvalue(), encoding="utf-8")
+
+    def test_a_hybrids_scores_are_summarised_by_the_minor_allele_of_its_panel(self) -> None:
+        self.store()
+        self.assertEqual(self.make()[0], 0)
+        self.build()
+        # A1's one imputed association: a panel frequency of 0.995, so 0.005 for the minor allele.
+        expected = [("OGS-00001:A1", 0.005, 0.01, 1, *[0.5] * 6)]
+        self.assertEqual(query(self.root, self.QUALITY), expected)
+        # A large plane is read by processes, to the same end.
+        imputation.path_of(self.root, "OGS-00001").unlink()
+        with mock.patch.object(make_silhouettes, "LARGE_PLANE", 0):
+            self.make("--workers", "2")
+        self.build()
+        self.assertEqual(query(self.root, self.QUALITY), expected)
+
+    def test_a_ragged_stores_scores_follow_its_offsets(self) -> None:
+        store = self.store(primary_layout="ragged")
+        group = zarr.open_group(store / "data.zarr", mode="a")["ragged"]
+        group.create_array("variant_index", data=np.array([0, 1, 2, 3, 0], dtype=np.int32), chunks=(2,))
+        none = imputation.R2_NONE
+        self.scores(store, [254, none, 1, 127, 254], [0.3, 0.3, 0.25, 0.0005], "ragged")
+        self.imputed(3, 0, 1)
+        for variants in ([0, 1, 1, 3, 0], [-1, 1, 2, 3, 0], [0, 1, 2, 4, 0]):
+            group["variant_index"][:] = variants
+            for band in (make_silhouettes.BAND_ROWS, 2):  # the first is out of order within a band of 2, and then across two
+                with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
+                    self.assertIn("out of order, or not on its axis", self.make("--force")[1])
+        group["variant_index"][:] = [0, 1, 2, 3, 0]
+        for band in (make_silhouettes.BAND_ROWS, 2):
+            with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
+                self.make("--force")
+            self.build()
+            self.assertEqual(query(self.root, self.QUALITY), [
+                ("OGS-00001:A1", 0.0, 0.001, 1, *[0.5] * 6),
+                ("OGS-00001:A1", 0.2, 0.5, 2, 0.502, 0.0039, 0.0039, 0.0039, 1.0, 1.0),
+                ("OGS-00001:A3", 0.2, 0.5, 1, *[1.0] * 6)])
+
+    def test_scores_that_do_not_fit_the_store_are_refused_and_leave_its_silhouettes(self) -> None:
+        store, none = self.store(), imputation.R2_NONE
+        for codes, frequency, fault in (
+                ([[none] * 3] * 3, [0.3, 0.3, 0.3], "completion_n_imputed_total"),
+                ([[127, none, none], [none] * 3, [none] * 3], [np.nan, 0.3, 0.3], "no panel frequency"),
+                ([[127, none, none], [none] * 3, [none] * 3], [0, 0.3, 0.3], "no panel frequency"),
+                ([[0, none, none], [none] * 3, [none] * 3], [0.3, 0.3, 0.3], "a score of 0"),
+                ([[127, none, none], [none] * 3], [0.3, 0.3, 0.3], "its r2_pred is")):
+            with self.subTest(fault):
+                self.scores(store / "dense", codes, frequency)
+                code, said = self.make("--force")
+                self.assertEqual((code, fault in said, "silhouettes read for 3" in said), (1, True, True))
+        shutil.rmtree(store / "dense" / "data.zarr" / "r2_pred")
+        self.assertIn("no r2_pred", self.make()[1])
+        self.build()
+        self.assertEqual((query(self.root, self.QUALITY), len(self.rows())), ([], 3))
+
+    def test_a_store_with_nothing_imputed_has_no_file(self) -> None:
+        self.store()
+        self.imputed(0, 0, 0)
+        code, said = self.make()
+        self.assertEqual((code, "nothing was imputed" in said), (0, True))
+        self.assertFalse(imputation.path_of(self.root, "OGS-00001").exists())
+
+    def test_summaries_are_the_store_on_disks_and_a_damaged_file_refuses_the_build(self) -> None:
+        store = self.store()
+        self.make()
+        first = self.build().version
+        path = imputation.path_of(self.root, "OGS-00001")
+        whole = path.read_bytes()
+        array = io.BytesIO()
+        np.save(array, np.zeros(3))
+        for damaged in (whole[:200], array.getvalue()):
+            path.write_bytes(damaged)
+            with self.assertRaisesRegex(CatalogError, "not an imputation file"):
+                self.build()
+        path.unlink()
+        self.assertNotEqual(self.build().version, first)
+        path.write_bytes(whole)
+        self.assertEqual(self.build().version, first)
+        (store / "analyses.tsv").write_text((store / "analyses.tsv").read_text() + "\n", encoding="utf-8")
+        self.build()
+        self.assertEqual(query(self.root, self.QUALITY), [])
+
+    def test_bands_start_at_their_edge_and_take_either_allele(self) -> None:
+        frequency = np.array([0, 0.0005, 0.001, 0.999, 0.02, 0.5, 0.9, 1, np.nan, 1.5])
+        self.assertEqual(imputation.band_of(frequency).tolist(), [9, 0, 1, 1, 5, 8, 7, 9, 9, 9])
+
+    def test_a_percentile_is_the_least_score_that_share_do_not_pass(self) -> None:
+        counts = np.zeros((1, imputation.N_BANDS, imputation.R2_NONE), dtype=np.int64)
+        counts[0, 3, 1:101] = 1
+        found = imputation.summarise(["A1"], counts)
+        self.assertEqual(found.percentiles[0, 3].tolist(), [5, 25, 50, 75, 95])
+        self.assertAlmostEqual(found.mean[0, 3], 50.5 / 254)
+        self.assertEqual((found.n[0].tolist().count(0), found.mean[0, 0]), (8, 0))
+
+
 class ToleratedLegacyIdTest(TempDirCase):
     """`check()` tolerates ':' in the analysis_id of two legacy releases (#319); the catalog does not."""
 
@@ -2186,6 +2796,18 @@ class RegistryCommitTest(TempDirCase):
         folder.mkdir(parents=True)
         (folder / years.STUDIES_FILE).write_text("\t".join(years.STUDIES_COLUMNS) + "\n", encoding="utf-8")
         with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes(.|\n)*years"):
+            self.build()
+
+    def test_uncommitted_changes_in_the_ancestry_estimates_refuse_the_build(self) -> None:
+        write_bundle(self.registry, "OGS-00001")
+        self.git("init", "-q")
+        self.git("add", "stores", "resources")
+        self.git("commit", "-q", "-m", "registry")
+        folder = ancestry_estimates.directory_of_registry(self.registry)
+        folder.mkdir(parents=True)
+        (folder / ancestry_estimates.ESTIMATES_FILE).write_text(
+            "\t".join(ancestry_estimates.ESTIMATES_COLUMNS) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(catalog_build.CatalogError, "uncommitted changes(.|\n)*ancestry"):
             self.build()
 
     def test_uncommitted_changes_in_the_licence_tables_refuse_the_build(self) -> None:

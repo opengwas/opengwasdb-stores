@@ -71,3 +71,7 @@ are the source's own. Treat fine-mapping there with care.
 The build needs opengwasdb v0.59.0 or later, for `--indel-references`. Resolution needs an
 engine whose `resolve-analyses` reads a multi-base substitution in a lifted `.esi`:
 25,764 of these SNPs are spelt that way.
+
+The Store was resolved and built with v0.59.2. `pixi.lock` on `main` can name an older engine,
+because a move of the pin has its own review. To run any of this again, use a checkout whose
+lock names v0.59.2 or later: commit `cd3ca87c` of this repository has one.

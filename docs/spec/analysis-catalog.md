@@ -32,6 +32,8 @@ pixi run catalog [--registry stores] [--artifact-root PATH] [--stage]
   Tables beside it (`resources/annotations/licences/`, #647), have uncommitted
   or untracked changes, because the commit it records would then be false. A registry that is not a git repository (a test
   fixture) records a `NULL` commit.
+- Run `pixi run silhouettes` first: it reads only Stores that changed since, some minutes for a large one. It takes
+  `--stage` for a staged Artifact Root, as below.
 - Run it on the host after a merge to `main`, from a dedicated clean checkout of
   `origin/main`, not a shared working checkout. It prints each registered Store
   Release's decision, the version, and whether it published, moved `current`, or
@@ -199,7 +201,7 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `effect_consistency_median_abs_delta`, `effect_consistency_median_delta`,
   `effect_consistency_n`): they are all present on a Store built since #510 and all
   absent on one built before, `format_version` does not move, and the catalog
-  carries none of them, nor the scan counts opengwasdb ADR 0124 added beside
+  carries the first two only (#424), none of the scan counts opengwasdb ADR 0124 added beside
   them; of that ADR's columns it carries `se_from_p_value` only, below. A Store that recorded `refused` fails `validate`
   (`effect_consistency.evidence`) and is never registered, so no catalog row
   says it. `p_value_test` is a bundle column, not a Store one, and is not served.
@@ -245,6 +247,10 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   opengwasdb ADR 0128). NULL is not known, never `additive` or `direct`, and no listing or
   count leaves an Analysis out for them. `outcome_type` is NULL for `source_units`, which may
   be a yes/no trait analysed as 0/1.
+  `n_hits_5e8`, `n_hits_5e6` and `n_hits_5e4` (`INTEGER`) are every association at
+  or below each threshold, imputed ones included and unclumped, beside `n_loci_5e8`,
+  which clumps observed associations alone. `completion_n_imputed_total` (`INTEGER`)
+  is the associations Reference Completion filled in, NULL in an Observed-Only Store.
   Stores built before any of these leave it NULL. An Observed-Only Store has no completion
   measurements, and older Stores may lack `observed_maf_floor` or either clump
   count column. A missing Store table, column, row or empty cell is `NULL`,
@@ -321,9 +327,58 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `pixi run publication-years` adds those. For a listed or placeholder Store, a study
   row whose Analysis is not in it or a release row that fits none of its Analyses
   refuses the build; so does a row of a Store the registry does not hold. The tables are version inputs, and uncommitted changes refuse it too.
+  `ancestry_prop_AFR`, `_AMR`, `_EAS`, `_EUR`, `_MID`, `_NAF` and `_SAS` (#424) are the
+  shares of ancestry that ancestry assignment fitted the Analysis's allele frequencies as
+  (`analysis_catalog.ancestry_estimates`). They total 1, to rounding, or are all `NULL`. They are not
+  shares of participants (`assigned_ancestry_share` is), and a small one can be error in the fit. They come from
+  the bundle's `sidecars/ancestry.tsv`, or, where a bundle has none, from
+  `<registry>/../resources/annotations/ancestry/estimates.tsv`. They are `NULL` where no frequencies were
+  fitted, where the fit failed a gate that says it is unsound, and where the sidecar's Assigned Ancestry is not
+  the manifest's. For a listed or placeholder Store, rows in both places, or a table row whose Analysis or Store has gone or whose Assigned Ancestry has changed,
+  refuses the build. The table is a version input, and uncommitted changes refuse it too.
+  `corrections` (#424) is the codes of what was corrected in the Analysis, space-separated
+  (`analysis_catalog.corrections`): the repair of its source file (`sidecars/source_repairs.tsv`), then the basis
+  of each published effect-scale correction, oldest first (the Validation Record's `effect_scale_corrections`). A
+  row an Increment published after a correction is its own, so that correction is not listed for it, nor does it
+  give its `effect_scale_note` (`ogstores.bundle.governing_rescales`). A
+  reviewed table under `corrections/` is not read, as it may not be published yet. `lifted_from` is `GRCh37` where
+  the source gave its positions on that build, by the manifest's `source_assembly`, else its `source_genome_build`, or a row of
+  `sidecars/source_lifts.tsv`. `NULL` in either says that none is recorded, not that the source had no fault.
+  `eaf_orientation`, `effect_consistency`, `effect_consistency_reason` and `completion_median_pearson_r` are the
+  built Store's own (opengwasdb store-format §9.1, §9.2, §7a). `unverified` and `skipped` are checks that could not be
+  made, and are never to be shown as passes. The last is how well Reference Completion's model fits the observed
+  Z-scores it was fitted to, not its accuracy on variants it has not seen.
   Build internals
   (`source_file`, checksums, `inclusion_reason`, `exclude_from_build`,
   `analysis_index`) are not carried.
+- **`exclusions`** (#424): `store_id`, `reason`, `n_analyses`: how many Analyses each listed Store left out, by the
+  reason its `sidecars/exclusions.tsv` gives. Only Analyses the manifest excludes are counted. A Store with no such sidecar has no row, which does not say that it
+  left none out.
+- **`imputation_quality`** (#424): `id`, `maf_from`, `maf_to`, `n`, `r2_mean`, `r2_p5`, `r2_p25`, `r2_p50`, `r2_p75`,
+  `r2_p95`: an Analysis's imputed associations in one band of the LD Reference Panel's minor allele frequency
+  (`analysis_catalog.imputation`), a row for each band that has any, with the mean and percentiles of their
+  `r2_pred` Scores. A score is predicted from the panel, not tested on measured values. `pixi run silhouettes`
+  reads the whole `r2_pred` plane into `<artifact-root>/catalog/silhouettes/<store_id>.imputation.npz`, on the terms of
+  the silhouettes file below, and refuses a Store whose scores are not as many as its `completion_n_imputed_total`.
+  A Store that counts nothing imputed has no file and no row.
+- **`silhouettes`** (#424): `id`, `bins`, `leads`: an Analysis's Manhattan silhouette, one
+  byte for each 6 Mb slice of chromosomes 1 to 22 and X (GRCh38), each column zlib-compressed.
+  `catalog_meta`'s `silhouette_layout` (JSON) gives the slices of each chromosome
+  and how a byte maps to a height (`analysis_catalog.silhouettes`). A byte of `bins` is the
+  strongest association in its slice, observed or imputed; 0 is none at
+  P ≤ 5e-4, or none held there. A byte of `leads` is how many Clump Leads (P ≤ 5e-8, observed
+  only) lie there, 255 for more; the command refuses a Store where an Analysis's do not total its `n_loci_5e8`. A table of its own, as the Data API returns each
+  `listed_analyses` row whole. The builder opens no Store: `pixi run silhouettes`
+  reads each built Store's loosest Top-Hit tier, and the Clumps of its strictest, into
+  `<artifact-root>/catalog/silhouettes/<store_id>.npz`, and a file is used only
+  while the Store's `manifest.json` and `analyses.tsv` are the ones it was read
+  with and its `release_id` the registered one. Without one the Store's Analyses have no row,
+  and the command says which Stores lack them; a file that cannot be read refuses
+  the build. A cis-only Store has none.
+  The same file fills `analyses.n_observed` (`INTEGER`), for cis-only Stores too: the associations each
+  Analysis holds less its `completion_n_imputed_total`. No Store records that count, so the command reads the
+  whole Z plane for it. `NULL` is not counted yet, never none. `stores.completion_panel` is the `ld_id` in
+  `ld_resources` of the LD Panel the Store's manifest says it was completed against.
 - **`selection`**: `store_id`, `decision`, `reason`, for every registered Store
   Release.
 - **`catalog_meta`**: `key`, `value`: `version`, `built_at`, `registry_commit`
@@ -478,6 +533,7 @@ the file is laid out to need few of them:
     version and, when the install records one (`direct_url.json`), its commit;
   - every file of the Licence Tables, the Description Tables and the Year Tables
     beside the registry (#647, #696, #698, #424);
+  - each Store's silhouettes and imputation files, when they are of the Store on disk (#424);
   - the summary template (`docs/reports/analysis-catalog-summary.qmd`);
   - every file of every registered Release Bundle directory, read in fixed-size
     chunks, and the bytes of every registered Store's pinned metadata snapshot

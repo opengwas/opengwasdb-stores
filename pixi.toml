@@ -170,6 +170,10 @@ snakemake-minimal = ">=9,<10"
 # any environment in `solve-group = "main"`.
 rapidfuzz = ">=3.0"
 httpx = ">=0.27"
+# `map-traits` embeds a release's trait labels in process, on the CPU, with the
+# pinned model beside the ontology vectors, so it needs no embedding server.
+pytorch-cpu = ">=2.6"
+transformers = ">=4.48"
 
 # ---------------------------------------------------------------------------
 # Environments
@@ -226,6 +230,8 @@ generate-candidate = { cmd = "python3 -m manifest_generation.generate_candidate"
 # It also renders the summary report (#325), which needs Quarto and R beside
 # the builder, so the task runs in `dev` whichever environment is default.
 catalog = { cmd = "python3 -m analysis_catalog", default-environment = "dev" }
+# What the catalog draws from each built Store: Manhattan silhouettes and imputation quality (#424). Run before `catalog`.
+silhouettes = { cmd = "python3 -m analysis_catalog.make_silhouettes", default-environment = "dev" }
 
 # Read-only Store Audit (stores #372, epic #371). Reconciles a built Hybrid
 # Store Release's shared axis, its Dense Component, the off-panel remainder and
@@ -457,6 +463,10 @@ ld-materialize = { cmd = "python3 tools/ld-panel/materialize_reference.py" }
 # interrupted run resumes and only re-requests the chunks it is missing.
 # `validate-chooser` is an explicit validation harness, never part of
 # `pixi run test-*`. A live hosted-Jev run additionally requires `--live`.
+# `map-traits` runs a whole round for one release, and every new Store goes
+# through it: generate-candidate refuses phenotype labels nobody has assessed.
+#   pixi run -e curation map-traits --config <release config> [--dry-run]
+map-traits = { cmd = "python3 -m curation.map_traits" }
 ontology-index = { cmd = "python3 -m curation.ontology" }
 embed-ontology = { cmd = "python3 -m curation.embedding embed-ontology" }
 embed-traits = { cmd = "python3 -m curation.embedding embed-traits" }
