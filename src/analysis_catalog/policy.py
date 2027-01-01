@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -23,6 +24,7 @@ from ogstores import bundle as release_bundle
 from ogstores import licences
 
 from analysis_catalog import descriptions as reviewed
+from analysis_catalog import ancestry_estimates as estimated
 from analysis_catalog import years as dated
 from analysis_catalog.columns import (
     ANALYSIS_COLUMNS, MANIFEST_COLUMNS, PHYSICAL_MANIFEST_COLUMNS, STORE_ANALYSIS_COLUMNS, STORE_COLUMNS,
@@ -104,13 +106,15 @@ class Decision:
 def decide(bundle: release_bundle.Bundle, registry: Path, snapshot: StoreSnapshot,
            tables: licences.Tables | None = None,
            descriptions: reviewed.Descriptions | None = None,
-           years: dated.Years | None = None) -> Decision:
+           years: dated.Years | None = None,
+           estimates: estimated.Estimates | None = None) -> Decision:
     """Apply `RULES` to one Release Bundle and its built Store's per-Analysis table.
 
     `tables` are the licence tables each row's licence is resolved through (#647); none, none applies.
     `descriptions` are the reviewed labels and ancestry mixtures (#696, #698). A row of theirs that no longer
     fits its Analysis raises `DescriptionTableError`, which refuses the build and not the Store.
     `years` are the year tables (#424), and a row of theirs that no longer fits raises `YearTableError`.
+    `estimates` are the ancestry estimates no bundle carries (#424); they raise `AncestryEstimateError` alike.
     """
     store_id = bundle.store_id
     # `check()` first: `Bundle.trial` raises on a malformed `trial`.
@@ -134,11 +138,11 @@ def decide(bundle: release_bundle.Bundle, registry: Path, snapshot: StoreSnapsho
     if status in RETIRED_STATUSES:
         return _admit(
             bundle, result, PLACEHOLDER, f"Release Status is {status}: kept as placeholder rows, not listed",
-            snapshot, tables, descriptions, years,
+            snapshot, tables, descriptions, years, estimates,
         )
     return _admit(
         bundle, result, LISTED, f"Release Status is validated, Access Posture is {posture}", snapshot, tables,
-        descriptions, years,
+        descriptions, years, estimates,
     )
 
 
@@ -156,6 +160,7 @@ def _admit(
     tables: licences.Tables | None = None,
     descriptions: reviewed.Descriptions | None = None,
     years: dated.Years | None = None,
+    estimates: estimated.Estimates | None = None,
 ) -> Decision:
     """Read a Store's rows as `decision` (listed or placeholder), or refuse it.
 
@@ -185,7 +190,7 @@ def _admit(
                 f"tolerated by bundle.check() under {gap.citation}",
             )
     try:
-        store = _store_row(bundle, observed)
+        store = _store_row(bundle, observed, completion_panel(snapshot, _registered_release_id(bundle)))
         store_analyses = _parse_store_analyses(snapshot, _registered_release_id(bundle))
         notes = effect_scale_notes(bundle)
     except RefusedRow as exc:
@@ -198,9 +203,11 @@ def _admit(
     })
     years = years or dated.Years()
     years.check(store_id, {_text(row, "analysis_id") or "" for row in admitted})
+    shares = (estimates or estimated.Estimates()).of_bundle(store_id, bundle.analyses_path.parent, {
+        _text(row, "analysis_id") or "": _text(row, "assigned_ancestry") for row in admitted})
     rows = (
         _analysis_row(bundle, row, decision == LISTED, store_analyses.get((row.get("analysis_id") or "").strip(), {}),
-                      notes, tables or NO_LICENCE_TABLES, descriptions, years)
+                      notes, tables or NO_LICENCE_TABLES, descriptions, years, shares)
         for row in admitted
     )
     return Decision(store_id, decision, reason, store=store, analyses=rows)
@@ -287,7 +294,20 @@ def _published_completion_state(bundle: release_bundle.Bundle) -> str:
         raise RefusedRow(f"Validation Record: {exc}") from exc
 
 
-def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tuple:
+def completion_panel(snapshot: StoreSnapshot, release_id: str | None) -> str | None:
+    """The `ld_id` of the LD Panel the Store on disk was completed against, when it is this release."""
+    try:
+        manifest = _mapping(json.loads(snapshot.manifest or b"{}"))
+    except json.JSONDecodeError as exc:
+        raise RefusedRow("Store manifest.json is not JSON") from exc
+    if release_id is not None and manifest.get("release_id") != release_id:
+        return None
+    panel = _mapping(_mapping(manifest.get("provenance")).get("completion")).get("ld_panel_id")
+    # A completion not told its panel's id records the panel's digest instead, which names no row.
+    return panel if isinstance(panel, str) and re.fullmatch(r"OGL-\d{5}", panel) else None
+
+
+def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any], panel: str | None) -> tuple:
     release, validation = bundle.release, bundle.validation or {}
     environment = _mapping(validation.get("build_environment"))
     facts: dict[str, Any] = {
@@ -321,6 +341,7 @@ def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tu
         "validated_at": validation.get("validated_at"),
         "notes": release.get("notes"),
         "release_id": release_bundle.registered_release_id(bundle),
+        "completion_panel": panel,
     }
     row = []
     for column, kind in STORE_COLUMNS.items():
@@ -419,6 +440,7 @@ def _analysis_row(
     tables: licences.Tables,
     descriptions: reviewed.Descriptions,
     years: dated.Years,
+    shares: Mapping[str, estimated.Shares],
 ) -> tuple:
     analysis_id = (row.get("analysis_id") or "").strip()
     values = {
@@ -453,7 +475,10 @@ def _analysis_row(
         effect_scale_note=notes.get(analysis_id),
         year=year,
         year_kind=year_kind,
+        # Filled in from the Store's silhouettes file, when there is one (`database._write_silhouettes`).
+        n_observed=None,
     )
+    values.update(zip(estimated.COLUMNS, shares.get(analysis_id) or (None,) * len(estimated.COLUMNS)))
     # The study is the source's id, which the tables are keyed by; a row without one is its own.
     shown = tables.resolve(values["license"], values["source_analysis_id"] or analysis_id)
     values.update(license=shown.license, license_commercial_use=shown.commercial_use, license_source=shown.source)

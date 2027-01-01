@@ -1124,14 +1124,14 @@ class CommittedTablesTests(unittest.TestCase):
         self.assertEqual(len(set(config.effect_scale_decisions) - self._candidates()), 317)
         self.assertEqual(len(config.effect_scale_decisions), 429)
         self.assertEqual(len(config.hits_decisions), 39)
-        self.assertEqual(len(config.reviewed_exclusions), 87)
+        self.assertEqual(len(config.reviewed_exclusions), 88)
         release = yaml.safe_load((REPO_ROOT / self.ROOT / "release-eur-hybrid-full.yaml").read_text())
         self.assertEqual(release["release_policy"]["effect_scale_decisions"], self.ROOT + "effect-scale-decisions.tsv")
         self.assertEqual(release["release_policy"]["hits_decisions"], self.ROOT + "hits-decisions.tsv")
         self.assertEqual(release["release_policy"]["reviewed_exclusions"], self.ROOT + "reviewed-exclusions.tsv")
 
     def test_the_owners_removals_are_all_excluded_and_decided_nowhere_else(self) -> None:
-        """The 22 removals of the paper review, the 2 of the genotype-SD review, the 33 included
+        """The 23 removals of the paper review, the 2 of the genotype-SD review, the 33 included
         joint tests and the 30 with wrong or no directions, another study's data or only significant
         variants (#643)."""
         excluded = read_reviewed_exclusions(REPO_ROOT / self.ROOT / "reviewed-exclusions.tsv")
@@ -1148,7 +1148,7 @@ class CommittedTablesTests(unittest.TestCase):
                     if r["p_value_test"] == "joint_2df"}
         self.assertEqual({(r["owner_decision"], r["decided"]) for r in frozen}, {("remove", "2026-12-27")})
         self.assertEqual(declared - joint, {"GCST90016585", "GCST90016590"})
-        self.assertEqual((len(removals), len(joint)), (24, 33))
+        self.assertEqual((len(removals), len(joint)), (25, 33))
         self.assertLessEqual({"GCST90292553", "GCST90841466"}, removals)
         directions = {r["analysis_id"] for r in _read_tsv(REPO_ROOT / self.ROOT / "effect-scale-review/directions.tsv")
                       if r["owner_decision"] in ("remove", "remove_until_settled")}
@@ -1229,12 +1229,15 @@ class CommittedTablesTests(unittest.TestCase):
 
     def test_the_tables_stand_on_the_published_splice(self) -> None:
         """Nothing the tables derive from moved with the rows the splice changed (#643, #647).
-        Increment 0001 is published and folded: each of the 87 removals is excluded under its
+        Increment 0001 is published and folded: each of its 87 removals is excluded under its
         `removed_in_increment_0001` reason, the decided rows are as the rescale and the
         replacements wrote them, and the tables still check against that bundle."""
         excluded = read_reviewed_exclusions(REPO_ROOT / self.ROOT / "reviewed-exclusions.tsv")
         rows = {r["analysis_id"]: r for r in _read_tsv(REPO_ROOT / "stores/OGS-00011/analyses.tsv")}
-        for analysis_id in excluded:
+        pending = {"GCST90014291"}  # decided after Increment 0001; the next Increment drops it
+        for analysis_id in pending:
+            self.assertEqual(rows[analysis_id]["exclude_from_build"], "", analysis_id)
+        for analysis_id in set(excluded) - pending:
             self.assertEqual(rows[analysis_id]["exclude_from_build"], "true", analysis_id)
             self.assertTrue(rows[analysis_id]["inclusion_reason"].startswith(
                 "excluded: removed_in_increment_0001: reviewed_exclusion: "), analysis_id)
@@ -1246,7 +1249,7 @@ class CommittedTablesTests(unittest.TestCase):
         where the decision kept a disagreement; and every row of those tables has such a decision."""
         totals = derive_effect_scale_decisions.cross_check(REPO_ROOT)
         self.assertEqual(totals["tables"], {"effect_scale_decisions": 429, "hits_decisions": 39,
-                                            "reviewed_exclusions": 87})
+                                            "reviewed_exclusions": 88})
         self.assertEqual(sum(totals["decisions"].values()), totals["decided"])
 
 

@@ -7,6 +7,7 @@ are in (`INDEXES`, `SEARCH`), which is faster than maintaining them per insert.
 
 from __future__ import annotations
 
+from analysis_catalog import ancestry_estimates
 from ld_registry.rows import COLUMN_TYPES
 
 # column -> SQLite type, in table order.
@@ -41,6 +42,9 @@ STORE_COLUMNS: dict[str, str] = {
     # The release_id the Validation Record served (#627), so a reader pinned to
     # this catalog version can refuse a Store that now holds another release.
     "release_id": "TEXT",
+    # The LD Panel its imputed associations were completed against, an `ld_id` of `ld_resources`, from the
+    # built Store's manifest.json (#424). NULL where none is recorded, and in an Observed-Only Store.
+    "completion_panel": "TEXT",
 }
 
 # The Release Manifest columns the catalog carries, in table order, after `id`,
@@ -86,6 +90,12 @@ STORE_ANALYSIS_COLUMNS: dict[str, str] = {
     "observed_maf_floor": "REAL",
     "n_loci_5e8": "INTEGER",
     "n_unclumped_5e8": "INTEGER",
+    # Every association at or below each threshold, imputed ones included and unclumped, and the
+    # associations Reference Completion filled in: NULL, not 0, in an Observed-Only Store (#424).
+    "n_hits_5e8": "INTEGER",
+    "n_hits_5e6": "INTEGER",
+    "n_hits_5e4": "INTEGER",
+    "completion_n_imputed_total": "INTEGER",
     # Where the Analysis's frequencies came from, `study` or `reference_panel` (some or all
     # the LD panel's), and the fraction of its scanned rows with a P value whose SE was derived
     # from P (opengwasdb ADRs 0123, 0124; #643). The effect-consistency scan counts stay in the Store.
@@ -138,8 +148,14 @@ DERIVED_COLUMNS: dict[str, str] = {
     # The year and what it is, from the year tables (`analysis_catalog.years`, #424): the paper's, the one
     # the source's record gives the study, or the one the source released the collection in. Never when the
     # Analysis was run. Both are NULL when the year is not known.
+    # The associations the source reported and the Store holds, imputed ones not included: counted from the
+    # Store by `pixi run silhouettes` (`analysis_catalog.silhouettes`, #424). NULL until that has run.
+    "n_observed": "INTEGER",
     "year": "INTEGER CHECK ((year IS NULL) = (year_kind IS NULL))",
     "year_kind": "TEXT CHECK (year_kind IN ('published', 'recorded', 'released'))",
+    # The shares of ancestry the allele frequencies were fitted as (`analysis_catalog.ancestry_estimates`, #424):
+    # not shares of participants. All seven are NULL where there is no sound fit, and total 1 where there is.
+    **dict.fromkeys(ancestry_estimates.COLUMNS, "REAL"),
 }
 
 ANALYSIS_COLUMNS: dict[str, str] = {
@@ -204,6 +220,10 @@ DDL: tuple[str, ...] = (
     # Few rows, clustered by id in the table's own b-tree: a lookup by `ld_id` reads
     # the table alone, with no separate key index to fetch (ADR 0041).
     _create("ld_resources", LD_RESOURCES_COLUMNS, " WITHOUT ROWID"),
+    # Apart from `analyses`, whose rows the Data API returns whole: two zlib-compressed bytes per slice of the
+    # genome, its height and its Clump Leads, drawn as `catalog_meta.silhouette_layout` says (`analysis_catalog.silhouettes`, #424).
+    _create("silhouettes", {"id": "TEXT PRIMARY KEY REFERENCES analyses(id)", "bins": "BLOB NOT NULL",
+                            "leads": "BLOB NOT NULL"}, " WITHOUT ROWID"),
     _create("selection", {
         "store_id": "TEXT PRIMARY KEY",
         "decision": "TEXT NOT NULL CHECK (decision IN ('listed', 'placeholder', 'excluded', 'refused'))",
