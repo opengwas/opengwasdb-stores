@@ -14,8 +14,8 @@ from typing import Any
 import yaml
 
 from ogstores import (
-    amendment, bundle, directory_exchange, engine, increment, increment_plan, index, manifest, paths, register, release_identity, run,
-    staged_publication,
+    amendment, bundle, directory_exchange, engine, increment, increment_plan, index, kept_steps, manifest, paths, register,
+    release_identity, run, staged_publication,
 )
 from ogstores.increment_recovery import (
     IncrementPublicationRefused, REGISTER_STEP, bundle_files, check_target, copy_file, digest,
@@ -60,11 +60,25 @@ def _verified_record(path: Path, store_id: str) -> dict[str, Any]:
     return record
 
 
+def _kept(
+    b: bundle.Bundle, change: increment.Increment, root: Path, step: run.Step, record: dict[str, Any],
+    wrote: engine.EngineIdentity,
+) -> bool:
+    """Whether a review keeps this step, run by another engine, for the splice's engine (`kept_steps`)."""
+    named = run._INCREMENT_NAME.fullmatch(step.name)
+    accepted = (change.document.get("acceptance") or {}).get("content_sha256")
+    try:
+        return named is not None and kept_steps.is_kept(
+            b.store_id, change.number, accepted, named.group(2), record.get("opengwasdb_rev"), wrote.commit, root)
+    except kept_steps.KeptStepsError as exc:
+        raise IncrementPublicationRefused(str(exc)) from exc
+
+
 def _check_recorded_steps(
     b: bundle.Bundle, change: increment.Increment, root: Path, source_format: str,
     records: dict[str, dict[str, Any]], splice: dict[str, Any],
 ) -> None:
-    """Every Step Record is the plan's step, run by the splice's engine (ADR 0045 §6).
+    """Every Step Record is the plan's step, run by the splice's engine, or kept by a review (ADR 0045 §6).
 
     The comparison is exact, but for the `--n-workers` a run gave an Increment's build
     (`increment_plan.same_but_build_workers`). The plan already names the private `.partial` destination, and
@@ -89,7 +103,7 @@ def _check_recorded_steps(
                 register.require_passing_observed_view_check(b.store_id, record, Path(record["record_path"]))
             except register.ObservedViewCheckError as exc:
                 raise IncrementPublicationRefused(str(exc)) from exc
-        if register.recorded_engine(record) != wrote:
+        if register.recorded_engine(record) != wrote and not _kept(b, change, root, step, record, wrote):
             raise IncrementPublicationRefused(f"{step.name} did not run under the splice engine")
         argv = record.get("argv")
         if not isinstance(argv, list) or not argv or any(not isinstance(token, str) for token in argv):

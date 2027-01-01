@@ -14,7 +14,7 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any, Iterator
 
-from ogstores import amendment, bundle, engine, increment, manifest, paths, plan, register, resources, run, runtime, staged_publication
+from ogstores import amendment, bundle, engine, increment, kept_steps, manifest, paths, plan, register, resources, run, runtime, staged_publication
 from ogstores.increment_recovery import step_records_sha256
 from ogstores.increment_plan import IncrementPlan, plan_increment, same_but_build_workers
 from ogstores.release import ReleaseLocks
@@ -307,7 +307,8 @@ def decide_attempt(
     (its plan, engine and the accepted content, `increment_start_path`), as a
     Store's completion does (#305). What a later run finds is held to it:
 
-    - a successful record and its outputs: reused, not run again;
+    - a successful record and its outputs: reused, not run again. The record of a build or
+      completion may be another engine's only where a review keeps it (`kept_steps`);
     - its destination with no successful record (the engine committed it,
       and the run was stopped before recording it): recorded from the start
       record, and a checkpoint its engine had not yet removed set aside;
@@ -338,11 +339,17 @@ def decide_attempt(
         raise IncrementExecutionRefused(f"{exc}. {start_afresh_advice(store_id, number)}") from exc
     outputs = list(step.outputs)
     present = [output for output in outputs if os.path.lexists(output)]
+    ran = record.get("opengwasdb_rev") if isinstance(record, dict) else None
     recorded = (
         isinstance(record, dict) and record.get("success") is True
         and same_but_build_workers(record.get("planned_argv"), list(step.argv))
-        and record.get("opengwasdb_rev") == commit and len(present) == len(outputs)
+        and len(present) == len(outputs)
     )
+    if recorded and ran != commit:
+        try:
+            recorded = kept_steps.is_kept(store_id, number, content, phase, ran, commit, root)
+        except kept_steps.KeptStepsError as exc:
+            raise IncrementExecutionRefused(f"{exc}. Nothing was run, moved or deleted.") from exc
     if phase == "observed-view-check":
         if recorded:
             return Attempt("reuse", f"{step.name}: {record_p} records it", record=record)
@@ -356,10 +363,10 @@ def decide_attempt(
         raise IncrementExecutionRefused(
             f"{exc}. Nothing was run, moved or deleted. {start_afresh_advice(store_id, number)}") from exc
 
-    def held(found: str) -> dict[str, Any]:
+    def held(found: str, by: str = commit) -> dict[str, Any]:
         why = (
             f"this workflow has no record of starting it ({start}): it was made outside this workflow, or by "
-            "an older one" if started is None else _started_otherwise(started, step, commit, content)
+            "an older one" if started is None else _started_otherwise(started, step, by, content)
         )
         if why is not None:
             raise IncrementExecutionRefused(
@@ -382,7 +389,7 @@ def decide_attempt(
         return Attempt("run")
     has_checkpoint = os.path.lexists(checkpoint)
     if recorded and not has_checkpoint:
-        held(f"its successful record {record_p}")
+        held(f"its successful record {record_p}", by=str(ran))  # this engine, or one a review keeps it from
         return Attempt("reuse", f"{step.name}: {record_p} records it", record=record)
     if os.path.lexists(destination):
         found = f"its destination {destination}, which no successful record names"
