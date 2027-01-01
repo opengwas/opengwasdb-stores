@@ -57,6 +57,8 @@ file. Generation itself still calls no model and no network.
   target or its position.
 - The rule is for what is new to a Store: rebuilding an Analysis the Store already
   publishes is not refused.
+- The check is `generate-candidate`'s. `emit --from`, which emits a bundle already
+  rendered, and the UK Biobank increment provider do not repeat it.
 - Every row of the frozen inventory is looked at, so an Increment's snapshot is
   assessed whole, not only its roster.
 - The chooser is a hosted model: each label and its shortlist of ontology terms

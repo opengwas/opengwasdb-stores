@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -170,13 +171,31 @@ class MapTraitsTest(unittest.TestCase):
         with mock.patch.object(map_traits, "_append_assessed", side_effect=KeyboardInterrupt), \
                 self.assertRaises(KeyboardInterrupt):
             self.run_it(DictionaryChooser())
+        (shortlists,) = (self.base / "rounds").glob("*/shortlists.tsv")
+        before = shortlists.read_bytes()
         self.assertIn("asthma", load_canonical_trait_mapping_table(self.resource).entries)
         again = DictionaryChooser()
         self.assertEqual(self.run_it(again).assessed, 3)
+        self.assertEqual(shortlists.read_bytes(), before)
         self.assertEqual(again.asked, [])
         self.assertEqual({label: row["outcome"] for label, row in self.assessed().items()}, {
             '"type 2" diabetes, self-reported': "review", "body shape": "no_suitable_term", "zzz": "no_candidate"})
         self.assertEqual(list((self.base / "rounds").glob("*.pending")), [])
+
+    def test_two_tables_never_share_a_round(self) -> None:
+        pins = {"chooser": "jev"}
+        self.assertNotEqual(*(map_traits._round_name("snap", ["a"], pins, self.base / d) for d in ("one", "two")))
+
+    def test_a_source_term_in_an_unknown_form_does_not_stop_the_others(self) -> None:
+        table = self.base / "snap.source-metadata.tsv"
+        with table.open("a", encoding="utf-8") as handle:
+            handle.write("\t".join(("B1", "gout", "bad-id", "gout", "", "")) + "\n")
+        document = yaml.safe_load(self.provenance.read_text())
+        document["source_metadata_table"]["frozen"]["sha256"] = hashlib.sha256(table.read_bytes()).hexdigest()
+        self.provenance.write_text(yaml.safe_dump(document))
+        found = map_traits.labels_to_assess(self.provenance, self.resource)
+        self.assertIn("Asthma", found)
+        self.assertNotIn("gout", found)
 
     def test_a_model_that_is_not_the_pinned_one_is_refused(self) -> None:
         with self.assertRaisesRegex(map_traits.MapTraitsError, "not the pinned model"):
@@ -220,6 +239,11 @@ class MapTraitsTest(unittest.TestCase):
 
 
 class ForkedShortlistsTest(unittest.TestCase):
+    def test_a_call_in_a_fork_returns_its_result_and_leaves_no_threads(self) -> None:
+        threads = len(os.listdir("/proc/self/task"))
+        self.assertEqual(round_mod._in_a_fork(lambda: {"a": [("EFO:1", 0.5)]}), {"a": [("EFO:1", 0.5)]})
+        self.assertEqual(len(os.listdir("/proc/self/task")), threads)
+
     def test_several_processes_give_the_serial_result_in_order(self) -> None:
         items = list(range(200))
         self.assertEqual(round_mod._map_forked(lambda n: [n, n * n], items, 4), [[n, n * n] for n in items])

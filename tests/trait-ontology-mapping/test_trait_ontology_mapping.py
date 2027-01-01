@@ -207,7 +207,7 @@ class AssessedByDefaultTests(_TableCase):
         directory = self.tmp / "resources/reference-resources/canonical-trait-mapping-efo"
         if assessed is not None:
             (directory / "assessed.tsv").write_text(assessed, encoding="utf-8")
-        return unassessed_labels(map_trait_ontologies(sources, load_canonical_trait_mapping_table(directory)))
+        return unassessed_labels(sources, load_canonical_trait_mapping_table(directory))
 
     def test_only_an_unmapped_label_nobody_assessed_is_named(self) -> None:
         found = self.unassessed(
@@ -223,9 +223,11 @@ class AssessedByDefaultTests(_TableCase):
     def test_without_the_file_every_unmapped_label_is_unassessed(self) -> None:
         self.assertEqual(self.unassessed(SourceTrait("A1", "New", "", "")), {"New": ["A1"]})
 
-    def test_a_file_without_its_label_column_is_refused(self) -> None:
-        with self.assertRaisesRegex(TraitOntologyMappingError, "trait_label"):
-            self.unassessed(SourceTrait("A1", "New", "", ""), assessed="label\nnew\n")
+    def test_a_label_without_an_outcome_is_refused(self) -> None:
+        for text in ("label\toutcome\nnew\treview\n", "trait_label\nnew\n", "trait_label\toutcome\nnew\n",
+                     "trait_label\toutcome\nnew\tmaybe\n"):
+            with self.subTest(text), self.assertRaisesRegex(TraitOntologyMappingError, "outcome"):
+                self.unassessed(SourceTrait("A1", "New", "", ""), assessed=text)
 
 
 class SourceMetadataTableTests(_TableCase):

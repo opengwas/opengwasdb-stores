@@ -53,10 +53,10 @@ from manifest_generation.source_inventory import sha256_file
 from manifest_generation.source_metadata_table import SOURCE_METADATA_TABLE
 from manifest_generation.trait_ontology_mapping import (
     ASSESSED_FILENAME,
+    ASSESSED_OUTCOMES,
     CANONICAL_TRAIT_MAPPING_RESOURCE,
     TraitOntologyMappingError,
     load_canonical_trait_mapping_table,
-    map_trait_ontologies,
     source_trait,
     unassessed_labels,
 )
@@ -66,7 +66,7 @@ ASSESSED_COLUMNS: tuple[str, ...] = (
     "ontology_release", "chooser_id", "round_id", "assessed_at",
 )
 #: What ``assessed.tsv`` says of a label the round did not map.
-REVIEW, NO_SUITABLE_TERM, NO_CANDIDATE = "review", "no_suitable_term", "no_candidate"
+REVIEW, NO_SUITABLE_TERM, NO_CANDIDATE = ASSESSED_OUTCOMES
 
 DEFAULT_MAX_COST_USD: float = 5.0
 DEFAULT_WORKERS: int = 24
@@ -133,7 +133,7 @@ def labels_to_assess(provenance_path: Path, resource_dir: Path) -> dict[str, lis
     if sha256_file(path) != sha256:
         raise MapTraitsError(f"{path} was edited after the freeze")
     sources = [source_trait(row["source_analysis_id"], row) for _, row in rows]
-    return unassessed_labels(map_trait_ontologies(sources, load_canonical_trait_mapping_table(resource_dir)))
+    return unassessed_labels(sources, load_canonical_trait_mapping_table(resource_dir))
 
 
 def _pins(resource_dir: Path) -> Mapping[str, Any]:
@@ -164,12 +164,14 @@ def _embed_in_a_process(round_dir: Path, pins: Mapping[str, Any], model_id: str)
         pool.submit(_embed_with_model, round_dir, pins["model"], model_id).result()
 
 
-def _round_name(snapshot: str, labels: Iterable[str], pins: Mapping[str, Any]) -> str:
-    asked = json.dumps([sorted(map(gap_scan.normalize_trait_label, labels)), dict(pins)], sort_keys=True)
+def _round_name(snapshot: str, labels: Iterable[str], pins: Mapping[str, Any], resource_dir: Path) -> str:
+    asked = json.dumps([str(Path(resource_dir).resolve()), sorted(map(gap_scan.normalize_trait_label, labels)), dict(pins)], sort_keys=True)
     return f"{snapshot}-{hashlib.sha256(asked.encode()).hexdigest()[:8]}"
 
 
-def _unfinished_round(pending: Path, queue: Iterable[str], pins: Mapping[str, Any]) -> Path | None:
+def _unfinished_round(
+    pending: Path, queue: Iterable[str], pins: Mapping[str, Any], resource_dir: Path,
+) -> Path | None:
     """The round an earlier run stopped in, if it asks this question of these labels and perhaps more.
 
     More, because a run that stopped after it wrote the mapping table leaves
@@ -183,7 +185,7 @@ def _unfinished_round(pending: Path, queue: Iterable[str], pins: Mapping[str, An
     labels = [entry.trait_label for entry in round_mod._queue_entries_from_tsv(round_dir / QUEUE_FILENAME)]
     snapshot = pending.name.removesuffix(".pending")
     asked = set(map(gap_scan.normalize_trait_label, labels))
-    if round_dir.name != _round_name(snapshot, labels, pins) or not (
+    if round_dir.name != _round_name(snapshot, labels, pins, resource_dir) or not (
             asked >= set(map(gap_scan.normalize_trait_label, queue))):
         return None
     return round_dir
@@ -258,9 +260,9 @@ def map_traits(
     pins = _pins(resource_dir)
     snapshot = provenance_path.name.removesuffix(".meta.yaml")
     pending = Path(rounds_root) / f"{snapshot}.pending"
-    round_dir = _unfinished_round(pending, queue, pins)
+    round_dir = _unfinished_round(pending, queue, pins, resource_dir)
     if round_dir is None:
-        round_dir = Path(rounds_root) / _round_name(snapshot, queue, pins)
+        round_dir = Path(rounds_root) / _round_name(snapshot, queue, pins, resource_dir)
         promotion._write_text_atomically(gap_scan.format_queue_tsv([
             gap_scan.QueueEntry(label, len(analyses), (snapshot,)) for label, analyses in sorted(queue.items())
         ]), round_dir / QUEUE_FILENAME)
@@ -275,12 +277,14 @@ def map_traits(
     if config.ontology_embeddings is None or config.ontology_embeddings.build_id != pins["embeddings_build_id"]:
         raise MapTraitsError(f"{pins['embeddings']} is not the pinned build {pins['embeddings_build_id']}")
 
-    round_mod.run_gap_scan(round_dir)
-    if embedder is None:
-        _embed_in_a_process(round_dir, pins, config.ontology_embeddings.model_id)
-    else:
-        round_mod.run_embed_traits(round_dir, embedder=embedder)
-    round_mod.run_candidates(round_dir)
+    # Shortlists already written are kept: a changed one would be asked, and paid for, again.
+    if not config.shortlists_path.is_file():
+        round_mod.run_gap_scan(round_dir)
+        if embedder is None:
+            _embed_in_a_process(round_dir, pins, config.ontology_embeddings.model_id)
+        else:
+            round_mod.run_embed_traits(round_dir, embedder=embedder)
+        round_mod.run_candidates(round_dir)
     chose = round_mod.run_choose(round_dir, chooser=chooser, workers=workers, max_cost_usd=max_cost_usd)
     reduced = round_mod.run_reduce(round_dir, allow_incomplete=True)
     if not reduced.complete:

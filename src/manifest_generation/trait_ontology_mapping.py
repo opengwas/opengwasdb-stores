@@ -85,6 +85,8 @@ _LOCATION_KIND = "tracked_file"
 _LOOKUP_COLUMNS = ("trait_label", "trait_ontology_id", "trait_ontology_label")
 #: The labels curation assessed and did not map, beside the table it writes.
 ASSESSED_FILENAME = "assessed.tsv"
+#: What that file says of a label: a curator must decide, no term fits, none was found.
+ASSESSED_OUTCOMES: tuple[str, ...] = ("review", "no_suitable_term", "no_candidate")
 #: Source Metadata Table columns that say an Analysis measures a molecule: its
 #: target's identity or position. A tissue or context alone does not.
 MOLECULAR_COLUMNS: tuple[str, ...] = (
@@ -242,9 +244,14 @@ def _assessed_labels(path: Path) -> frozenset[str]:
         return frozenset()
     with path.open(encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE)
-        if "trait_label" not in (reader.fieldnames or []):
-            raise TraitOntologyMappingError(f"{path} has no trait_label column")
-        return frozenset(_normalise_label(row["trait_label"] or "") for row in reader)
+        rows = list(reader)
+        if not {"trait_label", "outcome"} <= set(reader.fieldnames or []):
+            raise TraitOntologyMappingError(f"{path} has no trait_label or no outcome column")
+    for number, row in enumerate(rows, start=2):
+        if not row["trait_label"] or row["outcome"] not in ASSESSED_OUTCOMES:
+            raise TraitOntologyMappingError(
+                f"{path} line {number}: a label needs an outcome, one of {', '.join(ASSESSED_OUTCOMES)}")
+    return frozenset(_normalise_label(row["trait_label"]) for row in rows)
 
 
 def load_canonical_trait_mapping_table(resource_dir: Path) -> CanonicalTraitMappingTable:
@@ -459,29 +466,34 @@ def map_trait_ontologies(
     return TraitOntologyMappingRun(mappings=mappings, sources=by_id, table=table)
 
 
-def unassessed_labels(run: TraitOntologyMappingRun) -> dict[str, list[str]]:
+def unassessed_labels(
+    sources: Iterable[SourceTrait], table: CanonicalTraitMappingTable
+) -> dict[str, list[str]]:
     """The unmapped phenotype labels curation has not assessed, each with its Analyses.
 
-    Keyed by the Source Trait Label as the first Analysis gives it. A blank
-    label, a molecular Analysis and a label ``assessed.tsv`` lists are left out.
+    Keyed by the Source Trait Label as the first Analysis gives it. Left out: a
+    blank label, a molecular Analysis, a label ``assessed.tsv`` lists, and an
+    Analysis whose source term is in an unknown form, which the mapping step
+    itself refuses by name.
     """
     found: dict[str, list[str]] = {}
     shown: dict[str, str] = {}
-    for analysis_id, mapping in run.mappings.items():
-        source = run.sources[analysis_id]
+    for source in sources:
         key = _normalise_label(source.label)
-        if (
-            mapping.method is TraitOntologyMappingMethod.UNMAPPED
-            and key
-            and not source.molecular
-            and key not in run.table.assessed
-        ):
-            found.setdefault(shown.setdefault(key, source.label.strip()), []).append(analysis_id)
+        if not key or source.molecular or key in table.assessed:
+            continue
+        try:
+            mapping = map_trait_ontology(source, table)
+        except TraitOntologyMappingError:
+            continue
+        if mapping.method is TraitOntologyMappingMethod.UNMAPPED:
+            found.setdefault(shown.setdefault(key, source.label.strip()), []).append(source.analysis_id)
     return found
 
 
 __all__ = [
     "ASSESSED_FILENAME",
+    "ASSESSED_OUTCOMES",
     "CANONICAL_TRAIT_MAPPING_RESOURCE",
     "CanonicalTraitMappingTable",
     "CanonicalTraitTerm",

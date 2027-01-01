@@ -219,7 +219,7 @@ def build_fixture(
     )
     (trait_table_dir / "mapping.tsv").write_text(TRAIT_TABLE_TEXT, encoding="utf-8")
     (trait_table_dir / "assessed.tsv").write_text(
-        "trait_label\nOperative procedures - secondary OPCS: Z84.6 Knee joint\nCheese consumers\n", encoding="utf-8"
+        "trait_label\toutcome\nOperative procedures - secondary OPCS: Z84.6 Knee joint\treview\nCheese consumers\treview\n", encoding="utf-8"
     )
 
     inventory_dir = root / "inventory"

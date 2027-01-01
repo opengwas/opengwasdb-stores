@@ -376,7 +376,7 @@ class FixtureBuilder:
         )
         (trait_table_dir / "mapping.tsv").write_text(TRAIT_TABLE_TEXT, encoding="utf-8")
         (trait_table_dir / "assessed.tsv").write_text(
-            "trait_label\nTrait GCST90000003\n", encoding="utf-8"
+            "trait_label\toutcome\nTrait GCST90000003\treview\n", encoding="utf-8"
         )
 
         config = {

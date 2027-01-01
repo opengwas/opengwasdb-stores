@@ -185,8 +185,6 @@ from manifest_generation.trait_ontology_mapping import (
     CanonicalTraitMappingTable,
     TraitOntologyMappingError,
     load_canonical_trait_mapping_table,
-    map_trait_ontologies,
-    map_trait_ontology,
     unassessed_labels,
 )
 from manifest_generation.source_inventory import (
@@ -801,15 +799,7 @@ def trait_mapping_table(pipeline: Pipeline) -> CanonicalTraitMappingTable:
 
 def require_assessed_traits(pipeline: Pipeline, metadata: Mapping[str, AnalysisMetadata]) -> None:
     """Refuse a phenotype label with no term that curation never looked for, before anything is resolved."""
-    table = trait_mapping_table(pipeline)
-    sources = []
-    for source in trait_sources(metadata):
-        try:
-            map_trait_ontology(source, table)
-        except TraitOntologyMappingError:
-            continue  # A source term in an unknown form does not block resolution; render refuses it by name.
-        sources.append(source)
-    labels = list(unassessed_labels(map_trait_ontologies(sources, table)))
+    labels = list(unassessed_labels(trait_sources(metadata), trait_mapping_table(pipeline)))
     if labels:
         raise CandidateError(
             f"{len(labels)} trait label(s) have no source ontology term and were never assessed for "

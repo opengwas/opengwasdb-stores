@@ -1419,17 +1419,25 @@ class SemanticRetriever:
     def embed_query(self, text: str) -> tuple[float, ...]:
         return tuple(float(component) for component in self.query_vector(text))
 
-    def rank_ahead(self, texts: Iterable[str], batch_size: int = 256) -> None:
-        """Rank every text the trait store has a vector for, as matrices, for :meth:`rank` to return."""
+    def rank_ahead(
+        self, texts: Iterable[str], batch_size: int = 256
+    ) -> dict[str, list[tuple[str, float]]]:
+        """Rank every text the trait store has a vector for, as matrices. :meth:`use_ranks` takes the result."""
         if self._trait_store is None:
-            return
+            return {}
+        ranks: dict[str, list[tuple[str, float]]] = {}
         rows = {key: self._trait_store.row_for(key) for key in map(normalize_trait_label, texts)}
         found = [(key, row) for key, row in rows.items() if row is not None]
         for start in range(0, len(found), batch_size):
             part = found[start : start + batch_size]
             vectors = self._trait_store.vectors[[row for _, row in part]]
             ranked = self._store.nearest(vectors, self._top_k, self._min_score)
-            self._ranked.update(zip((key for key, _ in part), ranked))
+            ranks.update(zip((key for key, _ in part), ranked))
+        return ranks
+
+    def use_ranks(self, ranks: Mapping[str, list[tuple[str, float]]]) -> None:
+        """Have :meth:`rank` return these for their texts."""
+        self._ranked.update(ranks)
 
     def rank(self, text: str) -> list[tuple[str, float]]:
         """Rank the ontology store for ``text`` by cosine similarity."""
@@ -1600,6 +1608,11 @@ def resolve_retriever(
             raise EmbeddingUnavailableError(
                 f"trait store model {trait_store.model_id!r} does not match "
                 f"ontology store model {store.model_id!r}"
+            )
+        if trait_store.text_recipe_version != TRAIT_TEXT_RECIPE_VERSION:
+            raise EmbeddingUnavailableError(
+                f"trait store {trait_embeddings} was built with text recipe "
+                f"{trait_store.text_recipe_version!r}, not {TRAIT_TEXT_RECIPE_VERSION!r}: embed the labels again"
             )
         if trait_store.ontology_release != store.ontology_release:
             raise EmbeddingUnavailableError(
