@@ -1046,7 +1046,7 @@ RESCALE_OPTIONAL_COLUMNS: tuple[str, ...] = (
     SAMPLE_SIZE, SAMPLE_SIZE_EVIDENCE, SAMPLE_SIZE_KIND, FOLLOWS, TRAIT_SD, TRAIT_SD_EVIDENCE,
     *EFFECT_LABEL_COLUMNS,
 )
-_RESCALE_BASES: frozenset[str] = frozenset({
+RESCALE_BASES: frozenset[str] = frozenset({
     "undo_sd", "linear_0_1", "label_only", "divide_sd", "correct_sd", "undo_estimate", "known_sd", "sample_size_only",
     "labels_only",
 })
@@ -1343,8 +1343,8 @@ def _rescale_line_problems(line: Any) -> list[str]:
     factor = line["factor"]
     if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not 0 < factor < float("inf"):
         problems.append(f"its factor {factor!r} is not a positive finite number")
-    if line["basis"] not in _RESCALE_BASES:
-        problems.append(f"its basis {line['basis']!r} is none of {sorted(_RESCALE_BASES)}")
+    if line["basis"] not in RESCALE_BASES:
+        problems.append(f"its basis {line['basis']!r} is none of {sorted(RESCALE_BASES)}")
     elif line["basis"] in _MOVES_NO_CELL and factor != 1.0:
         problems.append(f"a {line['basis']} correction has factor 1, not {factor!r}")
     problems += _side_problems(line)
