@@ -1,0 +1,1 @@
+- **One methylation study is listed for removal from OGS-00011 (#647).** The standard errors of GCST90014291 (DNA methylation-estimated plasminogen activator inhibitor-1, PMID 34187551) imply a trait SD near 9 for some variants and near 2,500 for others, as if cohorts in different units were combined. No one factor puts its effects on a single scale. The next Increment drops it.

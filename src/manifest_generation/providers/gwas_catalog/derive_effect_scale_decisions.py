@@ -134,6 +134,7 @@ REVIEWED = "owner review, 27 December 2026 (#643)"
 #: Papers the owner decided after the 27 December review: the source their rows cite instead.
 REVIEWED_LATER = {
     "32917775": "owner's decision, 28 December 2026 (#647): recessive-model results leave the Store",
+    "34187551": "owner's decision, 1 January 2027 (#647): an effect on no single scale leaves the Store",
 }
 
 
