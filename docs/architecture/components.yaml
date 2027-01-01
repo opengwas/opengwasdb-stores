@@ -95,7 +95,7 @@ components:
     container: catalog
     stages: [publish]
     summary: A generated, versioned SQLite database over Release Bundles.
-    paths: [src/analysis_catalog/]
+    paths: [src/analysis_catalog/, tools/fetch_publication_years.py]
   - id: yardstick
     name: Yardstick
     container: gwas_orchestration

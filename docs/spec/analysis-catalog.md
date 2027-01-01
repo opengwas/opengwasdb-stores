@@ -310,6 +310,17 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   carries is no error: its `label_source` is `analyses.tsv`, and the row can go.
   The tables are version inputs, and uncommitted changes to them refuse the
   build, as for the Licence Tables.
+  `year` and `year_kind` (#424) come from the Year Tables beside the registry
+  (`<registry>/../resources/annotations/years/`, `analysis_catalog.years`), as no
+  Store or bundle records a date. `published` is the year PubMed gives the row's
+  `publication_pmid` (`publications.tsv`). A row without a PubMed ID takes the year
+  its source's record gives the study (`recorded`, `studies.tsv`), else the year
+  the source released the collection (`released`, `releases.tsv`, by Store and the
+  start of the `analysis_id`). It is never the year the Analysis was run. Both are
+  `NULL` when the year is not known, which includes a paper the table lacks:
+  `pixi run publication-years` adds those. For a listed or placeholder Store, a study
+  row whose Analysis is not in it or a release row that fits none of its Analyses
+  refuses the build; so does a row of a Store the registry does not hold. The tables are version inputs, and uncommitted changes refuse it too.
   Build internals
   (`source_file`, checksums, `inclusion_reason`, `exclude_from_build`,
   `analysis_index`) are not carried.
@@ -465,6 +476,8 @@ the file is laid out to need few of them:
     from (not other Reference Resources) are hashed too;
   - the installed opengwasdb, whose reader parses the manifest: its distribution
     version and, when the install records one (`direct_url.json`), its commit;
+  - every file of the Licence Tables, the Description Tables and the Year Tables
+    beside the registry (#647, #696, #698, #424);
   - the summary template (`docs/reports/analysis-catalog-summary.qmd`);
   - every file of every registered Release Bundle directory, read in fixed-size
     chunks, and the bytes of every registered Store's pinned metadata snapshot

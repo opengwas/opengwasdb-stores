@@ -33,7 +33,7 @@ from ld_registry.record import LD_ROOT
 from ogstores import bundle as release_bundle
 from ogstores import licences, paths
 
-from analysis_catalog import BUILDER_VERSION, descriptions, summary
+from analysis_catalog import BUILDER_VERSION, descriptions, summary, years
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import POLICY
 from analysis_catalog.store_snapshot import StoreSnapshot
@@ -147,8 +147,9 @@ def compute_version(
     opengwasdb, whose reader parses the manifest; the pinned bytes of each
     built Store's metadata snapshots when supplied (#616); every file of the
     licence tables beside the registry (`ogstores.licences`, #647) and of the
-    description tables (`analysis_catalog.descriptions`, #696, #698); and the
-    summary template, which shapes `summary.html`. They are not
+    description tables (`analysis_catalog.descriptions`, #696, #698)
+    and of the year tables (`analysis_catalog.years`, #424); and the summary
+    template, which shapes `summary.html`. They are not
     hashed themselves, so no manifest row is read to know the version. The build
     time and the registry commit are left out.
     """
@@ -173,6 +174,8 @@ def compute_version(
     _feed_tree(digest, "licences", licences.directory_of_registry(registry))
     # Reviewed labels and ancestry mixtures (#696, #698).
     _feed_tree(digest, "descriptions", descriptions.directory_of_registry(registry))
+    # The year of each publication, study and release (#424).
+    _feed_tree(digest, "years", years.directory_of_registry(registry))
     for store_id in ids:
         _feed_tree(digest, store_id, registry / store_id)
         if store_snapshots is not None:

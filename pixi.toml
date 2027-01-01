@@ -324,6 +324,8 @@ audit-indexed-subsets = { cmd = "python3 -m ogstores.audit_indexed_subsets" }
 backfill-observed = { cmd = "python3 -m ogstores.backfill_observed" }
 env-check = { cmd = "python3 tools/env_check.py" }
 engine-update = { cmd = "python3 -m ogstores.engine_update" }
+# The year of each publication the registry cites, from PubMed (#424).
+publication-years = { cmd = "python3 tools/fetch_publication_years.py", default-environment = "dev" }
 worktree-prune = { cmd = "python3 tools/prune_worktrees.py" }
 yardstick = { cmd = "python3 -m yardstick" }
 index-ci = { cmd = "snakemake --snakefile workflow/Snakefile --cores 1 index" }
