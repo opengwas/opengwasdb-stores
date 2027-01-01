@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""A gene-level BESD file set's ``.epi`` -> Source Metadata Table, for a study with one stated sample size (ADR 0036).
+"""A gene-level BESD file set's ``.epi`` -> Source Metadata Table, (ADR 0036).
 
 One row per probe, an Ensembl gene. ``source_analysis_id`` and ``source_probe_id`` are
 the probe as the file spells it, version and all, because ``build-ragged-besd`` names
 the Analysis by it. The label is the ``.epi``'s gene symbol, or the probe where it has
 none. The target is the unversioned gene, at the probe's position, a one-base span.
-The sample size, tissue and publication are the operator's statements, written on every
-row: a BESD file set records none of them. Ancestry is never declared (it is measured).
+The tissue and publication are the operator's statements, written on every row: a BESD
+file set records none of them. So is the sample size (``--sample-size``), unless the study
+publishes one for each probe (``--sample-size-table``: ``source_probe_id``,
+``sample_size``, as ``published_values`` writes it), which must then name every probe. Ancestry is never declared (it is measured).
 
 Any probe the table cannot describe fails the adapter, by line: one that is no Ensembl
 gene, a chromosome outside the vocabulary, a position that is not a whole number from 1,
@@ -24,7 +26,7 @@ import argparse
 import re
 import sys
 from pathlib import Path
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from manifest_generation.connector_tsv import raise_problems, write_connector
 from manifest_generation.source_inventory import InventoryError
@@ -48,7 +50,7 @@ class AdapterError(InventoryError):
 
 
 def convert(
-    prefix: Path, out: Path, *, sample_size: int, tissue: str, first_author: str, publication_pmid: str
+    prefix: Path, out: Path, *, sample_size: int | Mapping[str, int], tissue: str, first_author: str, publication_pmid: str
 ) -> int:
     """Write the Source Metadata Table for the file set at ``prefix``, load it back, and return its rows."""
     epi, out = Path(f"{prefix}.epi"), Path(out)
@@ -61,10 +63,11 @@ def convert(
             raise AdapterError(f"{name} {value!r} is empty or padded")
     if not (publication_pmid.isascii() and publication_pmid.isdigit()):
         raise AdapterError(f"publication_pmid {publication_pmid!r} is not a PubMed id (digits only)")
-    if sample_size < 1:
-        raise AdapterError(f"sample_size {sample_size} is not a whole number from 1")
+    stated = [sample_size] if isinstance(sample_size, int) else sample_size.values()
+    if any(size < 1 for size in stated):
+        raise AdapterError(f"sample_size {min(stated)} is not a whole number from 1")
     study = {
-        "study_design": "quantitative", "sample_size": str(sample_size), "first_author": first_author,
+        "study_design": "quantitative", "first_author": first_author,
         "publication_pmid": publication_pmid, "tissue": tissue,
     }
     rows: list[dict[str, str]] = []
@@ -73,13 +76,16 @@ def convert(
     for number, line in enumerate(epi.read_text(encoding="utf-8").splitlines(), start=1):
         fields = [field.strip() for field in line.split("\t")]
         found = _problems(fields, seen)
+        if not found and not isinstance(sample_size, int) and fields[1] not in sample_size:
+            found = [f"probe {fields[1]} has no sample size"]
         problems += [f"line {number}: {problem}" for problem in found]
         if found:
             continue
         chromosome, probe, _distance, position, symbol, _orientation = fields
         seen.add(probe)
         rows.append({
-            **study, "source_analysis_id": probe, "source_probe_id": probe,
+            **study, "source_analysis_id": probe,
+            "sample_size": str(sample_size if isinstance(sample_size, int) else sample_size[probe]), "source_probe_id": probe,
             "source_trait_label": probe if symbol in ("", "NA") else symbol,
             "target_ensembl_gene_id": probe.partition(".")[0], "target_chromosome": chromosome,
             "target_start": position, "target_end": position,
@@ -93,6 +99,18 @@ def convert(
         out.unlink()
         raise
     return len(rows)
+
+
+def read_sample_sizes(path: Path) -> dict[str, int]:
+    """A table of ``source_probe_id`` and ``sample_size``."""
+    header, *lines = Path(path).read_text(encoding="utf-8").splitlines()
+    rows = [line.split("\t") for line in lines]
+    if header != "source_probe_id\tsample_size" or any(len(row) != 2 or not row[1].isdigit() for row in rows):
+        raise AdapterError(f"{path} is not a table of source_probe_id and sample_size")
+    sizes = {probe: int(size) for probe, size in rows}
+    if len(sizes) != len(rows):
+        raise AdapterError(f"{path} names a probe twice")
+    return sizes
 
 
 def _problems(fields: Sequence[str], seen: set[str]) -> list[str]:
@@ -113,15 +131,18 @@ def _problems(fields: Sequence[str], seen: set[str]) -> list[str]:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--prefix", required=True, type=Path, help="the BESD file set (only its .epi is read)")
-    parser.add_argument("--sample-size", required=True, type=int, help="the study's stated sample size")
+    size = parser.add_mutually_exclusive_group(required=True)
+    size.add_argument("--sample-size", type=int, help="the study's stated sample size")
+    size.add_argument("--sample-size-table", type=Path, help="each probe's published sample size")
     parser.add_argument("--tissue", required=True)
     parser.add_argument("--first-author", required=True)
     parser.add_argument("--publication-pmid", required=True)
     parser.add_argument("--out", required=True, type=Path, help="the Source Metadata Table to write")
     args = parser.parse_args(argv)
     try:
+        sizes = args.sample_size if args.sample_size_table is None else read_sample_sizes(args.sample_size_table)
         rows = convert(
-            args.prefix, args.out, sample_size=args.sample_size, tissue=args.tissue,
+            args.prefix, args.out, sample_size=sizes, tissue=args.tissue,
             first_author=args.first_author, publication_pmid=args.publication_pmid,
         )
     except InventoryError as exc:

@@ -35,7 +35,7 @@ from manifest_generation.providers.besd.indel_references import (
     read_indels,
     settle_chromosome,
 )
-from manifest_generation.providers.besd.source_metadata_adapter import AdapterError, convert
+from manifest_generation.providers.besd.source_metadata_adapter import AdapterError, convert, read_sample_sizes
 from manifest_generation.source_metadata_table import load_source_metadata_table
 
 
@@ -185,6 +185,23 @@ class BesdProviderTest(unittest.TestCase):
                               "source_trait_label", "sample_size", "target_chromosome", "target_start", "tissue")],
             ["ENSG00000000001.5", "ENSG00000000001.5", "ENSG00000000001", "GENE10", "2443", "1", "500",
              "brain_cortex"])
+
+    def test_each_probe_takes_its_own_published_sample_size(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            prefix = write(directory / "in" / "x", "1", ["a"], {p: [(0, 1.0, 1.0)] for p in (
+                "ENSG00000000001", "ENSG00000000002")})
+            table, out = directory / "sizes.tsv", directory / "out.tsv"
+            study = {"tissue": "liver", "first_author": "A", "publication_pmid": "1"}
+            table.write_text("source_probe_id\tsample_size\nENSG00000000001\t145\n")
+            with self.assertRaisesRegex(AdapterError, "ENSG00000000002 has no sample size"):
+                convert(prefix, out, sample_size=read_sample_sizes(table), **study)
+            table.write_text(table.read_text() + "ENSG00000000002\t1183\n")
+            convert(prefix, out, sample_size=read_sample_sizes(table), **study)
+            self.assertEqual([row["sample_size"] for row in load_source_metadata_table(out).rows], ["145", "1183"])
+            table.write_text(table.read_text() + "ENSG00000000002\t9\n")
+            with self.assertRaisesRegex(AdapterError, "twice"):
+                read_sample_sizes(table)
 
     def test_a_recorded_table_is_not_rewritten(self) -> None:
         self.convert()

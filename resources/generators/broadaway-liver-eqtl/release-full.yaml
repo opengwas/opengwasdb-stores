@@ -1,0 +1,143 @@
+# Release config for the liver eQTL Store: every gene of the meta-analysis of Broadaway et
+# al. 2024 (up to 1,183 people), 19,021 Analyses.
+#
+# The schema is docs/spec/release-config.md. README.md beside this file has the commands
+# that wrote the connectors, the corrected file set and the indel-reference table.
+
+release_config_version: 1
+
+label: broadaway-liver-eqtl
+association_coverage: cis
+access_posture: public
+description: >
+  The full liver cis-eQTL meta-analysis of Broadaway et al. 2024: all 19,021 genes of the gpmap
+  copy, up to 1,183 people of European ancestry in four studies, with the published effects and
+  standard errors and ancestry measured from the source's own allele frequencies. A Ragged
+  Observed-Only candidate.
+notes: >
+  Every gene of Broadaway et al., American Journal of Human Genetics 2024 (PMID 39173627, DOI
+  10.1016/j.ajhg.2024.07.017) that gpmap's GRCh38 BESD copy holds, one Analysis each. The data
+  are published under CC BY 4.0 (https://zenodo.org/records/20433104). The published file is on
+  GRCh37 and gpmap lifted it. Nothing is lifted by the engine.
+
+  gpmap's copy has the published effects but not the published standard errors: 826,523 of its
+  associations (0.9%) were more than 1% out and the worst 57%, all too large, and worst for the
+  strongest signals. Every beta and SE here is the one in the authors' file (md5
+  f1fb76a91fe351fa965fd6859c2d291f), put back by manifest_generation.providers.besd.published_values,
+  which lifts each published variant itself and keeps an association only where that lift agrees
+  with the copy: 96,579,995 of 96,697,305 (99.9%).
+
+  The effect scale is SD units of expression, declared and not estimated. The paper refers its
+  per-study eQTL model to Etheridge et al. 2020 (PMID 31868224), which tests rank-based inverse
+  normal transformed expression with sex, age, genotype components and PEER factors as
+  covariates; the four studies are combined by inverse-variance weighting. The transformation is
+  therefore taken from the earlier paper, which describes the same four studies.
+
+  sample_size is each gene's own published N, from 145 to 1,183: a gene is not measured in every
+  study, and no gene has more than one N. The .esi allele frequency, the published mean over the
+  four studies, is stored per association, oriented to the effect allele and checked once against
+  the UK Biobank "United Kingdom" frequencies. A BESD file does not say which allele of an indel
+  is the reference, so the build is given an indel-reference table (opengwasdb ADR 0129). It names
+  828,557 of 848,517 indels (97.6%); the rest are left out of the Store. The table's sha256 is
+  454982d40246b399a467f9d1befd7c631cd5c6453893a3fb0a67fcbb1ed6c68a; the Store's provenance
+  records the one its build read, and the two must agree before the Store is accepted.
+
+  Ancestry is one measurement, not 19,021, because every gene shares one .esi. The build writes
+  the Top-Hit Index itself; `top_hits: false` only schedules no second one. No Clumps are
+  declared: they can be added to the published Store later.
+
+source_collection:
+  source_collection_id: broadaway-liver-eqtl
+  connectors:
+    source_metadata_table: resources/generators/broadaway-liver-eqtl/connectors/broadaway-liver-eqtl.source-metadata.tsv
+    acquisition_manifest: resources/generators/broadaway-liver-eqtl/connectors/broadaway-liver-eqtl.acquisition-manifest.tsv
+  inventory:
+    snapshot_id: broadaway-liver-eqtl-2027-01-01
+    directory: resources/inventories
+
+selection:
+  all: true
+  expect_rows: 19021
+
+build:
+  layout: ragged
+  completion_state: observed_only
+  command: build-ragged-besd
+  options:
+    source-build: hg38
+    store-esi-eaf: true
+    eaf-reference: /data/opengwasdb/reference/ancestry-mixture/ref_eaf.united-kingdom.hg38.tsv.gz
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+    indel-references: /data/opengwasdb/raw/broadaway-liver/full.indel-references.tsv.gz
+  post:
+    top_hits: false
+    overview: false
+
+defaults:
+  source_genome_build: GRCh38
+  sample_size_scope: analysis_level
+  by_study_design:
+    quantitative:
+      stored_effect_scale: sd
+      original_effect_scale: sd
+      original_sd_method: declared_standardised
+      sample_size_kind: total
+
+release_policy:
+  # Tested, never used to move an Analysis (ADR 0036).
+  selection_superpopulation: EUR
+
+reference_resources:
+  - resource_id: ukb-ancestry-mixture-hg38
+    kind: ancestry_mixture
+    ancestry: multi
+    super_populations: [AFR, AMR, EAS, EUR, MID, NAF, SAS]
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+    location_kind: external_file
+    fine_group_map: /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+  - resource_id: ukb-ancestry-mixture-hg38-uk-eaf
+    kind: reference_af
+    ancestry: EUR
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_eaf.united-kingdom.hg38.tsv.gz
+    location_kind: external_file
+  - resource_id: liftover-hg19-to-hg38
+    kind: liftover_chain
+    location: /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz
+    location_kind: external_file
+  - resource_id: canonical-trait-mapping-efo
+    kind: trait_ontology_mapping
+    location: resources/reference-resources/canonical-trait-mapping-efo
+    location_kind: tracked_directory
+    version: "3"
+
+ancestry_assignment:
+  reference_resource_id: ukb-ancestry-mixture-hg38
+  liftover_chain_resource_id: liftover-hg19-to-hg38
+  maf_floor: 0.01
+  extraction_panel: null
+  gates:
+    tau: 0.50
+    delta: 0.20
+    n_min: 5000
+    residual_max: 0.06
+
+effect_scale_validation:
+  maf_min: 0.01
+  maf_max: 0.5
+  dispersion_max: 0.5
+  reference_resources: []
+
+trait_ontology_mapping:
+  reference_resource_id: canonical-trait-mapping-efo
+
+runtime:
+  cores: 16
+  min_free_gb: 1
+
+output:
+  work_root: /data/opengwasdb/work/broadaway-liver-eqtl
