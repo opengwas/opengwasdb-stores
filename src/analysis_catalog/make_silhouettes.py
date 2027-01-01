@@ -115,8 +115,6 @@ def clump_leads(store: Path, layout: str, loci: np.ndarray, found: np.ndarray) -
     """
     n_analyses, bins = len(loci), variant_bins(store)
     leads = np.zeros((n_analyses, OFF + 1), dtype=np.int64)
-    if not (loci > 0).any():
-        return leads[:, :OFF]
     # A lead is the row that names itself, by its place among its Analysis's rows: those of a Hybrid's Dense
     # Component, then those of its overflow (store-format §18.1).
     before = np.zeros(n_analyses, dtype=np.int64)
@@ -168,7 +166,9 @@ def read_store(store: Path, metadata: tuple[bytes, bytes], workers: int) -> silh
     hits = np.array([int(row["n_hits_5e4"] or "") for row in rows], dtype=np.int64)
     z = strongest(store, manifest["primary_layout"], hits, workers)
     loci = np.array([int(row.get("n_loci_5e8") or -1) for row in rows], dtype=np.int64)
-    leads = clump_leads(store, manifest["primary_layout"], loci, z)
+    # A release whose clumping was interrupted holds arrays that it does not declare (store-format §2).
+    leads = (clump_leads(store, manifest["primary_layout"], loci, z) if manifest.get("clumps")
+             else np.zeros(z.shape, dtype=np.int64))
     log10_p = np.zeros(z.shape)
     log10_p[z > 0] = np.abs(log10_p_two_sided(z[z > 0]))
     if _metadata(store) != metadata:
@@ -191,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--artifact-root", type=Path, default=None)
     parser.add_argument("--output-root", type=Path, default=None, help="write under this root instead")
     parser.add_argument("--store", action="append", help="only this Store (repeatable)")
-    parser.add_argument("--force", action="store_true", help="read again what is up to date: after a repair that changed a hit's z and no count")
+    parser.add_argument("--force", action="store_true", help="read again what is up to date: after a repair that changed a hit's z, or a Clump Lead, and no count")
     parser.add_argument("--stage", action="store_true", help="read and write a staged Artifact Root only")
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args(argv)

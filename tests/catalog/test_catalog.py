@@ -1955,7 +1955,8 @@ class SilhouetteTest(TempDirCase):
             columns=("analysis_index", "n_loci_5e8", "n_hits_5e4")).parent
         (store / "manifest.json").write_text(json.dumps({
             "release_id": "OGS-00001", "primary_layout": "hybrid", "association_coverage": "gwas",
-            "reference_assembly": "GRCh38", "format_version": "0.4.0", **manifest}), encoding="utf-8")
+            "reference_assembly": "GRCh38", "format_version": "0.4.0",
+            "clumps": {"tier": "p_5e_08", "configuration": "default"}, **manifest}), encoding="utf-8")
         # Chromosome 1 at 1, 6,000,000 and 6,000,001; 2 at 5; X at 7; Y at 9, which is not drawn.
         np.save(store / "variant_position.npy", np.array([1, 6_000_000, 6_000_001, 5, 7, 9], dtype=np.uint32))
         np.save(store / "variant_position_chromosomes.npy", np.array([b"1", b"2", b"X", b"Y"]))
@@ -2014,6 +2015,13 @@ class SilhouetteTest(TempDirCase):
         })
         # A1's leads: X's row in the Dense Component, and the overflow's, which follows the Dense rows.
         self.assertEqual(self.rows(self.LEADS), {"OGS-00001:A1": {0: 1, x: 1}, "OGS-00001:A2": {}, "OGS-00001:A3": {}})
+
+    def test_clumps_the_store_does_not_declare_are_not_read(self) -> None:
+        self.store(clumps=None)
+        self.assertEqual(self.make()[0], 0)
+        self.build()
+        self.assertEqual(self.rows(self.LEADS), {"OGS-00001:A1": {}, "OGS-00001:A2": {}, "OGS-00001:A3": {}})
+        self.assertTrue(self.rows()["OGS-00001:A1"])
 
     def test_the_layout_says_how_to_draw_the_rows(self) -> None:
         self.build()
