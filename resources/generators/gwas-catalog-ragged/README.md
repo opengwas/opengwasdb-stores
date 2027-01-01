@@ -11,6 +11,7 @@ their recorded commands as history.
 |---|---|---|
 | `release-chen-2023-european.yaml` | OGS-00006 (1,400 Analyses) | `signals_only`: significant-trans flanks and suggestive leads |
 | `release-sun-2018-pilot-10.yaml` | OGS-00007 (10 Analyses) | `cis_and_signals`: also a 1 Mb flank around each target gene |
+| `release-qin-2022.yaml` | not built yet (473 Analyses) | `signals_only`, and also 1 Mb around every P < 1e-5 row at MAF >= 1%, for later fine-mapping |
 
 Both keep the QC panel (`qc-panel-hg38`), so Analysis Resolution can measure
 ancestry and phenotype SD from the filtered rows.
@@ -58,6 +59,23 @@ pixi run python3 -m manifest_generation.region_filtered_acquisition \
 The directory was then made read-only. Each file keeps exactly the rows R's
 filter kept for OGS-00007, plus the QC-panel rows, and its cis, trans and lead
 regions equal OGS-00007's `sparse_regions.tsv`.
+
+Qin's originals come from EBI with `download_originals`, which holds each to EBI's own
+checksum, and are then filtered:
+
+```sh
+pixi run python3 -m manifest_generation.providers.gwas_catalog.download_originals \
+  --source-metadata-table /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-10-20/gwas-catalog-ssf.source-metadata.tsv \
+  --store-key ragged__pmid-35115689__European --pattern '{id}_buildGRCh38\.tsv\.gz' \
+  --out-dir /data/opengwasdb/raw/ebi-legacy-ragged \
+  --out resources/generators/gwas-catalog-ragged/connectors/qin-2022.originals.acquisition-manifest.tsv
+pixi run python3 -m manifest_generation.region_filtered_acquisition \
+  --config resources/generators/gwas-catalog-ragged/release-qin-2022.yaml \
+  --originals resources/generators/gwas-catalog-ragged/connectors/qin-2022.originals.acquisition-manifest.tsv \
+  --out-dir /data/opengwasdb/raw/ebi-legacy-ragged/filtered/qin-2022 \
+  --out resources/generators/gwas-catalog-ragged/connectors/qin-2022.acquisition-manifest.tsv \
+  --workers 32 --keep-originals
+```
 
 ## Generate a candidate
 
