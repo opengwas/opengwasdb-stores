@@ -86,9 +86,9 @@ _LOOKUP_COLUMNS = ("trait_label", "trait_ontology_id", "trait_ontology_label")
 #: The labels curation assessed and did not map, beside the table it writes.
 ASSESSED_FILENAME = "assessed.tsv"
 #: Source Metadata Table columns that say an Analysis measures a molecule: its
-#: target's identity or position, or the tissue or context it was measured in.
+#: target's identity or position. A tissue or context alone does not.
 MOLECULAR_COLUMNS: tuple[str, ...] = (
-    "target_assay_id", "target_symbol", "target_ensembl_gene_id", "target_chromosome", "tissue", "context",
+    "target_assay_id", "target_symbol", "target_ensembl_gene_id", "target_chromosome",
 )
 
 #: URI prefix -> CURIE prefix, or None when the URI's own ``NS_`` names it.

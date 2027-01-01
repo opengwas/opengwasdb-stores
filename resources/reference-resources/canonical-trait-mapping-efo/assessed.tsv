@@ -1951,70 +1951,71 @@ years since last cervical smear test	no_suitable_term	EFO:0007058	last follow up
 yogurt intake	no_suitable_term	EFO:0008111	diet measurement	0.950000	efo/v3.94.0	jev:jev-1.13.0	ukb-b-2026q4	2026-09-30
 yogurt/ice-cream consumers	no_suitable_term	EFO:0008111	diet measurement	0.939394	efo/v3.94.0	jev:jev-1.13.0	ukb-b-2026q4	2026-09-30
 yorkshire pudding intake	no_suitable_term	EFO:0008111	diet measurement	0.970000	efo/v3.94.0	jev:jev-1.13.0	ukb-b-2026q4	2026-09-30
-alcohol consumption	review	EFO:0004329	alcohol drinking	0.800000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-alcoholic drinks per week	review	EFO:0010088	beverage consumption measurement	0.310000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-anti-epstein-barr virus igg levels	review	EFO:0009274	Epstein Barr viral capsid antigen IgG measurement	0.680000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-anti-helicobacter pylori igg levels	review	OBA:2090002	level of anti-Helicobacter pylori IgG in blood	0.500000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-anti-sag1 protein domain igg levels	no_suitable_term	EFO:0005030	anti-IgG	0.940000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-apolipoprotein a-i	review	EFO:0004614	apolipoprotein A 1 measurement	0.730000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-asthma	review	MONDO:0004979	asthma	0.790000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-autism	review	MONDO:0005260	autism	0.580000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-bipolar disorder bip2021	review	EFO:0009964	bipolar II disorder	0.700000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-breast cancer (gwas)	review	MONDO:0007254	breast cancer	0.770000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-breast cancer (oncoarray)	review	MONDO:0007254	breast cancer	0.840000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-breast cancer (survival)	review	EFO:0000638	overall survival	0.530000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-college completion	review	EFO:0004784	self reported educational attainment	0.670000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-copper	review	OBA:2045376	serum copper level	0.470000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-difference in height between adolescence and adulthood	review	OBA:2045231	height growth attribute	0.750000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-difference in height between childhood and adulthood	review	OBA:2045231	height growth attribute	0.760000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-digit symbol	no_suitable_term	IAO:0000009	label	0.950000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-eczema	review	MONDO:0004980	atopic eczema	0.390000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-endometrioid ovarian cancer	review	EFO:1001515	ovarian endometrioid carcinoma	0.530000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-er+ breast cancer (survival)	review	MONDO:0006512	estrogen-receptor positive breast cancer	0.500000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-er- breast cancer (gwas)	review	MONDO:0006512	estrogen-receptor positive breast cancer	0.640000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-er- breast cancer (icogs)	review	MONDO:0006512	estrogen-receptor positive breast cancer	0.840000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-er- breast cancer (oncoarray)	review	MONDO:0006512	estrogen-receptor positive breast cancer	0.610000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-er- breast cancer (survival)	review	MONDO:0006512	estrogen-receptor positive breast cancer	0.380000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-extreme body mass index	review	EFO:0004340	body mass index	0.330000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-extreme height	review	HP:0000098	Tall stature	0.730000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-former vs current smoker	review	EFO:0920132	cigarette smoking status measurement	0.750000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-frontotemporal dementia (tdp subtype)	review	MONDO:0011842	GRN-related frontotemporal lobar degeneration with Tdp43 inclusions	0.430000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-g speed factor	review	EFO:0004363	information processing speed	0.640000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-haemotological cancer	review	MONDO:0002334	hematopoietic and lymphoid system neoplasm	0.630000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-high grade and low grade serous ovarian cancer	review	EFO:1001516	ovarian serous carcinoma	0.310000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-hpv negative oropharyngeal cancer	review	MONDO:0004608	oropharynx cancer	0.320000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-hpv positive oropharyngeal cancer	review	MONDO:0044926	oropharyngeal carcinoma	0.340000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-hypertension	review	MONDO:0005044	hypertensive disorder	0.430000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-hypopharyngeal cancer	review	MONDO:0005216	hypopharyngeal carcinoma	0.540000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-hypopharyngeal cancer (excl. ukb)	review	MONDO:0005806	hypopharynx cancer	0.770000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-infant head circumference	review	OBA:VT0000047	head circumference	0.820000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-inspection time	review	EFO:0004363	information processing speed	0.420000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-invasive mucinous ovarian cancer	review	MONDO:0024282	mucinous ovarian cancer	0.630000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-late-onset hypertension	review	HP:0000822	Hypertension	0.360000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-ldl cholesterol	review	EFO:0004195	LDL cholesterol	0.770000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-low grade serous ovarian cancer	review	MONDO:0020662	borderline ovarian serous tumor	0.440000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-low malignant potential mucinous ovarian cancer	review	EFO:1000138	Borderline Ovarian Mucinous Tumor	0.770000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-low malignant potential ovarian cancer	review	MONDO:0016093	borderline epithelial tumor of ovary	0.590000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-mean platelet volume	review	OBA:0003277	platelet volume	0.720000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-migraine in bipolar disorder	review	MONDO:0005277	migraine disorder	0.790000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-mucinous ovarian cancer: invasive and low malignant potential	review	EFO:1000138	Borderline Ovarian Mucinous Tumor	0.340000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-neo-conscientiousness	review	EFO:0007912	conscientiousness measurement	0.550000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-neo-extraversion	review	EFO:0004317	extraversion	0.450000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-neo-neuroticism	review	EFO:0007660	neuroticism measurement	0.840000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-obesity class 1	review	HP:0001513	Obesity	0.560000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-obesity class 2	review	MONDO:0005139	morbid obesity	0.520000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-overweight	review	EFO:0005935	overweight body mass index status	0.700000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-paget's disease	review	MONDO:0005382	bone Paget disease	0.840000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-pan cancer	no_suitable_term	MONDO:0020665	high grade malignant neoplasm	0.970000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-pancreatic cancer	review	MONDO:0009831	malignant pancreatic neoplasm	0.310000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-percent emphysema	review	EFO:0007626	emphysema imaging measurement	0.660000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-pgc cross-disorder traits	no_suitable_term	MONDO:0700092	neurodevelopmental disorder	0.980000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-rheumatoid arthritis	review	MONDO:0008383	rheumatoid arthritis	0.820000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-selenium	review	OBA:2050059	serum selenium amount	0.810000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-serous ovarian cancer: low grade and low malignant potential	review	MONDO:0020662	borderline ovarian serous tumor	0.830000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-squamous cell lung cancer	review	MONDO:0005097	squamous cell lung carcinoma	0.810000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-symbol search	review	EFO:0005301	reading and spelling ability	0.550000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-thyroid cancer	review	MONDO:0002108	thyroid cancer	0.830000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-urate	review	EFO:0004531	urate measurement	0.490000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-years of schooling	review	EFO:0004784	self reported educational attainment	0.650000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
-zinc	review	OBA:2050076	serum zinc amount	0.470000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-5f8a44e0	2027-01-01
+alcohol consumption	review	EFO:0004329	alcohol drinking	0.810000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+alcoholic drinks per week	review	EFO:0010088	beverage consumption measurement	0.310000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+anti-epstein-barr virus igg levels	review	EFO:0009274	Epstein Barr viral capsid antigen IgG measurement	0.730000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+anti-helicobacter pylori igg levels	review	OBA:2090002	level of anti-Helicobacter pylori IgG in blood	0.500000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+anti-sag1 protein domain igg levels	no_suitable_term	EFO:0005030	anti-IgG	0.950000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+apolipoprotein a-i	review	EFO:0004614	apolipoprotein A 1 measurement	0.720000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+asthma	review	MONDO:0004979	asthma	0.720000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+autism	review	MONDO:0005260	autism	0.520000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+bipolar disorder bip2021	review	EFO:0009964	bipolar II disorder	0.580000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+breast cancer (gwas)	review	MONDO:0007254	breast cancer	0.770000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+breast cancer (oncoarray)	review	MONDO:0007254	breast cancer	0.830000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+breast cancer (survival)	review	EFO:0000638	overall survival	0.510000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+college completion	review	EFO:0004784	self reported educational attainment	0.670000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+copper	review	OBA:2045376	serum copper level	0.460000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+difference in height between adolescence and adulthood	review	OBA:2045231	height growth attribute	0.700000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+difference in height between childhood and adulthood	review	OBA:2045231	height growth attribute	0.770000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+digit symbol	no_suitable_term	IAO:0000009	label	0.940000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+eczema	review	MONDO:0004980	atopic eczema	0.420000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+endometrioid ovarian cancer	review	EFO:1001515	ovarian endometrioid carcinoma	0.550000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+er+ breast cancer (survival)	review	MONDO:0006512	estrogen-receptor positive breast cancer	0.440000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+er- breast cancer (gwas)	review	MONDO:0006513	estrogen-receptor negative breast cancer	0.750000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+er- breast cancer (icogs)	review	MONDO:0006512	estrogen-receptor positive breast cancer	0.690000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+er- breast cancer (oncoarray)	review	MONDO:0006513	estrogen-receptor negative breast cancer	0.680000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+er- breast cancer (survival)	review	MONDO:0006512	estrogen-receptor positive breast cancer	0.330000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+extreme body mass index	review	EFO:0004340	body mass index	0.290000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+extreme height	review	HP:0000098	Tall stature	0.730000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+former vs current smoker	review	EFO:0920132	cigarette smoking status measurement	0.810000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+frontotemporal dementia (tdp subtype)	review	MONDO:0011842	GRN-related frontotemporal lobar degeneration with Tdp43 inclusions	0.430000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+g speed factor	review	EFO:0004363	information processing speed	0.660000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+haemotological cancer	review	MONDO:0002334	hematopoietic and lymphoid system neoplasm	0.630000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+high grade and low grade serous ovarian cancer	review	EFO:1001516	ovarian serous carcinoma	0.290000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+hpv negative oropharyngeal cancer	review	MONDO:0004608	oropharynx cancer	0.350000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+hpv positive oropharyngeal cancer	review	MONDO:0020657	human papillomavirus-related squamous cell carcinoma	0.310000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+hypertension	review	MONDO:0005044	hypertensive disorder	0.470000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+hypopharyngeal cancer	review	MONDO:0005216	hypopharyngeal carcinoma	0.490000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+hypopharyngeal cancer (excl. ukb)	review	MONDO:0005806	hypopharynx cancer	0.710000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+infant head circumference	review	OBA:VT0000047	head circumference	0.840000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+inspection time	review	EFO:0004363	information processing speed	0.370000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+invasive mucinous ovarian cancer	review	MONDO:0024282	mucinous ovarian cancer	0.660000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+late-onset hypertension	review	HP:0000822	Hypertension	0.350000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+ldl cholesterol	review	EFO:0004195	LDL cholesterol	0.820000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+low grade serous ovarian cancer	review	MONDO:0020662	borderline ovarian serous tumor	0.450000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+low malignant potential ovarian cancer	review	MONDO:0016093	borderline epithelial tumor of ovary	0.550000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+lung cancer	review	MONDO:0008903	lung cancer	0.820000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+mean platelet volume	review	OBA:0003277	platelet volume	0.680000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+microalbuminuria	review	HP:0012594	Moderate albuminuria	0.840000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+migraine in bipolar disorder	review	MONDO:0005277	migraine disorder	0.760000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+mucinous ovarian cancer: invasive and low malignant potential	review	EFO:1000138	Borderline Ovarian Mucinous Tumor	0.400000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+neo-agreeableness	review	EFO:0007915	agreeableness measurement	0.810000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+neo-conscientiousness	review	EFO:0007912	conscientiousness measurement	0.590000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+neo-extraversion	review	EFO:0004317	extraversion	0.540000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+neo-neuroticism	review	EFO:0007660	neuroticism measurement	0.840000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+obesity class 1	review	HP:0001513	Obesity	0.580000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+obesity class 2	review	MONDO:0005139	morbid obesity	0.520000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+overweight	review	EFO:0005935	overweight body mass index status	0.740000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+pan cancer	no_suitable_term	MONDO:0020665	high grade malignant neoplasm	0.960000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+pancreatic cancer	review	MONDO:0009831	malignant pancreatic neoplasm	0.300000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+percent emphysema	review	EFO:0007626	emphysema imaging measurement	0.570000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+pgc cross-disorder traits	no_suitable_term	MONDO:0700092	neurodevelopmental disorder	0.990000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+rheumatoid arthritis	review	MONDO:0008383	rheumatoid arthritis	0.800000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+selenium	review	OBA:2050059	serum selenium amount	0.800000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+serous ovarian cancer: low grade and low malignant potential	review	MONDO:0020662	borderline ovarian serous tumor	0.820000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+squamous cell lung cancer	review	MONDO:0005097	squamous cell lung carcinoma	0.830000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+symbol search	review	EFO:0005301	reading and spelling ability	0.550000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+urate	review	EFO:0004531	urate measurement	0.570000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+years of schooling	review	EFO:0004784	self reported educational attainment	0.640000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+zinc	review	OBA:2050076	serum zinc amount	0.490000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+internalizing problems	review	EFO:0020971	internalizing disorder	0.850000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01

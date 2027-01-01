@@ -15,16 +15,16 @@ Resource directory:
 
 Review the diff and commit it. ``generate-candidate`` then reads the table
 offline, and refuses a release with a phenotype label that is in neither file,
-so every new Store goes through here. A source's own term always wins: a label
-that has one is never sent.
+so every new Store goes through here. An Analysis with a term of its source's own
+is never looked for.
 
 The release, index, vectors, embedding model and chooser are pinned in the
 resource's ``resource.yaml`` under ``assessment``. Labels are embedded in this
 process; the one thing that leaves the host is each label with its shortlist of
 ontology terms, to the chooser. With nothing to assess, nothing is read or sent.
 
-A stopped run resumes: the round directory is named for the labels it assesses,
-and each answer already paid for is kept there.
+A stopped run resumes wherever it stopped: ``<snapshot>.pending`` names its round
+directory until the run ends, and each answer already paid for is kept there.
 """
 
 from __future__ import annotations
@@ -32,10 +32,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import multiprocessing
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 import yaml
 
@@ -68,6 +70,8 @@ REVIEW, NO_SUITABLE_TERM, NO_CANDIDATE = "review", "no_suitable_term", "no_candi
 
 DEFAULT_MAX_COST_USD: float = 5.0
 DEFAULT_WORKERS: int = 24
+#: The labels a round asks about, in its directory.
+QUEUE_FILENAME = "labels.tsv"
 #: Candidates a committed review queue keeps for each label, most probable first.
 REVIEW_CANDIDATES: int = 10
 
@@ -97,17 +101,21 @@ def _yaml(path: Path) -> Mapping[str, Any]:
     return document
 
 
-def release_provenance(config_path: Path, repo_root: Path = REPO_ROOT) -> Path:
-    """The frozen inventory's provenance a release config names.
+def release_inputs(config_path: Path, repo_root: Path = REPO_ROOT) -> tuple[Path, Path]:
+    """The frozen inventory's provenance and the mapping table's directory a release config names.
 
     The config is checked in full by ``generate-candidate``; this environment
-    has no ``opengwasdb``, so it reads only where the inventory is.
+    has no ``opengwasdb``, so it reads only where these two are.
     """
+    config = _yaml(config_path)
     try:
-        inventory = _yaml(config_path)["source_collection"]["inventory"]
-        return frozen_paths(repo_root / inventory["directory"], inventory["snapshot_id"]).provenance
-    except (KeyError, TypeError) as exc:
-        raise MapTraitsError(f"{config_path} names no source_collection.inventory") from exc
+        inventory = config["source_collection"]["inventory"]
+        provenance = frozen_paths(repo_root / inventory["directory"], inventory["snapshot_id"]).provenance
+        wanted = config["trait_ontology_mapping"]["reference_resource_id"]
+        table = next(r["location"] for r in config["reference_resources"] if r["resource_id"] == wanted)
+    except (KeyError, TypeError, StopIteration) as exc:
+        raise MapTraitsError(f"{config_path} names no frozen inventory or no trait mapping table") from exc
+    return provenance, repo_root / table
 
 
 def labels_to_assess(provenance_path: Path, resource_dir: Path) -> dict[str, list[str]]:
@@ -130,10 +138,55 @@ def labels_to_assess(provenance_path: Path, resource_dir: Path) -> dict[str, lis
 
 def _pins(resource_dir: Path) -> Mapping[str, Any]:
     pins = _yaml(resource_dir / promotion.RESOURCE_YAML_FILENAME).get("assessment")
-    wanted = {"index", "embeddings", "embeddings_build_id", "model", "chooser", "chooser_model"}
+    wanted = {"index", "embeddings", "embeddings_build_id", "model", "model_sha256", "chooser", "chooser_model"}
     if not isinstance(pins, Mapping) or set(pins) != wanted:
         raise MapTraitsError(f"{resource_dir}/resource.yaml must pin assessment: {', '.join(sorted(wanted))}")
     return pins
+
+
+def model_sha256(model_dir: Path) -> str:
+    """One digest of every file of the embedding model: other weights would not match the stored vectors."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in model_dir.rglob("*") if p.is_file()):
+        digest.update(f"{path.relative_to(model_dir)} {sha256_file(path)}\n".encode())
+    return digest.hexdigest()
+
+
+def _embed_with_model(round_dir: Path, model_dir: str, model_id: str) -> None:
+    round_mod.run_embed_traits(round_dir, embedder=LocalModelEmbedder(model_dir, model_id))
+
+
+def _embed_in_a_process(round_dir: Path, pins: Mapping[str, Any], model_id: str) -> None:
+    """Embed in a process of its own: torch's threads must not be running when the search forks."""
+    if model_sha256(Path(pins["model"])) != pins["model_sha256"]:
+        raise MapTraitsError(f"{pins['model']} is not the pinned model")
+    with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as pool:
+        pool.submit(_embed_with_model, round_dir, pins["model"], model_id).result()
+
+
+def _round_name(snapshot: str, labels: Iterable[str], pins: Mapping[str, Any]) -> str:
+    asked = json.dumps([sorted(map(gap_scan.normalize_trait_label, labels)), dict(pins)], sort_keys=True)
+    return f"{snapshot}-{hashlib.sha256(asked.encode()).hexdigest()[:8]}"
+
+
+def _unfinished_round(pending: Path, queue: Iterable[str], pins: Mapping[str, Any]) -> Path | None:
+    """The round an earlier run stopped in, if it asks this question of these labels and perhaps more.
+
+    More, because a run that stopped after it wrote the mapping table leaves
+    fewer labels to assess than its round answered.
+    """
+    if not pending.is_file():
+        return None
+    round_dir = pending.parent / pending.read_text(encoding="utf-8").strip()
+    if not (round_dir / QUEUE_FILENAME).is_file():
+        return None
+    labels = [entry.trait_label for entry in round_mod._queue_entries_from_tsv(round_dir / QUEUE_FILENAME)]
+    snapshot = pending.name.removesuffix(".pending")
+    asked = set(map(gap_scan.normalize_trait_label, labels))
+    if round_dir.name != _round_name(snapshot, labels, pins) or not (
+            asked >= set(map(gap_scan.normalize_trait_label, queue))):
+        return None
+    return round_dir
 
 
 def _compact(entry: promotion.ReviewEntry) -> promotion.ReviewEntry:
@@ -203,13 +256,16 @@ def map_traits(
     if not queue:
         return Outcome(None, 0, 0, 0, 0, 0, 0.0)
     pins = _pins(resource_dir)
-    digest = hashlib.sha256(json.dumps([sorted(queue), dict(pins)], sort_keys=True).encode()).hexdigest()[:8]
-    round_dir = Path(rounds_root) / f"{provenance_path.name.removesuffix('.meta.yaml')}-{digest}"
-    queue_tsv = round_dir / "labels.tsv"
-    promotion._write_text_atomically(gap_scan.format_queue_tsv([
-        gap_scan.QueueEntry(label, len(analyses), (provenance_path.name.removesuffix(".meta.yaml"),))
-        for label, analyses in sorted(queue.items())
-    ]), queue_tsv)
+    snapshot = provenance_path.name.removesuffix(".meta.yaml")
+    pending = Path(rounds_root) / f"{snapshot}.pending"
+    round_dir = _unfinished_round(pending, queue, pins)
+    if round_dir is None:
+        round_dir = Path(rounds_root) / _round_name(snapshot, queue, pins)
+        promotion._write_text_atomically(gap_scan.format_queue_tsv([
+            gap_scan.QueueEntry(label, len(analyses), (snapshot,)) for label, analyses in sorted(queue.items())
+        ]), round_dir / QUEUE_FILENAME)
+        promotion._write_text_atomically(round_dir.name + "\n", pending)
+    queue_tsv = round_dir / QUEUE_FILENAME
 
     config = round_mod.init_round(
         round_dir, index_path=pins["index"], ontology_embeddings=pins["embeddings"],
@@ -220,8 +276,10 @@ def map_traits(
         raise MapTraitsError(f"{pins['embeddings']} is not the pinned build {pins['embeddings_build_id']}")
 
     round_mod.run_gap_scan(round_dir)
-    round_mod.run_embed_traits(
-        round_dir, embedder=embedder or LocalModelEmbedder(pins["model"], config.ontology_embeddings.model_id))
+    if embedder is None:
+        _embed_in_a_process(round_dir, pins, config.ontology_embeddings.model_id)
+    else:
+        round_mod.run_embed_traits(round_dir, embedder=embedder)
     round_mod.run_candidates(round_dir)
     chose = round_mod.run_choose(round_dir, chooser=chooser, workers=workers, max_cost_usd=max_cost_usd)
     reduced = round_mod.run_reduce(round_dir, allow_incomplete=True)
@@ -242,6 +300,7 @@ def map_traits(
             promotion.format_review_queue_tsv([_compact(entry) for entry in plan.queued]),
             resource_dir / f"review-queue-{config.round_id}.tsv")
     _append_assessed(resource_dir / ASSESSED_FILENAME, rows)
+    pending.unlink()
     return Outcome(
         round_dir, len(queue), len(plan.promoted), len(plan.queued), len(plan.no_suitable),
         sum(row[1] == NO_CANDIDATE for row in rows), chose.total_cost_usd)
@@ -256,12 +315,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="say how many labels need assessing, and stop")
     args = parser.parse_args(argv)
     try:
-        provenance = release_provenance(args.config)
+        provenance, resource_dir = release_inputs(args.config)
         if args.dry_run:
-            queue = labels_to_assess(provenance, REPO_ROOT / CANONICAL_TRAIT_MAPPING_RESOURCE)
+            queue = labels_to_assess(provenance, resource_dir)
             print(f"map-traits: {len(queue)} label(s) to assess")
             return 0
-        found = map_traits(provenance, workers=args.workers, max_cost_usd=args.max_cost_usd)
+        found = map_traits(provenance, resource_dir=resource_dir, workers=args.workers, max_cost_usd=args.max_cost_usd)
     except (MapTraitsError, FreezeError, TraitOntologyMappingError, round_mod.RoundError, ChoiceError,
             EmbeddingError, IndexFormatError, promotion.PromotionError, gap_scan.GapScanError) as exc:
         print(f"map-traits: error: {exc}", file=sys.stderr)
@@ -272,7 +331,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         f"map-traits: {found.assessed} label(s) assessed for ${found.cost_usd:.2f}: {found.mapped} mapped, "
         f"{found.review} for review, {found.no_suitable} with no suitable term, {found.no_candidate} with no "
-        f"candidate.\nReview and commit {CANONICAL_TRAIT_MAPPING_RESOURCE}. Round: {found.round_dir}"
+        f"candidate.\nReview and commit {resource_dir}. Round: {found.round_dir}"
     )
     return 0
 

@@ -102,7 +102,7 @@ from curation.ontology import (
     OntologyIndex,
     OntologyTerm,
     load_index,
-    normalise_label,
+    normalize_trait_label,
 )
 
 # ---------------------------------------------------------------------------
@@ -187,7 +187,7 @@ DEFAULT_EMBEDDING_BACKOFF_BASE: float = 0.5
 ONTOLOGY_TEXT_RECIPE: str = "ontology-label-synonyms-definition"
 ONTOLOGY_TEXT_RECIPE_VERSION: str = "1"
 TRAIT_TEXT_RECIPE: str = "trait-label"
-TRAIT_TEXT_RECIPE_VERSION: str = "1"
+TRAIT_TEXT_RECIPE_VERSION: str = "2"
 
 _META_FILENAME = "meta.yaml"
 _VECTORS_FILENAME = "vectors.npy"
@@ -1253,13 +1253,14 @@ def build_trait_embedding_store(
 ) -> EmbeddingStore:
     """Embed trait labels into a store keyed by the normalised label.
 
-    Duplicate normalised labels collapse to one row (the first raw label seen),
-    so a lookup by :func:`curation.ontology.normalise_label` is unambiguous.
+    The key is the mapping table's own (:func:`curation.ontology.normalize_trait_label`).
+    The retrieval key drops punctuation, which gave ``ER- breast cancer`` the
+    vector of ``ER+ breast cancer``.
     Rows are ordered by the normalised key for determinism.
     """
     representatives: dict[str, str] = {}
     for label in labels:
-        key = normalise_label(label)
+        key = normalize_trait_label(label)
         if not key:
             continue
         representative = (label or "").strip()
@@ -1387,7 +1388,7 @@ class SemanticRetriever:
         :class:`EmbeddingQueryUnavailable` when neither can serve the label.
         """
         if self._trait_store is not None:
-            row = self._trait_store.row_for(normalise_label(text))
+            row = self._trait_store.row_for(normalize_trait_label(text))
             if row is not None:
                 return self._trait_store.vectors[row]
         if self._embedder is not None:
@@ -1422,7 +1423,7 @@ class SemanticRetriever:
         """Rank every text the trait store has a vector for, as matrices, for :meth:`rank` to return."""
         if self._trait_store is None:
             return
-        rows = {key: self._trait_store.row_for(key) for key in map(normalise_label, texts)}
+        rows = {key: self._trait_store.row_for(key) for key in map(normalize_trait_label, texts)}
         found = [(key, row) for key, row in rows.items() if row is not None]
         for start in range(0, len(found), batch_size):
             part = found[start : start + batch_size]
@@ -1432,7 +1433,7 @@ class SemanticRetriever:
 
     def rank(self, text: str) -> list[tuple[str, float]]:
         """Rank the ontology store for ``text`` by cosine similarity."""
-        ahead = self._ranked.get(normalise_label(text))
+        ahead = self._ranked.get(normalize_trait_label(text))
         if ahead is not None:
             return ahead
         vector = self.query_vector(text)

@@ -4,8 +4,8 @@
   adds the confident ones to the Canonical Trait Mapping Table, and lists the
   rest in `assessed.tsv` with a review queue. `generate-candidate` now refuses,
   before it resolves anything, a phenotype label nobody has assessed. Source
-  terms still win, molecular Analyses are exempt, and generation still calls no
+  terms still win, molecular Analyses and those already published are exempt, and generation still calls no
   model. On 1,185 labels with known terms it accepted 40%, and 87–89% of those
-  were the known term. Its first run mapped 110 of the 177 unmapped legacy
+  were the known term. Its first run mapped 109 of the 177 unmapped legacy
   OpenGWAS labels; no published Store changes. Trait vectors are now computed in
   process, so curation needs no embedding server.

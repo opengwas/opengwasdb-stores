@@ -35,4 +35,4 @@ the freeze, and records each label it does not map in `assessed.tsv`.
 `generate-candidate` refuses a phenotype label that is in neither file, before it
 resolves anything. The decision above stands: generation reads tracked files only,
 and the model is called in a separate, reviewed step. Source-provided terms still
-win, and molecular Analyses are exempt.
+win. Molecular Analyses, and those the Store already publishes, are exempt.

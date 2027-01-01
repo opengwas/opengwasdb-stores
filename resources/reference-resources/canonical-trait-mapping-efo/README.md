@@ -50,16 +50,22 @@ candidates. Review the diff and commit it. `generate-candidate` then refuses, at
 `prepare` and before it resolves anything, a phenotype label that is in neither
 file. Generation itself still calls no model and no network.
 
-- A term the source supplies always wins: its label is never sent, and its
-  method is `source_provided`, not `canonical_table_lookup`.
+- A term the source supplies always wins: that Analysis is never looked for, and
+  its method is `source_provided`, not `canonical_table_lookup`. Its label is
+  still sent if another Analysis has the same one without a term.
 - A molecular Analysis is exempt: one whose Source Metadata Table row names a
-  target, tissue or context.
+  target or its position.
+- The rule is for what is new to a Store: rebuilding an Analysis the Store already
+  publishes is not refused.
+- Every row of the frozen inventory is looked at, so an Increment's snapshot is
+  assessed whole, not only its roster.
 - The chooser is a hosted model: each label and its shortlist of ontology terms
   leave the host. It needs the TypeSafe key. The cap is `--max-cost-usd` (5 USD);
   177 labels cost 0.04 USD and took 30 seconds.
 - A label in `assessed.tsv` stays unmapped until a curator decides its queue row
   or adds a row to `mapping.tsv`. Its `outcome` is `review`, `no_suitable_term`
-  or `no_candidate`. To have a label assessed again, delete its row.
+  or `no_candidate`. The row stays once the label is mapped; `mapping.tsv` is read
+  first. To have a label assessed again, delete its row.
 
 Accuracy, January 2027, on 1,185 labels sampled from FinnGen R12, MVP and the
 GWAS Catalog, whose terms are known (Open Targets, GWAS Catalog): 40% were
@@ -67,11 +73,14 @@ accepted. Of those the accepted term was the known one for 87–89%, and a
 narrower or broader term on the same branch for most of the rest; 3–7% were
 neither. The known term was in the shortlist for 91–95%. An accepted row is
 marked `auto_accepted`, and has not been read by a person.
+The chooser is not exactly repeatable: on a second run over the same 177 labels, 7
+labels near the 0.85 gate changed sides, and no accepted term changed.
 
 ### Moving to a new EFO release
 
 `resource.yaml` pins the release's index, its vectors, the embedding model and
-the chooser under `assessment`. For a new release, build the first two in a new
+the chooser under `assessment`. `model_sha256` is
+`curation.map_traits.model_sha256` of the model directory. For a new release, build the first two in a new
 directory beside the old one, then change the pins:
 
 ```sh

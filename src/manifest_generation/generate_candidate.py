@@ -124,7 +124,9 @@ from manifest_generation.candidate_workflow import (
     derive_resolver_manifest,
     require_licences,
     load_candidate_configuration,
+    AnalysisMetadata,
     map_candidate_trait_ontologies,
+    trait_sources,
     now_utc,
     read_analysis_metadata,
     read_resolution_receipt,
@@ -183,6 +185,8 @@ from manifest_generation.trait_ontology_mapping import (
     CanonicalTraitMappingTable,
     TraitOntologyMappingError,
     load_canonical_trait_mapping_table,
+    map_trait_ontologies,
+    map_trait_ontology,
     unassessed_labels,
 )
 from manifest_generation.source_inventory import (
@@ -795,14 +799,17 @@ def trait_mapping_table(pipeline: Pipeline) -> CanonicalTraitMappingTable:
         raise CandidateError(str(exc)) from exc
 
 
-def require_assessed_traits(pipeline: Pipeline, metadata: dict) -> None:
+def require_assessed_traits(pipeline: Pipeline, metadata: Mapping[str, AnalysisMetadata]) -> None:
     """Refuse a phenotype label with no term that curation never looked for, before anything is resolved."""
     table = trait_mapping_table(pipeline)
-    try:
-        run = map_candidate_trait_ontologies(metadata, table)[1]
-    except CandidateError:
-        return  # A source term in an unknown form does not block resolution; render refuses it by name.
-    labels = list(unassessed_labels(run))
+    sources = []
+    for source in trait_sources(metadata):
+        try:
+            map_trait_ontology(source, table)
+        except TraitOntologyMappingError:
+            continue  # A source term in an unknown form does not block resolution; render refuses it by name.
+        sources.append(source)
+    labels = list(unassessed_labels(map_trait_ontologies(sources, table)))
     if labels:
         raise CandidateError(
             f"{len(labels)} trait label(s) have no source ontology term and were never assessed for "
@@ -816,13 +823,15 @@ def stage_prepare(pipeline: Pipeline, listed: Sequence[str] | None = None) -> tu
     rows = read_inventory(pipeline.inventory_path)
     ready_ids = [row.analysis_id for row in rows if row.ready]
     metadata = read_analysis_metadata(pipeline.provenance_path, ready_ids)
+    published = published_sources(pipeline.store_id, pipeline.registry_root)
     manifest = derive_resolver_manifest(
-        rows, pipeline.config, metadata, adds_to_store=bool(pipeline.args.increment),
-        published=published_sources(pipeline.store_id, pipeline.registry_root))
+        rows, pipeline.config, metadata, adds_to_store=bool(pipeline.args.increment), published=published)
     if pipeline.args.increment:
         manifest = increment_selection(pipeline, rows, manifest, listed)
     require_licences(pipeline.config, [row.analysis_id for row in manifest])
-    require_assessed_traits(pipeline, {row.analysis_id: metadata[row.analysis_id] for row in manifest})
+    # A rebuild of a published Analysis is not held up: the rule is for what is new to the Store.
+    require_assessed_traits(pipeline, {
+        row.analysis_id: metadata[row.analysis_id] for row in manifest if row.analysis_id not in published})
     pipeline.resolver_manifest_path.parent.mkdir(parents=True, exist_ok=True)
     pipeline.resolver_manifest_path.write_text(
         render_resolver_manifest(manifest), encoding="utf-8"

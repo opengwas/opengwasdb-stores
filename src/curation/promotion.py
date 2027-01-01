@@ -88,7 +88,7 @@ import time
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+from typing import Iterable, Mapping, Sequence, TextIO
 
 from curation.choice import PROPOSAL_COLUMNS, read_shortlists
 from curation.chooser import NONE_SUITABLE, Candidate, ChoiceError
@@ -414,6 +414,20 @@ class ProposalRecord:
         )
 
 
+def _tsv_quoting(f: TextIO) -> int:
+    """How a proposals table or review queue was saved, read from its ``probabilities`` cells.
+
+    The pipeline writes both unquoted, so a label may open with a quotation mark.
+    A spreadsheet that saves one quotes its JSON cells, which then open with one.
+    """
+    rows = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
+    header = [column.strip('"') for column in next(rows, [])]
+    at = header.index("probabilities") if "probabilities" in header else None
+    quoted = at is not None and any(len(row) > at and row[at].startswith('"') for row in rows)
+    f.seek(0)
+    return csv.QUOTE_MINIMAL if quoted else csv.QUOTE_NONE
+
+
 def read_proposals(path: Path | str) -> list[ProposalRecord]:
     """Read the choice stage's proposals TSV into records.
 
@@ -426,7 +440,7 @@ def read_proposals(path: Path | str) -> list[ProposalRecord]:
         raise ProposalFormatError(f"proposals table does not exist: {proposals_path}")
 
     with open(proposals_path, "r", encoding="utf-8", newline="") as f:
-        reader = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
+        reader = csv.reader(f, delimiter="\t", quoting=_tsv_quoting(f))
         header = next(reader, None)
         columns = list(header) if header is not None else []
         missing = [column for column in PROPOSAL_COLUMNS if column not in columns]
@@ -665,13 +679,7 @@ def read_reviewed_queue(path: Path | str | None) -> list[ReviewDecision]:
         raise ReviewQueueFormatError(f"reviewed queue does not exist: {reviewed_path}")
 
     with open(reviewed_path, "r", encoding="utf-8", newline="") as f:
-        # Written unquoted, so a label may open with a quotation mark; a
-        # spreadsheet that saved it quoted the JSON cells.
-        saved_by_spreadsheet = any('\t"[' in line or '\t"{' in line for line in f)
-        f.seek(0)
-        reader = csv.reader(
-            f, delimiter="\t", quoting=csv.QUOTE_MINIMAL if saved_by_spreadsheet else csv.QUOTE_NONE
-        )
+        reader = csv.reader(f, delimiter="\t", quoting=_tsv_quoting(f))
         header = next(reader, None)
         columns = list(header) if header is not None else []
         missing = [column for column in PROPOSAL_COLUMNS if column not in columns]

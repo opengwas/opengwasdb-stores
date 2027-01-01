@@ -17,6 +17,7 @@ import hashlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -45,7 +46,7 @@ ROWS = (
     ("A5", "zzz", "", "", "", ""),
     ("A6", "Body mass index", "EFO:0004340", "body mass index", "", ""),
     ("A7", "DPM1", "", "", "DPM1", ""),
-    ("A8", "some transcript", "", "", "", "brain"),
+    ("A8", "ASTHMA", "", "", "", "lung"),  # a tissue alone is not a molecule
     ("A9", "", "", "", "", ""),
 )
 #: The label as the round asks it, lower-cased -> (term, confidence); the rest of the probability goes to none_suitable, or from it.
@@ -102,7 +103,7 @@ class MapTraitsTest(unittest.TestCase):
             "location": "resources/reference-resources/traits/mapping.tsv",
             "assessment": {
                 "index": str(self.base / "index.json"), "embeddings": str(self.base / "embeddings"),
-                "embeddings_build_id": build_id, "model": str(self.base / "no-model"),
+                "embeddings_build_id": build_id, "model": str(self.base / "no-model"), "model_sha256": "0" * 64,
                 "chooser": "jev", "chooser_model": "jev-test"},
         }, sort_keys=False), encoding="utf-8")
 
@@ -119,7 +120,7 @@ class MapTraitsTest(unittest.TestCase):
     def test_only_phenotypes_without_a_source_term_are_assessed(self) -> None:
         self.assertEqual(
             map_traits.labels_to_assess(self.provenance, self.resource),
-            {"Asthma": ["A1", "A2"], '"Type 2" diabetes, self-reported': ["A3"], "body shape": ["A4"], "zzz": ["A5"]})
+            {"Asthma": ["A1", "A2", "A8"], '"Type 2" diabetes, self-reported': ["A3"], "body shape": ["A4"], "zzz": ["A5"]})
 
     def test_every_label_ends_mapped_or_assessed_and_is_not_sent_again(self) -> None:
         chooser = DictionaryChooser()
@@ -164,6 +165,47 @@ class MapTraitsTest(unittest.TestCase):
         again = DictionaryChooser()
         self.run_it(again)
         self.assertEqual(again.asked, ["body shape"])
+
+    def test_a_run_stopped_after_promotion_finishes_without_asking_again(self) -> None:
+        with mock.patch.object(map_traits, "_append_assessed", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.run_it(DictionaryChooser())
+        self.assertIn("asthma", load_canonical_trait_mapping_table(self.resource).entries)
+        again = DictionaryChooser()
+        self.assertEqual(self.run_it(again).assessed, 3)
+        self.assertEqual(again.asked, [])
+        self.assertEqual({label: row["outcome"] for label, row in self.assessed().items()}, {
+            '"type 2" diabetes, self-reported': "review", "body shape": "no_suitable_term", "zzz": "no_candidate"})
+        self.assertEqual(list((self.base / "rounds").glob("*.pending")), [])
+
+    def test_a_model_that_is_not_the_pinned_one_is_refused(self) -> None:
+        with self.assertRaisesRegex(map_traits.MapTraitsError, "not the pinned model"):
+            map_traits.map_traits(self.provenance, resource_dir=self.resource, rounds_root=self.base / "rounds",
+                                  chooser=DictionaryChooser())
+
+    def test_the_release_configs_own_table_is_the_one_assessed(self) -> None:
+        config = self.base / "release.yaml"
+        config.write_text(yaml.safe_dump({
+            "source_collection": {"inventory": {"directory": "inv", "snapshot_id": "snap"}},
+            "trait_ontology_mapping": {"reference_resource_id": "traits"},
+            "reference_resources": [{"resource_id": "other", "location": "x"},
+                                    {"resource_id": "traits", "location": "resources/reference-resources/traits"}],
+        }), encoding="utf-8")
+        provenance, table = map_traits.release_inputs(config, self.base)
+        self.assertEqual((provenance.name, table), (self.provenance.name, self.resource))
+
+    def test_a_note_does_not_change_how_a_queue_is_read(self) -> None:
+        self.run_it(DictionaryChooser())
+        (queue,) = self.resource.glob("review-queue-*.tsv")
+        header, row = (line.split("\t") for line in queue.read_text(encoding="utf-8").splitlines())
+        cells = dict(zip(header, row)) | {"review_decision": "accept", "curator": "C", "curated_at": "2027-01-02"}
+        for quoting, note in ((csv.QUOTE_NONE, '"[from the source]"'), (csv.QUOTE_MINIMAL, "a note")):
+            with queue.open("w", encoding="utf-8", newline="") as handle:
+                out = csv.writer(handle, delimiter="\t", quoting=quoting, quotechar=None if quoting else '"',
+                                 lineterminator="\n")
+                out.writerows([header, [(cells | {"curator_notes": note}).get(c, "") for c in header]])
+            (decision,) = promotion.read_reviewed_queue(queue)
+            self.assertEqual(decision.proposal.trait_label, '"type 2" diabetes, self-reported')
 
     def test_vectors_that_are_not_the_pinned_build_are_refused(self) -> None:
         self.declare(build_id="blake2b:other")

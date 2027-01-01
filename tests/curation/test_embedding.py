@@ -507,12 +507,13 @@ class TestBuildEmbeddingStore(unittest.TestCase):
 
     def test_trait_store_is_keyed_by_normalised_label(self) -> None:
         built = build_trait_embedding_store(
-            ["Body mass index", "  body-mass index ", "BMI"],
+            ["Body mass index", "  body mass index ", "ER+ breast cancer", "ER- breast cancer"],
             RecordingEmbedder(),
             PINNED_ONTOLOGY_RELEASE,
             self.chunks,
         )
-        self.assertEqual(built.ids, ("bmi", "body mass index"))
+        # Keyed as the mapping table is: the sign is the whole difference.
+        self.assertEqual(built.ids, ("body mass index", "er+ breast cancer", "er- breast cancer"))
         self.assertEqual(built.text_recipe, TRAIT_TEXT_RECIPE)
 
     def test_records_served_model_and_round_trips_it(self) -> None:

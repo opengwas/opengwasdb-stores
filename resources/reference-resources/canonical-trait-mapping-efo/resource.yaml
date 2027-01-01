@@ -33,6 +33,7 @@ assessment:
   embeddings: /data/opengwasdb/reference/trait-ontology/efo-v3.94.0/embeddings
   embeddings_build_id: blake2b:c0c75b41c4eacaef19a23328d3ca0e8a
   model: /data/opengwasdb/reference/trait-ontology/efo-v3.94.0/model
+  model_sha256: 8b43fca07caf012b8fd50bb8ef6da215d81ac227d964000cfd8cfddc63338a09
   chooser: jev
   chooser_model: jev-1.13.0
 notes: >
@@ -46,7 +47,8 @@ notes: >
   files remain as historical round evidence. See README.md, "Review queues",
   for how decisions are applied. Version 4 adds `assessed.tsv` and the first
   `map-traits` run, over the legacy OpenGWAS EUR Hybrid release's 177 unmapped
-  labels: 110 mapped. Add a hand-curated row only when a real trait
+  labels: 110 accepted, of which review withdrew one (`internalizing problems`, a
+  symptom score, had been given the disorder). Add a hand-curated row only when a real trait
   needs one; fill in the optional provenance columns when a
   candidate-generation-and-review process produced the row, and leave them
   empty for a hand-curated row.
