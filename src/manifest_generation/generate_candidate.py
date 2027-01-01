@@ -142,6 +142,7 @@ from manifest_generation.candidate_workflow import (
     parent_policy_differences,
     receipt_build,
     receipt_settings_difference,
+    resolver_variant_reference,
     release_checkpoint_digest,
     require_build_agreement,
     resolver_tool_identity,
@@ -350,6 +351,8 @@ class Pipeline:
         self.drops: tuple[dict, ...] = ()
         self.drop_sidecars: dict[str, str] = {}
         self.recorded_build: tuple[str, str | None] | None = None
+        #: Whether the Increment resolves against another variant list than the bundle did, as a review allows.
+        self.moves_variant_list = False
 
     def _config_path(self) -> Path:
         path = self._config_file if self._config_file is not None else Path(self.args.config)
@@ -632,7 +635,11 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
                 "a Store that is not a shared Hybrid takes rows only from its own collection (ADR 0046 §1)"
             )
     try:
-        bundle_receipt = agreement.under_reviewed_reference(bundle_receipt, resolver_tool_identity(pipeline.config))
+        current = resolver_tool_identity(pipeline.config)
+        moves_list = pipeline.moves_variant_list = receipt_build(bundle_receipt) != current and agreement.moves_variant_list(
+            bundle_receipt, resolver_variant_reference(pipeline.config))
+        if moves_list:
+            bundle_receipt = agreement.under_reviewed_reference(bundle_receipt, current)
     except agreement.AgreementError as exc:
         raise CandidateError(f"{pipeline.store_id}: the bundle's resolver receipt {exc}") from exc
     difference = receipt_settings_difference(bundle_receipt, pipeline.config)
@@ -665,7 +672,7 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
     recorded_build = pipeline.recorded_build = receipt_build(bundle_receipt)
     if recorded_build is not None:
         pipeline.build_review = require_build_agreement(
-            recorded_build, resolver_tool_identity(pipeline.config), what=f"{pipeline.store_id}'s bundle"
+            recorded_build, current, what=f"{pipeline.store_id}'s bundle", moves_list=moves_list
         )
 
 
@@ -1448,7 +1455,8 @@ def shared_increment_sources(pipeline: Pipeline) -> list[Pipeline]:
             continue
         try:
             moved = require_build_agreement(
-                pipeline.recorded_build, resolver_tool_identity(source.config), what=f"{pipeline.store_id}'s bundle")
+                pipeline.recorded_build, resolver_tool_identity(source.config), what=f"{pipeline.store_id}'s bundle",
+                moves_list=pipeline.moves_variant_list)
         except CandidateError as exc:
             problems.append(f"{source.config.base.source_collection_id!r}: {exc}")
             continue

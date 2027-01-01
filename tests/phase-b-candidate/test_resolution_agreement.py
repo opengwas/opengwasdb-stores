@@ -110,16 +110,19 @@ class ReviewedVariantReferenceTests(unittest.TestCase):
             settings, agreement.receipt_setting_files(receipt, settings), build if formula == 1 else None)
         return receipt
 
-    def write_reviews(self, moved: dict | None) -> Path:
-        path = _review(self.root / "reviews.json", OLD, NEW)
+    def write_reviews(self, moved: dict | None, *, build_only_first: bool = False, builds=(OLD, NEW)) -> Path:
+        path = _review(self.root / "reviews.json", *builds)
         document = json.loads(path.read_text(encoding="utf-8"))
         if moved is not None:
+            plain = dict(document["reviews"][0])
             document["reviews"][0]["variant_reference"] = moved
+            if build_only_first:
+                document["reviews"].insert(0, plain)
         path.write_text(json.dumps(document), encoding="utf-8")
         return path
 
-    def errors(self, receipt: dict) -> list[str]:
-        review = agreement.build_review(OLD, NEW, what="the Store", path=self.reviews)
+    def errors(self, receipt: dict, moves_list: bool = True) -> list[str]:
+        review = agreement.build_review(OLD, NEW, what="the Store", path=self.reviews, moves_list=moves_list)
         return agreement.agreement_errors({}, self.destination, [("the receipt", receipt)], declared_review=review,
                                           reviews_path=self.reviews)[0]
 
@@ -133,7 +136,24 @@ class ReviewedVariantReferenceTests(unittest.TestCase):
 
     def test_without_it_the_store_takes_no_increment(self) -> None:
         self.reviews = self.write_reviews(None)
-        self.assertRegex(self.errors(self.receipt(self.after, NEW))[0], r"\(--variant-reference\), whose checksum")
+        self.assertRegex(self.errors(self.receipt(self.after, NEW), moves_list=False)[0], "no reviewed comparison .* moves")
+        self.assertRegex(self.errors(self.receipt(self.before, NEW), moves_list=False)[0], "whose checksum")
+
+    def test_the_review_declared_is_the_one_that_moves_the_list(self) -> None:
+        self.reviews = self.write_reviews({"from": self.before, "to": self.after}, build_only_first=True)
+        self.assertEqual(self.errors(self.receipt(self.after, NEW)), [])
+        self.assertRegex("; ".join(self.errors(self.receipt(self.after, NEW), moves_list=False)), "declares build_review")
+
+    def test_a_review_moves_the_list_one_way_and_for_every_receipt(self) -> None:
+        self.reviews = self.write_reviews({"from": self.before, "to": self.after}, builds=(NEW, OLD))
+        with self.assertRaisesRegex(agreement.AgreementError, "moves"):
+            agreement.build_review(OLD, NEW, what="the Store", path=self.reviews, moves_list=True)
+        self.reviews = self.write_reviews({"from": self.before, "to": self.after})
+        kept = self.receipt(self.before, OLD)
+        review = agreement.build_review(OLD, NEW, what="the Store", path=self.reviews, moves_list=True)
+        errors, _ = agreement.agreement_errors({}, self.destination, [("new", self.receipt(self.after, NEW)), ("old", kept)],
+                                               declared_review=review, reviews_path=self.reviews)
+        self.assertRegex("; ".join(errors), "against old: .*whose checksum")
 
     def test_the_list_the_review_says_the_store_had_is_proven_by_the_stored_digest(self) -> None:
         self.reviews = self.write_reviews({"from": {**self.before, "sha256": "f" * 64}, "to": self.after})

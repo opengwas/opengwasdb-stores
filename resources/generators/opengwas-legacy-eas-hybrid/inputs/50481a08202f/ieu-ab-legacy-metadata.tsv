@@ -24,12 +24,12 @@ bbj-a-48	yes	Posterior wall thickness	Kanai M	2018	29403010		Biobank Japan	East 
 bbj-a-51	yes	Relative wall thickness	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	19311						Continuous						
 bbj-a-59	yes	Zinc sulfate turbidity test	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	12303						Continuous						
 bbj-a-60	yes	Estimated glomerular filtration rate	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	143658						Continuous						
-bbj-a-62	yes	Age at menarche	Horikoshi M	2018	29773799		Biobank Japan	East Asian	Males and Females	67029						Continuous						
-bbj-a-63	yes	Age at menopause	Horikoshi M	2018	29773799		Biobank Japan	East Asian	Males and Females	43861						Continuous						
+bbj-a-62	yes	Age at menarche	Horikoshi M	2018	29773799		Biobank Japan	East Asian	Females	67029						Continuous						
+bbj-a-63	yes	Age at menopause	Horikoshi M	2018	29773799		Biobank Japan	East Asian	Females	43861						Continuous						
 bbj-a-71	yes	Atrial Fibrillation	Low SK	2017	28416822		Biobank Japan	East Asian	Males and Females	36792	8180	28612				Binary						
 bbj-a-75	yes	Open-angle glaucoma	Shiga Y	2018	29452408		Biobank Japan	East Asian	Males and Females	22795	3980	18815				Binary						
 bbj-a-78	yes	Smoking initiation (ever vs never)	Matoba N	2019	31089300		Biobank Japan	East Asian	Males and Females	165436	83810	81626				Binary						
-bbj-a-79	yes	Smoking initiation (ever vs never, males)	Matoba N	2019	31089300		Biobank Japan	East Asian	Males	89678	67773	21905				Binary						
+bbj-a-79	yes	Smoking initiation (ever vs never, males)	Matoba N	2019	31089300		Biobank Japan	East Asian	Males	89638	67733	21905				Binary						
 bbj-a-80	yes	Smoking initiation (ever vs never, females)	Matoba N	2019	31089300		Biobank Japan	East Asian	Females	75798	16077	59721				Binary						
 bbj-a-81	yes	Smoking cessation (former vs current)	Matoba N	2019	31089300		Biobank Japan	East Asian	Males and Females	76047	43163	32884				Binary						
 bbj-a-82	yes	Smoking cessation (former vs current, males)	Matoba N	2019	31089300		Biobank Japan	East Asian	Males	61696	36787	24909				Binary						

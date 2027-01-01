@@ -1123,7 +1123,9 @@ in `docs/data/reviewed-resolvers.json` names together, which the Increment decla
 `resolver.build_review`. That review may also move the resolver's variant list, in a
 `variant_reference` block whose `from` and `to` each give a `path` and a `sha256`: the Store's
 receipt must read back with `from`, and the Increment's receipts must then name `to`. It is for a
-Store resolved against a list later engines refuse. No other setting can move. Generation runs
+Store resolved against a list later engines refuse. It holds from the first build it names to the
+second only, every receipt of the Increment needs it, and its checksum is the one the Increment
+records. No other setting can move. Generation runs
 the same comparisons first, before it resolves. A new
 candidate's `release.yaml` names the kept copy of its receipt.
 

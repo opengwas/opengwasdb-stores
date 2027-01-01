@@ -335,7 +335,7 @@ checksummed copy named by its content
 (`resources/generators/opengwas-legacy-eur-hybrid/inputs/<digest>/`,
 `pixi run opengwas-legacy refresh`); it never reads the data session's working
 directory directly, which another session is still editing. The splice list's
-`ieu` rows with status `in` are the rows: no other study is written. Each study's
+`ieu` and `bbj` rows with status `in` are the rows: no other study is written. Each study's
 facts come from the legacy site's own JSON (`ieu-ab-legacy-metadata.tsv`), else the
 legacy public catalogue's entry (`ieu-ab-triage.tsv`), and a study in neither is
 refused by name.

@@ -1004,6 +1004,10 @@ sha256.
 - **The Store's receipt must prove `from`.** Its receipts predate `resolver_variant_reference_sha256`,
   but the settings digest they stored binds that checksum. The receipt must read back with `from`'s.
 - **The Increment's receipts must name `to`**, by path and content.
+- **The review names its builds in order**, the Store's first, and holds that way only. A review that
+  doesn't state the lists never lets one move.
+- **A shared Hybrid's policy names the list too.** So a Store is declared shared with the new list, as
+  OGS-00032 is. One already declared under an old list is not covered, and there is none.
 - **Nothing else moves.** Every other setting, file and admission rule is compared as before, and the
   Increment records the review's checksum, which covers the two lists.
 

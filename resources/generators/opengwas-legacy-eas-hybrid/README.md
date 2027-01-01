@@ -26,7 +26,7 @@ pixi run opengwas-legacy place-reviewed --from $W/reviewed-rows/legacy --config 
 | Studies | Fault | What was done |
 |---|---|---|
 | `ieu-b-5070` | the beta column holds the odds ratio, negated where alleles were swapped | `or_to_log_or` |
-| `bbj-a-78` to `83` | smoking yes/no traits from a linear model on 0/1 | `linear_0_1`, with counts from the GWAS Catalog's entries for the same studies (`78`: the legacy record); for `81` to `83` a case is a former smoker |
+| `bbj-a-78` to `83` | smoking yes/no traits from a linear model on 0/1 | `linear_0_1`, with counts from the GWAS Catalog's entries for the same studies (`78`: the legacy record; `79`: 67,733 cases, where the Catalog prints 40 more); for `81` to `83` a case is a former smoker |
 | `ieu-a-831` | no allele frequencies | filled from the EAS LD panel (OGL-00014); direction checked against GCST90018690 |
 | `bbj-a-62`, `bbj-a-63` | the frequency column fits no ancestry (correlation with the EAS panel -0.08, 0.98 for the other 38) | set to `NA`, then filled from the EAS LD panel; direction checked against European studies of the same traits |
 | `ieu-a-1021` | `n` is 2,469 on every row, and the study has 702 people | `sample-size-column-exclusions.tsv` |

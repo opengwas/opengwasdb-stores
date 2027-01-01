@@ -29,7 +29,7 @@ bbj-a-63	Age at menopause		East Asian	EAS	quantitative	sd	years	43861			29773799
 bbj-a-71	Atrial Fibrillation		East Asian	EAS	case-control	log_or	log_or	36792	8180	28612	28416822		Low SK	Biobank Japan
 bbj-a-75	Open-angle glaucoma		East Asian	EAS	case-control	log_or	log_or	22795	3980	18815	29452408		Shiga Y	Biobank Japan
 bbj-a-78	Smoking initiation (ever vs never)		East Asian	EAS	case-control	log_or	log_or	165436	83810	81626	31089300		Matoba N	Biobank Japan
-bbj-a-79	Smoking initiation (ever vs never, males)		East Asian	EAS	case-control	log_or	log_or	89678	67773	21905	31089300		Matoba N	Biobank Japan
+bbj-a-79	Smoking initiation (ever vs never, males)		East Asian	EAS	case-control	log_or	log_or	89638	67733	21905	31089300		Matoba N	Biobank Japan
 bbj-a-80	Smoking initiation (ever vs never, females)		East Asian	EAS	case-control	log_or	log_or	75798	16077	59721	31089300		Matoba N	Biobank Japan
 bbj-a-81	Smoking cessation (former vs current)		East Asian	EAS	case-control	log_or	log_or	76047	43163	32884	31089300		Matoba N	Biobank Japan
 bbj-a-82	Smoking cessation (former vs current, males)		East Asian	EAS	case-control	log_or	log_or	61696	36787	24909	31089300		Matoba N	Biobank Japan

@@ -12,7 +12,7 @@ twin, acquired and frozen the same day.
 release-eas-hybrid-full.yaml   OGS-00032's release config (docs/spec/release-config.md)
 score-declarations.tsv         derived INFO score declarations (derive_score_declarations.py, #176)
 effect-placeholder-exclusions.tsv  reviewed effect-placeholder listing (#285, #441)
-effect-scale-screen.tsv        the scale screen of the studies Increment 0001 adds or replaces (#647)
+effect-scale-screen.tsv        the scale screen of Increment 0001's candidates and replacements (#647)
 effect-scale-decisions.tsv     their reviewed scales and repairs (#643, #647)
 ```
 
@@ -142,7 +142,7 @@ and `emit` must run from the checkout that resolved:
 ## The 2027-01-01 snapshot
 
 `gwas-catalog-ssf-eas-hybrid-2027-01-01` (1,082 rows, 939 ready) is the first one
-plus 230 studies for OGS-00032's Increment 0001 (#647): the 220 East Asian studies
+plus 230 candidates for OGS-00032's Increment 0001 (#647), four of them held (below): the 220 East Asian studies
 of Sakaue 2021 (PMID 34594039) and 10 the Catalog has added since. It also reads 24
 published studies (GCST90278651 to 674) from repaired copies, whose `beta` column
 held a Z-score (owner's decision, 27 December 2026, #643).

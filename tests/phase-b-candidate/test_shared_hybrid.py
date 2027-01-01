@@ -1538,14 +1538,21 @@ class LegacyRefreshTests(unittest.TestCase):
         # OGS-00032's legacy studies: the same command, another config (#647).
         first = self.refresh()
         self.config = self.config.with_name("release-eas.yaml")
-        self.config.write_text(self.CONFIG.replace("opengwas-ieu-ab", "opengwas-legacy-eas"), encoding="utf-8")
+        self.config.write_text(self.CONFIG.replace("opengwas-ieu-ab", "opengwas-ieu-ab-eas"), encoding="utf-8")
+        own = self.config, self.inputs
         self.inputs = self.inputs.with_name("inputs-eas")
         (self.origin / "splice-list.tsv").write_text(
             "analysis_id\tset\tstatus\tnot_imputed\nbbj-a-1\tbbj\tin\t\nGCST1\tebi\tin\t\n", encoding="utf-8")
         second = self.refresh()
-        self.assertRegex(second["snapshot_id"], r"\Aopengwas-legacy-eas-[0-9a-f]{12}\Z")
-        self.assertEqual((second["rows"], second["table"].name), (1, "opengwas-legacy-eas.source-metadata.tsv"))
+        self.assertRegex(second["snapshot_id"], r"\Aopengwas-ieu-ab-eas-[0-9a-f]{12}\Z")
+        self.assertEqual((second["rows"], second["table"].name), (1, "opengwas-ieu-ab-eas.source-metadata.tsv"))
         self.assertTrue(first["inventory"].is_file())
+        self.assertTrue(second["inventory"].is_file())
+        # The first id begins the second's, and a changed first prunes only its own.
+        self.config, self.inputs = own[0].with_name("release.yaml"), own[1].with_name("inputs")
+        third = self.refresh()
+        self.assertNotEqual(third["snapshot_id"], first["snapshot_id"])
+        self.assertFalse(first["inventory"].is_file())
         self.assertTrue(second["inventory"].is_file())
 
     def test_an_interrupted_refresh_leaves_the_old_set_intact(self) -> None:

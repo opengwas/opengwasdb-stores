@@ -1,6 +1,6 @@
-snapshot_id: opengwas-legacy-eas-787d497ed0fd
+snapshot_id: opengwas-legacy-eas-8329c0cb81b8
 source_collection_id: opengwas-legacy-eas
-frozen_at: '2027-01-01T21:22:17Z'
+frozen_at: '2027-01-01T22:04:34Z'
 frozen_by: manifest_generation.freeze
 selection:
   all: true
@@ -8,7 +8,7 @@ rows: 51
 readiness_counts:
   ok: 51
 ready_rows: 51
-ready_bytes: 8529468704
+ready_bytes: 8529468280
 study_design_counts:
   case-control: 21
   quantitative: 30
@@ -16,34 +16,34 @@ ready_study_design_counts:
   case-control: 21
   quantitative: 30
 duplicate_content_groups: []
-inventory_tsv_sha256: f4295b02b2dcfc535cd77d152e265d0ca6fe52edd086a2c5fda4f5953c948bda
+inventory_tsv_sha256: d67efb451242d22759b36ae0727cff7ea974a67ef2b45ba283a56959e19a5f09
 source_metadata_table:
   frozen:
-    path: opengwas-legacy-eas-787d497ed0fd.source-metadata.tsv
-    sha256: 24ed36bdba68b8d9e7c491f108c0ebe38dd13cc3b55584b2b7b849b403e05ab0
+    path: opengwas-legacy-eas-8329c0cb81b8.source-metadata.tsv
+    sha256: 6d5adfad532983947f6b44b814c91da882a39ed45ac86a8f67c7abd9bd6ed975
     bytes: 6141
     rows: 51
   original:
-    path: /data/opengwasdb/raw/opengwas-legacy-eas/connectors/opengwas-legacy-eas-787d497ed0fd/opengwas-legacy-eas.source-metadata.tsv
-    sha256: 24ed36bdba68b8d9e7c491f108c0ebe38dd13cc3b55584b2b7b849b403e05ab0
+    path: /data/opengwasdb/raw/opengwas-legacy-eas/connectors/opengwas-legacy-eas-8329c0cb81b8/opengwas-legacy-eas.source-metadata.tsv
+    sha256: 6d5adfad532983947f6b44b814c91da882a39ed45ac86a8f67c7abd9bd6ed975
     bytes: 6141
     rows: 51
 acquisition_manifest:
   frozen:
-    path: opengwas-legacy-eas-787d497ed0fd.acquisition-manifest.tsv
-    sha256: 46a9e4cc3ad331852da8c38721d36fb553a66a430413a7a4ddf6249a5e32f900
-    bytes: 44045
+    path: opengwas-legacy-eas-8329c0cb81b8.acquisition-manifest.tsv
+    sha256: a59668325fd37b72bf571cae5b7056b09b2adceec706e3fd63add4acf0d068ca
+    bytes: 44046
     rows: 51
   original:
-    path: /data/opengwasdb/raw/opengwas-legacy-eas/connectors/opengwas-legacy-eas-787d497ed0fd/opengwas-legacy-eas.acquisition-manifest.tsv
-    sha256: 46a9e4cc3ad331852da8c38721d36fb553a66a430413a7a4ddf6249a5e32f900
-    bytes: 44045
+    path: /data/opengwasdb/raw/opengwas-legacy-eas/connectors/opengwas-legacy-eas-8329c0cb81b8/opengwas-legacy-eas.acquisition-manifest.tsv
+    sha256: a59668325fd37b72bf571cae5b7056b09b2adceec706e3fd63add4acf0d068ca
+    bytes: 44046
     rows: 51
     readiness_counts:
       ok: 51
     pass_lineage:
-      path: /data/opengwasdb/raw/opengwas-legacy-eas/connectors/opengwas-legacy-eas-787d497ed0fd/opengwas-legacy-eas.acquisition-manifest.meta.yaml
-      sha256: 53d9017146edacf87a3d6ce075ed89e1b6136a7afe299ad79cf06bebd148fe0d
+      path: /data/opengwasdb/raw/opengwas-legacy-eas/connectors/opengwas-legacy-eas-8329c0cb81b8/opengwas-legacy-eas.acquisition-manifest.meta.yaml
+      sha256: 9be1fdf14bebb54d1219e8124d26c3f1701d8026439f3c6c1db919854effd4fc
   unselected_entries: 0
 lineage:
 - analysis_id: bbj-a-111
@@ -577,7 +577,7 @@ lineage:
   fault: linear_0_1
   repair: linear_0_1
   repair_parameters:
-    case_fraction: 0.755737193068534
+    case_fraction: 0.7556281934001204
 - analysis_id: bbj-a-80
   original_location: /data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-80.h.tsv.gz
   original_sha256: 9dfe4a81cf12320c8826968c37b60dfbaf114374d5d11167f0882edc6a4667dd

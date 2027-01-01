@@ -1,6 +1,6 @@
 """The legacy OpenGWAS Source Collections: ``opengwas-ieu-ab`` for OGS-00011's splice, ``opengwas-legacy-eas`` for OGS-00032's (#647).
 
-Each collection is one release config, and a command works on the one ``--config`` names (the
+Each collection is one release config in a folder of its own, and a command works on the one ``--config`` names (the
 European one without it): the collection's id, its inputs (``inputs/`` beside the config) and its
 connectors (``/data/opengwasdb/raw/<collection id>/connectors``) follow from that config.
 
@@ -253,8 +253,10 @@ def _remove_unnamed(inputs_root: Path, inputs: Path, inventories: Path, collecti
         if directory.is_dir() and directory != inputs and not directory.name.startswith("."):
             shutil.rmtree(directory)
             removed.append(str(directory))
+    # The digest is matched whole: one collection's id can begin another's.
+    own = re.compile(rf"{re.escape(collection)}-[0-9a-f]{{12}}\.")
     for path in inventories.glob(f"{collection}-*"):
-        if not path.name.startswith(f"{snapshot_id}."):
+        if own.match(path.name) and not path.name.startswith(f"{snapshot_id}."):
             path.unlink()
             removed.append(str(path))
     return removed
@@ -443,7 +445,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     fresh = commands.add_parser("refresh", help="refresh the inputs copy, connectors and inventory together")
-    fresh.add_argument("--from", dest="origin", type=Path, default=DEFAULT_ORIGIN)
+    fresh.add_argument("--from", dest="origin", type=Path,
+                       help=f"the curated tables; default, for {CONFIG.name} only: {DEFAULT_ORIGIN}")
     fresh.add_argument("--config", type=Path, default=CONFIG)
     fresh.add_argument("--connectors", type=Path, help="default: /data/opengwasdb/raw/<collection id>/connectors")
     fresh.add_argument("--hash-cache", type=Path, help="default: sha256-cache.tsv among the connectors")
@@ -457,7 +460,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     place.add_argument("--config", type=Path, default=CONFIG, help="the release config to name the tables in")
     report = commands.add_parser("lacks", help="name every study that lacks something the registry needs")
     report.add_argument("--config", type=Path, default=CONFIG)
-    report.add_argument("--store-id", default="OGS-00011")
+    report.add_argument("--store-id", help=f"default, for {CONFIG.name} only: OGS-00011")
     report.add_argument("--registry-root", type=Path, default=REPO_ROOT / "stores")
     report.add_argument("--out-dir", type=Path, required=True)
     tables = commands.add_parser(
@@ -465,7 +468,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     tables.add_argument("--out", type=Path, required=True, help="the folder to write the three tables into")
     tables.add_argument("--config", type=Path, required=True,
                         help="the bundle's release config, whose reviewed decisions, floors and exclusions are read")
-    tables.add_argument("--store-id", default="OGS-00011")
+    tables.add_argument("--store-id", help="default: OGS-00011")
     tables.add_argument("--registry-root", type=Path, default=REPO_ROOT / "stores")
     tables.add_argument("--repo-root", type=Path)
     tables.add_argument("--splice-list", type=Path, help="default: the current inputs snapshot's, checked")
@@ -477,6 +480,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="a narrowed run's roster (an analysis_id column): derive from the full inputs and "
                              "keep only these studies; with --resolved, only they need resolved rows")
     args = parser.parse_args(argv)
+    # OGS-00011's folder, Store and snapshot are the defaults of its own collection only.
+    if args.command in ("refresh", "lacks") and args.config.resolve() != CONFIG.resolve():
+        option, given = ("--from", args.origin) if args.command == "refresh" else ("--store-id", args.store_id)
+        if given is None:
+            parser.error(f"{args.command} needs {option} for a collection other than {source_collection_id()}")
+    if args.command == "refresh":
+        args.origin = args.origin or DEFAULT_ORIGIN
+    if args.command in ("lacks", "splice-tables"):
+        if args.command == "splice-tables" and args.store_id not in (None, "OGS-00011") and args.splice_list is None:
+            parser.error("splice-tables reads OGS-00011's snapshot by default: name --splice-list for another Store")
+        args.store_id = args.store_id or "OGS-00011"
     if args.command == "splice-tables":
         from manifest_generation.providers.opengwas import splice_tables
 

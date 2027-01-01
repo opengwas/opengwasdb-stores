@@ -411,6 +411,18 @@ class SourceRepair(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("the column does not hold 1/SE", error)
 
+    def test_inverse_se_refuses_a_lost_reciprocal_and_a_file_it_cannot_judge(self) -> None:
+        good = self.reversal_row(beta="0.02202", standard_error="19.7683923705722", p_value="0.6633")
+        for bad, message in (([self.reversal_row(beta="0.1", standard_error="1e-310", p_value="0.5")], "no usable reciprocal"),
+                             ([self.reversal_row(beta="0.1", standard_error="0.1", p_value="0")] * 2, "only 1 of the 3")):
+            with self.subTest(message=message):
+                source = self.write_source([good, *bad])
+                code, error = self.invoke(self.write_review([("A1", source, "inverse_se", "", "", "PMID 1", "reviewed")]),
+                                          self.dir / "out")
+                self.assertEqual(code, 2)
+                self.assertIn(message, error)
+        self.assertNotIn("inverse_se", source_repair.EARLIER_VERSIONS)
+
     def test_only_an_interval_that_encloses_beta_on_its_own_scale_is_scaled(self) -> None:
         common = dict(chromosome="1", base_pair_location="611317", effect_allele="A", other_allele="G",
                       rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="")

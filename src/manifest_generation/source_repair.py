@@ -95,7 +95,8 @@ SE_FROM_P = ("se_from_p", "se_from_p_single_cohort")
 #: ``inverse_se`` came within version 7 (#647): it changes no other repair's rows, and no earlier
 #: version made a copy by it.
 EARLIER_VERSIONS: dict[str, tuple[str, ...]] = {
-    repair: ("5", "6") if repair not in ("z_to_beta", "or_to_log_or") else ("6",) for repair in REPAIRS
+    repair: ("5", "6") if repair not in ("z_to_beta", "or_to_log_or") else ("6",)
+    for repair in REPAIRS if repair != "inverse_se"
 }
 #: The smallest normal double. A source that rounds a beta to 0 may write it as +-this (DBL_MIN, the
 #: sentinel `candidate_workflow.read_effect_placeholder_exclusions` describes): ``se_from_p`` takes
@@ -131,6 +132,8 @@ def version_stands(repair: str, version: object, same_text: Callable[[], bool] |
 #: ``inverse_se`` is held to the same tolerance and share, with the SE it writes (#647).
 BETA_Z_TOLERANCE = 0.05
 BETA_Z_MAX_SHARE = 0.01
+#: The least share of the rows ``inverse_se`` rewrites that must have a beta and a P to compare.
+INVERSE_SE_MIN_COMPARED = 0.5
 #: Repairs whose factor or guard reads the reviewed case and control counts: the copies'
 #: contract's, whose receipts record the case fraction (``ogstores.bundle.COUNTED_REPAIRS``).
 COUNTED = tuple(COUNTED_REPAIRS)
@@ -928,13 +931,20 @@ def _z_apart(beta: np.ndarray, se: np.ndarray, p: np.ndarray) -> np.ndarray:
 def _inverse_se(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> np.ndarray:
     """Write 1/SE where the column holds the SE's reciprocal; return how far each row's z is then from its P's.
 
-    A cell that is no positive number has no reciprocal to take, and is kept and counted. An
+    A cell that is no positive number has no reciprocal to take, and is kept and counted. One whose
+    reciprocal the Store could not hold (not finite and positive as a float32) refuses the file. An
     interval made from the wrong SE is no precision, so it goes where the SE is rewritten.
     """
     beta, _ = lines.numbers(plan.at("beta"))
     written, _ = lines.numbers(plan.at("standard_error"))
     rows = np.isfinite(written) & (written > 0)
-    se = 1.0 / np.where(rows, written, np.nan)
+    with np.errstate(over="ignore"):
+        se = 1.0 / np.where(rows, written, np.nan)
+        stored = se.astype(np.float32)
+    lost = np.flatnonzero(rows & ~(np.isfinite(stored) & (stored > 0)))
+    if lost.size:
+        raise RepairError(f"line {lines.first_line + int(lost[0])}: standard_error {written[lost[0]]:g} has no usable "
+                          "reciprocal, so the column is not 1/SE throughout")
     edits.write(plan.at("standard_error"), rows, se)
     intervals = np.zeros(lines.rows, bool)
     for name in ("ci_lower", "ci_upper"):
@@ -1413,8 +1423,11 @@ def stage(
         neff_record = _check_beta_z(review, np.concatenate([np.empty(0), *streamed.variances]),
                                     counts["rows_negative_in_ratio_column"])
     elif review.repair == "inverse_se":
-        neff_record = _check_z_apart(review, np.concatenate([np.empty(0), *streamed.variances]),
-                                     "the column does not hold 1/SE")
+        differences = np.concatenate([np.empty(0), *streamed.variances])
+        if differences.size < INVERSE_SE_MIN_COMPARED * counts["rows_scaled"]:
+            raise RepairError(f"{review.analysis_id}: only {differences.size} of the {counts['rows_scaled']} rewritten rows "
+                              f"have a beta and a P-value to compare, under {INVERSE_SE_MIN_COMPARED:.0%}")
+        neff_record = _check_z_apart(review, differences, "the column does not hold 1/SE")
     record = {
         "analysis_id": review.analysis_id,
         "fault": REPAIRS[review.repair], "repair": review.repair,
