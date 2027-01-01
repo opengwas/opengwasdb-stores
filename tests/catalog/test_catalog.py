@@ -1936,10 +1936,13 @@ class SilhouetteTest(TempDirCase):
         """A built Hybrid with a Dense component: its overflow and its panel rows interleave on one axis."""
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
         store = write_store_analyses(
-            self.root, "OGS-00001", [{"analysis_id": a} for a in ("A1", "A2", "A3")]).parent
+            # Not in the order of `analysis_index`, which alone places a row.
+            self.root, "OGS-00001", [{"analysis_id": a, "analysis_index": i}
+                                     for i, a in ((2, "A3"), (0, "A1"), (1, "A2"))],
+            columns=("analysis_index",)).parent
         (store / "manifest.json").write_text(json.dumps({
             "release_id": "OGS-00001", "primary_layout": "hybrid", "association_coverage": "gwas",
-            "reference_assembly": "GRCh38", **manifest}), encoding="utf-8")
+            "reference_assembly": "GRCh38", "format_version": "0.4.0", **manifest}), encoding="utf-8")
         # Chromosome 1 at 1, 6,000,000 and 6,000,001; 2 at 5; X at 7; Y at 9, which is not drawn.
         np.save(store / "variant_position.npy", np.array([1, 6_000_000, 6_000_001, 5, 7, 9], dtype=np.uint32))
         np.save(store / "variant_position_chromosomes.npy", np.array([b"1", b"2", b"X", b"Y"]))
@@ -2003,6 +2006,10 @@ class SilhouetteTest(TempDirCase):
         self.make()
         self.build()
         self.assertEqual(len(self.rows()), 3)
+        # Rebuilding the Top-Hit Index in place recounts `analyses.tsv` and leaves the manifest.
+        (store / "analyses.tsv").write_text((store / "analyses.tsv").read_text() + "\n", encoding="utf-8")
+        self.build()
+        self.assertEqual(self.rows(), {})
 
     def test_a_later_release_on_disk_gives_the_registered_one_none(self) -> None:
         self.store(release_id="OGS-00001-later")
@@ -2015,14 +2022,35 @@ class SilhouetteTest(TempDirCase):
         write_bundle(self.registry, "OGS-00002")
         code, said = self.make()
         self.assertEqual((code, "cis only" in said, "OGS-00002: not built here" in said), (0, True, True))
-        (store / "variant_position.npy").unlink()
-        self.assertIn("older", self.make()[1])
+        manifest = json.loads((store / "manifest.json").read_text())
+        (store / "manifest.json").write_text(json.dumps(
+            {**manifest, "association_coverage": "gwas", "format_version": "0.3.2"}), encoding="utf-8")
+        self.assertIn("format before 0.4.0", self.make()[1])
         self.assertFalse(silhouettes.path_of(self.root, "OGS-00001").exists())
 
     def test_what_cannot_be_read_fails_and_writes_nothing(self) -> None:
-        self.store(reference_assembly="GRCh37")
+        store = self.store(reference_assembly="GRCh37")
+        self.assertEqual(self.make()[0], 1)
+        shutil.rmtree(store)
+        store = self.store()
+        # What Zarr reads for a lost chunk of `z`, and of `variant_index`.
+        for variants, z in (([0, 1, 5], [-4.0, 0.0, 30.0]), ([0, 0, 5], [-4.0, 5.0, 30.0])):
+            self.tier(store, [0, 2, 2, 3], variants, z)
+            code, said = self.make()
+            self.assertEqual((code, "no Top Hits" in said), (1, True))
+        self.tier(store, [0, 2, 2, 3], [0, 1, 5], [-4.0, 5.0, 30.0])
+        (store / "variant_position.npy").unlink()
         self.assertEqual(self.make()[0], 1)
         self.assertFalse(silhouettes.path_of(self.root, "OGS-00001").exists())
+
+    def test_a_staged_run_never_writes_through_a_link(self) -> None:
+        self.store()
+        served = self.tmp / "served"
+        served.mkdir()
+        (self.root / "catalog").symlink_to(served)
+        with unittest.mock.patch.object(paths, "staged_roots", return_value=(self.root, self.registry)):
+            code, said = self.make("--stage")
+        self.assertEqual((code, "refused" in said, list(served.iterdir())), (1, True, []))
 
     def test_a_damaged_file_refuses_the_build(self) -> None:
         self.store()
@@ -2031,6 +2059,9 @@ class SilhouetteTest(TempDirCase):
         path.write_bytes(path.read_bytes()[:200])
         with self.assertRaisesRegex(CatalogError, "not a silhouettes file"):
             self.build()
+        self.make()
+        self.build()
+        self.assertEqual(len(self.rows()), 3)
 
 
 class ToleratedLegacyIdTest(TempDirCase):

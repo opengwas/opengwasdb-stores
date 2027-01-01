@@ -240,7 +240,7 @@ def silhouettes_of(
     for store_id, snapshot in snapshots.items():
         content = silhouettes.read(store_root, store_id)
         try:
-            found = silhouettes.current(content, snapshot.manifest)
+            found = silhouettes.current(content, snapshot.manifest, snapshot.analyses)
             if content is not None and found is not None:
                 held[store_id] = content, json.loads(snapshot.manifest or b"{}").get("release_id"), found
         except ValueError as exc:

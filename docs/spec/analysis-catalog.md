@@ -32,7 +32,8 @@ pixi run catalog [--registry stores] [--artifact-root PATH] [--stage]
   Tables beside it (`resources/annotations/licences/`, #647), have uncommitted
   or untracked changes, because the commit it records would then be false. A registry that is not a git repository (a test
   fixture) records a `NULL` commit.
-- Run `pixi run silhouettes` first: it reads only Stores that changed since.
+- Run `pixi run silhouettes` first: it reads only Stores that changed since. It takes
+  `--stage` for a staged Artifact Root, as below.
 - Run it on the host after a merge to `main`, from a dedicated clean checkout of
   `origin/main`, not a shared working checkout. It prints each registered Store
   Release's decision, the version, and whether it published, moved `current`, or
@@ -338,8 +339,8 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `listed_analyses` row whole. The builder opens no Store: `pixi run silhouettes`
   reads each built Store's loosest Top-Hit tier into
   `<artifact-root>/catalog/silhouettes/<store_id>.npz`, and a file is used only
-  while the Store's `manifest.json` is the one it was read from and its
-  `release_id` the registered one. Without one the Store's Analyses have no row,
+  while the Store's `manifest.json` and `analyses.tsv` are the ones it was read
+  with and its `release_id` the registered one. Without one the Store's Analyses have no row,
   and the command says which Stores lack them; a file that cannot be read refuses
   the build. A cis-only Store has none.
 - **`selection`**: `store_id`, `decision`, `reason`, for every registered Store

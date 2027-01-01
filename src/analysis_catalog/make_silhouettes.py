@@ -11,6 +11,8 @@ writes nothing else. A Store that covers only cis regions has no silhouette: it 
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import os
 import sys
@@ -22,17 +24,23 @@ from pathlib import Path
 import numpy as np
 import zarr
 from ogquery.hybrid import dense_component_path, dense_to_shared_path
-from ogquery.stats import log10_p_two_sided
+from ogquery.stats import log10_p_two_sided, z_critical
 from ogquery.top_hits import index_group, threshold_key
 
-from analysis_catalog import silhouettes
+from analysis_catalog import publish, silhouettes
 from analysis_catalog.build import registered_store_ids
 from analysis_catalog.errors import CatalogError
 from ogstores import paths
 
 BAND_ROWS = 1 << 23
+#: The first format read here. Registered Stores before it are trials, which no Catalog lists.
+OLDEST = "0.4.0"
 #: Variants the silhouette does not draw (Y, MT) fall in this slice, which is dropped.
 OFF = silhouettes.N_BINS
+
+
+def _older(format_version: str) -> bool:
+    return [int(n) for n in format_version.split(".")] < [int(n) for n in OLDEST.split(".")]
 
 
 def variant_bins(store: Path) -> np.ndarray:
@@ -61,6 +69,7 @@ def _components(store: Path, layout: str) -> Iterator[tuple[Path, np.ndarray | N
 def strongest(store: Path, layout: str, n_analyses: int, workers: int) -> np.ndarray:
     """The largest |z| of each Analysis's Top Hits in each slice, 0 with none."""
     bins = variant_bins(store)
+    cut = z_critical(silhouettes.THRESHOLD) - 1e-4  # the tier holds z as float32
     found = np.zeros((n_analyses, OFF + 1), dtype=np.float32)
     for component, to_shared in _components(store, layout):
         tier = index_group(zarr.open_group(component / "data.zarr", mode="r"))[
@@ -82,30 +91,52 @@ def strongest(store: Path, layout: str, n_analyses: int, workers: int) -> np.nda
             key = analysis * (OFF + 1) + bins[variant]
             # Rows are in genomic order, so a slice's rows are one run.
             runs = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
-            np.maximum.at(found.reshape(-1), key[runs], np.maximum.reduceat(np.abs(tier["z"][rows]), runs))
+            z = np.abs(tier["z"][rows])
+            # Zarr reads a lost chunk as zeros, which would pass for a slice with no hits or a hit in the first.
+            if not z.min() >= cut or np.any((np.diff(variant.astype(np.int64)) <= 0) & (np.diff(analysis) == 0)):
+                raise CatalogError(f"{component}: its Top-Hit tier holds rows that are no Top Hits, or out of order")
+            np.maximum.at(found.reshape(-1), key[runs], np.maximum.reduceat(z, runs))
 
         with ThreadPoolExecutor(workers) as pool:
             list(pool.map(band, cuts[:-1].tolist(), cuts[1:].tolist()))
     return found[:, :OFF]
 
 
-def read_store(store: Path, workers: int) -> tuple[silhouettes.Silhouettes | None, bytes]:
-    """A Store's silhouettes and the manifest they were read under; None where its coverage is cis."""
-    content = (store / "manifest.json").read_bytes()
-    manifest = json.loads(content)
-    if manifest.get("association_coverage") == "cis":
-        return None, content
+def _metadata(store: Path) -> tuple[bytes, bytes]:
+    return (store / "manifest.json").read_bytes(), (store / "analyses.tsv").read_bytes()
+
+
+def analysis_ids(analyses: bytes) -> list[str]:
+    """The Store's Analyses by `analysis_index`, which its arrays are addressed by, whatever the file's order."""
+    rows = csv.DictReader(io.StringIO(analyses.decode("utf-8"), newline=""), delimiter="\t")
+    by_index = {int(row["analysis_index"]): row["analysis_id"] for row in rows}
+    if sorted(by_index) != list(range(len(by_index))):
+        raise CatalogError("its analyses.tsv does not number its Analyses 0, 1, 2 and so on")
+    return [by_index[i] for i in range(len(by_index))]
+
+
+def read_store(store: Path, metadata: tuple[bytes, bytes], workers: int) -> silhouettes.Silhouettes | None:
+    """A Store's silhouettes, or None where it can have none: its coverage is cis, or its format too old."""
+    manifest = json.loads(metadata[0])
+    if manifest.get("association_coverage") == "cis" or _older(manifest["format_version"]):
+        return None
     if manifest.get("reference_assembly") != silhouettes.ASSEMBLY:
         raise CatalogError(f"{store}: its assembly is {manifest.get('reference_assembly')}, not {silhouettes.ASSEMBLY}")
-    lines = (store / "analyses.tsv").read_text(encoding="utf-8").splitlines()
-    column = lines[0].split("\t").index("analysis_id")
-    ids = [line.split("\t")[column] for line in lines[1:]]
+    ids = analysis_ids(metadata[1])
     z = strongest(store, manifest["primary_layout"], len(ids), workers)
     log10_p = np.zeros(z.shape)
     log10_p[z > 0] = np.abs(log10_p_two_sided(z[z > 0]))
-    if (store / "manifest.json").read_bytes() != content:
+    if _metadata(store) != metadata:
         raise CatalogError(f"{store} was replaced while it was read; run this again")
-    return silhouettes.Silhouettes(ids, silhouettes.encode(log10_p)), content
+    return silhouettes.Silhouettes(ids, silhouettes.encode(log10_p))
+
+
+def _held(output: Path, store_id: str, metadata: tuple[bytes, bytes]) -> bool:
+    """Whether the file there is up to date. A damaged one is not, and is written again."""
+    try:
+        return silhouettes.current(silhouettes.read(output, store_id), *metadata) is not None
+    except ValueError:
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -114,32 +145,44 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--artifact-root", type=Path, default=None)
     parser.add_argument("--output-root", type=Path, default=None, help="write under this root instead")
     parser.add_argument("--store", action="append", help="only this Store (repeatable)")
+    parser.add_argument("--force", action="store_true", help="read again what is up to date")
+    parser.add_argument("--stage", action="store_true", help="read and write a staged Artifact Root only")
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args(argv)
-    root = paths.artifact_root(args.artifact_root)
+    try:
+        if args.stage:
+            if args.artifact_root is None or args.output_root is not None:
+                raise paths.StageIsolationError("--stage requires --artifact-root and takes no --output-root")
+            root, _ = paths.staged_roots(args.artifact_root, args.registry)
+            publish.require_staged_catalog(root)
+        elif paths.serving_paths_configured():
+            raise paths.StageIsolationError("serving paths are set; pass --stage with explicit staged paths")
+        else:
+            root = paths.artifact_root(args.artifact_root)
+    except paths.StageIsolationError as exc:
+        print(f"silhouettes: refused: {exc}", file=sys.stderr)
+        return 1
+    output = args.output_root or root
     failed = 0
     for store_id in args.store or registered_store_ids(args.registry):
         store = paths.store_path(store_id, root=root)
-        target = silhouettes.path_of(args.output_root or root, store_id)
+        target = silhouettes.path_of(output, store_id)
         began = time.monotonic()
         try:
             if not (store / "manifest.json").is_file():
                 print(f"{store_id}: not built here")
                 continue
-            if not (store / "variant_position.npy").is_file():
-                print(f"{store_id}: its format is older than the positions this needs, so no silhouette")
-                continue
-            held = target.read_bytes() if target.exists() else None
-            if silhouettes.current(held, (store / "manifest.json").read_bytes()) is not None:
+            metadata = _metadata(store)
+            if not args.force and _held(output, store_id, metadata):
                 print(f"{store_id}: up to date")
                 continue
-            found, manifest = read_store(store, args.workers)
+            found = read_store(store, metadata, args.workers)
             if found is None:
-                print(f"{store_id}: cis only, so no silhouette")
+                print(f"{store_id}: cis only, or a format before {OLDEST}, so no silhouette")
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             partial = target.with_suffix(f".{os.getpid()}.partial")
-            partial.write_bytes(silhouettes.to_bytes(found, manifest))
+            partial.write_bytes(silhouettes.to_bytes(found, *metadata))
             os.replace(partial, target)
         except (CatalogError, OSError, ValueError, KeyError) as exc:
             print(f"{store_id}: failed: {exc}", file=sys.stderr)

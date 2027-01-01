@@ -10,7 +10,8 @@ A slice is `BIN_BP` of one chromosome, never of two. Its byte is the height to d
 not flatten the rest. 0 means no association there reached P = `THRESHOLD`, or that the Store holds none
 there: the two are not told apart. Observed and imputed associations both count.
 
-A file is used only while the Store's `manifest.json` is the one it was read from (`current`).
+A file is used only while the Store's `manifest.json` and `analyses.tsv` are the ones it was read with
+(`current`): rebuilding a Top-Hit Index in place rewrites the hit counts of the second and not the first.
 """
 
 from __future__ import annotations
@@ -61,8 +62,8 @@ def encode(log10_p: np.ndarray) -> np.ndarray:
     return np.minimum(255, np.rint(height(log10_p) * STEPS)).astype(np.uint8)
 
 
-def manifest_digest(manifest: bytes) -> str:
-    return hashlib.sha256(manifest).hexdigest()
+def store_digest(manifest: bytes, analyses: bytes) -> str:
+    return f"{hashlib.sha256(manifest).hexdigest()} {hashlib.sha256(analyses).hexdigest()}"
 
 
 @dataclass(frozen=True)
@@ -81,23 +82,23 @@ def path_of(artifact_root: Path | str, store_id: str) -> Path:
     return Path(artifact_root) / "catalog" / DIRNAME / f"{store_id}.npz"
 
 
-def to_bytes(silhouettes: Silhouettes, manifest: bytes) -> bytes:
+def to_bytes(silhouettes: Silhouettes, manifest: bytes, analyses: bytes) -> bytes:
     buffer = io.BytesIO()
-    np.savez_compressed(buffer, layout=np.array(layout()), manifest=np.array(manifest_digest(manifest)),
+    np.savez_compressed(buffer, layout=np.array(layout()), store=np.array(store_digest(manifest, analyses)),
                         analysis_ids=np.array(silhouettes.analysis_ids, dtype=str), bins=silhouettes.bins)
     return buffer.getvalue()
 
 
-def current(content: bytes | None, manifest: bytes | None) -> Silhouettes | None:
-    """The file's rows when it was read from the Store with this manifest, in this layout; else None.
+def current(content: bytes | None, manifest: bytes | None, analyses: bytes | None) -> Silhouettes | None:
+    """The file's rows when it was read from the Store with these two files, in this layout; else None.
 
     An unreadable file raises `ValueError`: it is a fault, not a Store without silhouettes.
     """
-    if content is None or manifest is None:
+    if content is None or manifest is None or analyses is None:
         return None
     try:
         with np.load(io.BytesIO(content), allow_pickle=False) as held:
-            if str(held["layout"]) != layout() or str(held["manifest"]) != manifest_digest(manifest):
+            if str(held["layout"]) != layout() or str(held["store"]) != store_digest(manifest, analyses):
                 return None
             found = Silhouettes(held["analysis_ids"].tolist(), held["bins"])
     except (OSError, KeyError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
