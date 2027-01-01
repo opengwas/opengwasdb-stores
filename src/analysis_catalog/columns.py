@@ -7,6 +7,7 @@ are in (`INDEXES`, `SEARCH`), which is faster than maintaining them per insert.
 
 from __future__ import annotations
 
+from analysis_catalog import ancestry_estimates
 from ld_registry.rows import COLUMN_TYPES
 
 # column -> SQLite type, in table order.
@@ -152,6 +153,9 @@ DERIVED_COLUMNS: dict[str, str] = {
     "n_observed": "INTEGER",
     "year": "INTEGER CHECK ((year IS NULL) = (year_kind IS NULL))",
     "year_kind": "TEXT CHECK (year_kind IN ('published', 'recorded', 'released'))",
+    # The shares of ancestry the allele frequencies were fitted as (`analysis_catalog.ancestry_estimates`, #424):
+    # not shares of participants. All seven are NULL where there is no sound fit, and total 1 where there is.
+    **dict.fromkeys(ancestry_estimates.COLUMNS, "REAL"),
 }
 
 ANALYSIS_COLUMNS: dict[str, str] = {

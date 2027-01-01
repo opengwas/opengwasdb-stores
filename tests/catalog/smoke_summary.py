@@ -59,7 +59,8 @@ def main() -> int:
         summary = result.path / "summary.html"
         text = text_of(summary.read_text(encoding="utf-8"))
         missing = [line for line in EXPECTED if line not in text]
-        present = [line for line in NOT_EXPECTED if line in text]
+        # As a whole number: the version id on the page is hex, and can hold the same digits.
+        present = [line for line in NOT_EXPECTED if re.search(rf"\b{line}\b", text)]
         if missing or present:
             print(f"smoke render: {summary}: lacks {missing}, wrongly has {present}\n{text}", file=sys.stderr)
             return 1
