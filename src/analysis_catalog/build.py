@@ -9,6 +9,7 @@ Store, never association data (ADRs 0023 and 0039, as amended by #616).
 
 from __future__ import annotations
 
+import json
 import shutil
 import sqlite3
 import subprocess
@@ -23,7 +24,7 @@ from ld_registry.record import LD_ROOT, InvalidRecords
 from ogstores import bundle as release_bundle
 from ogstores import licences, paths
 
-from analysis_catalog import database, descriptions, publish, report, summary, years
+from analysis_catalog import database, descriptions, publish, report, silhouettes, summary, years
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import Decision, decide
 from analysis_catalog.store_snapshot import StoreSnapshot, read_store_snapshots
@@ -95,7 +96,10 @@ def _build(registry: Path, artifact_root: Path, commit: str | None, *, staged: b
     # One pinned snapshot feeds both the version and the rows. A publication
     # replacing the Store between those phases cannot mix two releases (#616).
     store_snapshots = read_store_snapshots(store_ids, store_root)
-    version = publish.compute_version(registry, store_ids, store_snapshots=store_snapshots)
+    drawn = silhouettes_of(store_snapshots, store_root)
+    version = publish.compute_version(
+        registry, store_ids, store_snapshots=store_snapshots,
+        drawn={store_id: content for store_id, (content, _, _) in drawn.items()})
     final = publish.versions_dir(artifact_root) / version
     if final.is_dir():
         try:
@@ -120,6 +124,7 @@ def _build(registry: Path, artifact_root: Path, commit: str | None, *, staged: b
             partial, registry, store_ids, ld_rows, version=version, built_at=built_at, registry_commit=commit,
             previous=(publish.versions_dir(artifact_root) / previous, previous) if previous else None,
             store_snapshots=store_snapshots,
+            drawn={store_id: (release_id, found) for store_id, (_, release_id, found) in drawn.items()},
         )
         renderer(partial)
         # The database is written with `synchronous = OFF`, so flush it and every
@@ -160,6 +165,7 @@ def _write_version(
     registry_commit: str | None,
     previous: tuple[Path, str] | None,
     store_snapshots: Mapping[str, StoreSnapshot],
+    drawn: Mapping[str, tuple[str | None, silhouettes.Silhouettes]],
 ) -> tuple[Decision, ...]:
     path = directory / database.DATABASE
     # Read once for every Store: each row's licence where its cell is the blanket text (#647).
@@ -187,6 +193,7 @@ def _write_version(
                 for store_id in store_ids
             ),
             version=version, built_at=built_at, registry_commit=registry_commit, ld_rows=ld_rows,
+            drawn=drawn,
         )
     except descriptions.DescriptionTableError as exc:
         raise CatalogError(f"the description tables do not fit the registry: {exc}") from exc
@@ -219,6 +226,26 @@ def ld_resource_rows(registry: Path) -> list[Mapping]:
         return resource_rows(ld_root, resources_root_of(ld_root))
     except (InvalidRecords, PanelError, IdCollision) as exc:
         raise CatalogError(str(exc)) from exc
+
+
+def silhouettes_of(
+    snapshots: Mapping[str, StoreSnapshot], store_root: Path
+) -> dict[str, tuple[bytes, str | None, silhouettes.Silhouettes]]:
+    """Each Store's silhouettes file, its release and its rows, where the file is of the Store on disk.
+
+    A Store with none, or with one of an earlier release, is left out: its Analyses have no silhouette until
+    `pixi run silhouettes` runs again. Each file is read once, for the version and the rows alike (#616).
+    """
+    held = {}
+    for store_id, snapshot in snapshots.items():
+        content = silhouettes.read(store_root, store_id)
+        try:
+            found = silhouettes.current(content, snapshot.manifest)
+            if content is not None and found is not None:
+                held[store_id] = content, json.loads(snapshot.manifest or b"{}").get("release_id"), found
+        except ValueError as exc:
+            raise CatalogError(f"{silhouettes.path_of(store_root, store_id)}: {exc}") from exc
+    return held
 
 
 def registered_store_ids(registry: Path) -> list[str]:

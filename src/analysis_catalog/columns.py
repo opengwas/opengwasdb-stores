@@ -86,6 +86,12 @@ STORE_ANALYSIS_COLUMNS: dict[str, str] = {
     "observed_maf_floor": "REAL",
     "n_loci_5e8": "INTEGER",
     "n_unclumped_5e8": "INTEGER",
+    # Every association at or below each threshold, imputed ones included and unclumped, and the
+    # associations Reference Completion filled in: NULL, not 0, in an Observed-Only Store (#424).
+    "n_hits_5e8": "INTEGER",
+    "n_hits_5e6": "INTEGER",
+    "n_hits_5e4": "INTEGER",
+    "completion_n_imputed_total": "INTEGER",
     # Where the Analysis's frequencies came from, `study` or `reference_panel` (some or all
     # the LD panel's), and the fraction of its scanned rows with a P value whose SE was derived
     # from P (opengwasdb ADRs 0123, 0124; #643). The effect-consistency scan counts stay in the Store.
@@ -204,6 +210,10 @@ DDL: tuple[str, ...] = (
     # Few rows, clustered by id in the table's own b-tree: a lookup by `ld_id` reads
     # the table alone, with no separate key index to fetch (ADR 0041).
     _create("ld_resources", LD_RESOURCES_COLUMNS, " WITHOUT ROWID"),
+    # Apart from `analyses`, whose rows the Data API returns whole: a zlib-compressed byte per slice of the
+    # genome, drawn as `catalog_meta.silhouette_layout` says (`analysis_catalog.silhouettes`, #424).
+    _create("silhouettes", {"id": "TEXT PRIMARY KEY REFERENCES analyses(id)", "bins": "BLOB NOT NULL"},
+            " WITHOUT ROWID"),
     _create("selection", {
         "store_id": "TEXT PRIMARY KEY",
         "decision": "TEXT NOT NULL CHECK (decision IN ('listed', 'placeholder', 'excluded', 'refused'))",

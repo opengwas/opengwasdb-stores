@@ -15,7 +15,7 @@ import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
-from analysis_catalog import BUILDER_VERSION
+from analysis_catalog import BUILDER_VERSION, silhouettes
 from analysis_catalog.columns import (
     ANALYSIS_COLUMNS, COUNT_DIMENSIONS, DDL, INDEXES, LD_RESOURCES_COLUMNS, SEARCH, STORE_COLUMNS, quoted,
 )
@@ -37,12 +37,14 @@ def write_database(
     built_at: str,
     registry_commit: str | None,
     ld_rows: Iterable[Mapping],
+    drawn: Mapping[str, tuple[str | None, silhouettes.Silhouettes]] | None = None,
 ) -> tuple[Decision, ...]:
     """Write the database, taking `decisions` one at a time, and return the final ones.
 
     Each Store's rows are inserted as its decision arrives, so no more than one
     Store's manifest is held. A Store whose rows turn out to hold a value the
-    columns cannot store is rolled back whole and recorded as refused.
+    columns cannot store is rolled back whole and recorded as refused. `drawn` is each
+    Store's silhouettes with the release they were read from (#424).
     """
     connection = sqlite3.connect(path, isolation_level=None)
     try:
@@ -59,6 +61,8 @@ def write_database(
         # caller refuses the build on an invalid record. Each value is the registry's own typed value,
         # `None` as NULL (#537).
         _insert(connection, "ld_resources", LD_RESOURCES_COLUMNS, [tuple(row[column] for column in LD_RESOURCES_COLUMNS) for row in ld_rows])
+        for store_id, (release_id, found) in (drawn or {}).items():
+            _write_silhouettes(connection, store_id, release_id, found)
         _derive(connection)
         connection.executemany(
             "INSERT INTO selection (store_id, decision, reason) VALUES (?, ?, ?)",
@@ -72,6 +76,7 @@ def write_database(
                 ("registry_commit", registry_commit),
                 ("builder_version", BUILDER_VERSION),
                 ("serving_policy", json.dumps(list(POLICY))),
+                ("silhouette_layout", silhouettes.layout()),
             ],
         )
         connection.execute("COMMIT")
@@ -98,6 +103,17 @@ def _write_store(connection: sqlite3.Connection, decision: Decision) -> Decision
         return Decision(decision.store_id, REFUSED, str(exc))
     connection.execute("RELEASE store")
     return Decision(decision.store_id, decision.decision, decision.reason)
+
+
+def _write_silhouettes(
+    connection: sqlite3.Connection, store_id: str, release_id: str | None, found: silhouettes.Silhouettes
+) -> None:
+    """A Store's silhouettes, for the Analyses the Catalog has; none when its path holds another release (#627)."""
+    connection.executemany(
+        "INSERT INTO silhouettes (id, bins) SELECT a.id, ? FROM analyses a JOIN stores s USING (store_id) "
+        "WHERE a.id = ? AND (s.release_id IS NULL OR s.release_id = ?)",
+        ((bins, f"{store_id}:{analysis_id}", release_id) for analysis_id, bins in found.rows()),
+    )
 
 
 def _derive(connection: sqlite3.Connection) -> None:

@@ -134,6 +134,7 @@ def compute_version(
     store_ids: Iterable[str],
     *,
     store_snapshots: Mapping[str, StoreSnapshot] | None = None,
+    drawn: Mapping[str, bytes] | None = None,
 ) -> str:
     """Hash of everything a decision depends on, and the builder that reads it.
 
@@ -148,7 +149,8 @@ def compute_version(
     built Store's metadata snapshots when supplied (#616); every file of the
     licence tables beside the registry (`ogstores.licences`, #647) and of the
     description tables (`analysis_catalog.descriptions`, #696, #698)
-    and of the year tables (`analysis_catalog.years`, #424); and the summary
+    and of the year tables (`analysis_catalog.years`, #424); each Store's silhouettes file, when it is
+    of the Store on disk (`analysis_catalog.silhouettes`); and the summary
     template, which shapes `summary.html`. They are not
     hashed themselves, so no manifest row is read to know the version. The build
     time and the registry commit are left out.
@@ -176,6 +178,8 @@ def compute_version(
     _feed_tree(digest, "descriptions", descriptions.directory_of_registry(registry))
     # The year of each publication, study and release (#424).
     _feed_tree(digest, "years", years.directory_of_registry(registry))
+    for store_id, content in sorted((drawn or {}).items()):
+        _feed(digest, f"silhouettes/{store_id}", content)
     for store_id in ids:
         _feed_tree(digest, store_id, registry / store_id)
         if store_snapshots is not None:
