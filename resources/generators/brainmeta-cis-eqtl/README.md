@@ -37,6 +37,35 @@ other 122,935 rows of unequal length have the allele `*` and are not read. Two c
 have their reference allele. The build records the table's sha256 in the Store's provenance:
 compare it with the one in the release config's notes before accepting the Store.
 
+## What the build left out
+
+The Store holds 268,908,033 of the 283,666,305 source associations. The build's Admission
+record accounts for all 14,758,272 others:
+
+| Reason | Associations |
+|---|---:|
+| The allele is `*` | 9,312,770 |
+| Indel whose reference allele is not settled | 3,881,007 |
+| The lifted position disagrees with dbSNP's for the rsID | 735,486 |
+| Lifted off the primary assembly | 436,830 |
+| No place on the Store's variant axis, such as a failed lift | 314,929 |
+| Two source variants lift to one | 75,008 |
+| Neither allele matches GRCh38 | 2,242 |
+
+## Standard errors of strong signals
+
+Some BESD files have standard errors that are too large at high |z|. These do not, on ten
+chromosomes checked (1, 2, 3, 6, 11, 12, 17, 19, 21 and 22). The check compares a strong
+signal's error with the same SNP's error in genes where it has no effect. For SNPs with a high
+effective sample size, the median error in each band of variance explained is close to what a
+regression gives, mostly within 2%. The file does not show how the authors computed the errors.
+
+Among associations that explain more than 30% of the variance, those with an error at least 12%
+above that expectation number 36,919 on chromosome 17 and 2,897 on chromosome 6. Nearly all
+the first are in the 17q21.31 inversion (GRCh37 43 to 45.5 Mb), and at least half the second
+are near HLA. The cause is not known, and the values
+are the source's own. Treat fine-mapping there with care.
+
 ## Engine
 
 The build needs opengwasdb v0.59.0 or later, for `--indel-references`. Resolution needs an
