@@ -1,6 +1,8 @@
 # Release config for Qin et al. 2022, gut microbiome abundances in the Finnish
-# FINRISK 2002 cohort (PMID 35115689): 473 Analyses, 469 of them served by the
-# legacy OpenGWAS. The schema is docs/spec/release-config.md.
+# FINRISK 2002 cohort (PMID 35115689): the 469 Analyses the legacy OpenGWAS
+# serves. EBI's copies of the paper's other four (GCST90032348, GCST90032412,
+# GCST90032474, GCST90032510) are truncated part-way through chromosome 21 or 22,
+# so acquisition records them as failed and they are left out. The schema is docs/spec/release-config.md.
 #
 # The authors' original files are read, not EBI's harmonised copies: they are
 # on GRCh38 already and carry allele frequencies. The region filter also keeps
@@ -13,7 +15,7 @@ label: 2022-qin-gut-microbiome
 association_coverage: signals_only
 access_posture: public
 description: >
-  Genome-wide association studies of the abundance of 473 gut microbial taxa in
+  Genome-wide association studies of the abundance of 469 gut microbial taxa in
   5,959 Finnish individuals (Qin et al. 2022, PMID 35115689), as a signals-only
   ragged release. Each source file is filtered at acquisition to 1 Mb either side
   of every association at P <= 5e-8 and, outside those regions, of every one at

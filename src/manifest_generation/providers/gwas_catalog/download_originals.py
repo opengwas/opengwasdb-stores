@@ -12,7 +12,7 @@ one it serves (GCST90032172, 1 January 2027).
 
 Re-running resumes: a finished file is checked against EBI's checksum and kept,
 a part-downloaded one continues. A file that cannot be fetched, or whose bytes
-are not EBI's, is ``data_failed`` in the manifest with the reason, and the run exits 1.
+are not EBI's or do not decompress, is ``data_failed`` in the manifest with the reason, and the run exits 1.
 
 Usage:
     python3 -m manifest_generation.providers.gwas_catalog.download_originals \\
@@ -23,12 +23,14 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import re
 import shutil
 import subprocess
 import sys
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -120,6 +122,19 @@ def _fetch(url: str, destination: Path, md5: str, min_free_bytes: float, tries: 
     raise OSError(f"{url}: {result.stderr.strip()[:200]}")
 
 
+def _gzip_problem(path: Path) -> str:
+    """Why a gzip file cannot be read to its end, or ``""``: EBI serves some truncated ones."""
+    if path.suffix != ".gz":
+        return ""
+    try:
+        with gzip.open(path, "rb") as fh:
+            while fh.read(1 << 22):
+                pass
+    except (EOFError, OSError, zlib.error) as error:
+        return str(error)
+    return ""
+
+
 def download(accession: str, pattern: str, subdirectory: str, out_dir: Path, min_free_bytes: float) -> dict[str, str]:
     """One study's row of the originals' Acquisition Manifest."""
     directory = study_directory(accession) + subdirectory
@@ -129,6 +144,9 @@ def download(accession: str, pattern: str, subdirectory: str, out_dir: Path, min
         url, destination = ROOT_URL + directory + name, out_dir / directory / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         sha256 = _fetch(url, destination, md5, min_free_bytes)
+        problem = _gzip_problem(destination)
+        if problem:
+            raise OSError(f"{destination} is EBI's own file, by its md5, but does not decompress: {problem}")
         sidecar = destination.with_name(name + "-meta.yaml")
         if not sidecar.is_file():
             atomic_write(sidecar, _text(url + "-meta.yaml"))

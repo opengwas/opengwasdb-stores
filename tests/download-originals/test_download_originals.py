@@ -7,6 +7,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import subprocess
 import tempfile
@@ -18,6 +19,7 @@ from manifest_generation.acquisition_manifest import load_acquisition_manifest
 from manifest_generation.providers.gwas_catalog import download_originals
 from manifest_generation.providers.gwas_catalog.download_originals import listed_file, main, study_directory
 
+FIRST, SECOND = gzip.compress(b"first file", mtime=0), gzip.compress(b"second file", mtime=0)
 PATTERN = r"{id}_buildGRCh38\.tsv\.gz"
 
 
@@ -55,8 +57,8 @@ class DownloadOriginalsTest(unittest.TestCase):
             ("GCST000001", "not asked for", "quantitative", "other"),
         )) + "\n")
         self.ebi = FakeEbi({})
-        self.add("GCST90032172", b"first file")
-        self.add("GCST90033001", b"second file")
+        self.add("GCST90032172", FIRST)
+        self.add("GCST90033001", SECOND)
         for target, new in (("_curl", self.ebi), ("time", mock.Mock())):
             patch = mock.patch.object(download_originals, target, new)
             patch.start()
@@ -86,19 +88,19 @@ class DownloadOriginalsTest(unittest.TestCase):
         self.assertEqual(set(rows), {"GCST90032172", "GCST90033001"})
         entry = rows["GCST90032172"]
         self.assertTrue(entry.ready)
-        self.assertEqual(Path(entry.location).read_bytes(), b"first file")
-        self.assertEqual(entry.sha256, hashlib.sha256(b"first file").hexdigest())
+        self.assertEqual(Path(entry.location).read_bytes(), FIRST)
+        self.assertEqual(entry.sha256, hashlib.sha256(FIRST).hexdigest())
         self.assertTrue(Path(entry.sidecar_location).is_file())
 
     def test_a_second_run_downloads_nothing_and_a_part_file_continues(self) -> None:
         self.run_main()
         whole = Path(self.rows()["GCST90033001"].location)
-        whole.with_name(whole.name + ".part").write_bytes(b"second")
+        whole.with_name(whole.name + ".part").write_bytes(SECOND[:6])
         whole.unlink()
         self.ebi.downloads.clear()
         self.assertEqual(self.run_main(), 0)
         self.assertEqual([url.rsplit("/", 1)[1] for url in self.ebi.downloads], [whole.name])
-        self.assertEqual(whole.read_bytes(), b"second file")
+        self.assertEqual(whole.read_bytes(), SECOND)
 
     def test_bytes_that_are_not_ebis_are_never_ready(self) -> None:
         url = self.add("GCST90032172", b"damaged", md5="f" * 32)
@@ -108,6 +110,13 @@ class DownloadOriginalsTest(unittest.TestCase):
         self.assertIn("md5", entry.error)
         self.assertEqual(self.ebi.downloads.count(url), 3)
         self.assertFalse(list((self.tmp / "raw").rglob("GCST90032172_buildGRCh38.tsv.gz")))
+
+    def test_a_file_truncated_at_ebi_is_never_ready(self) -> None:
+        self.add("GCST90032172", FIRST[:-9])
+        self.assertEqual(self.run_main(), 1)
+        entry = self.rows()["GCST90032172"]
+        self.assertFalse(entry.ready)
+        self.assertIn("does not decompress", entry.error)
 
     def test_a_study_with_no_matching_file_is_recorded_with_the_reason(self) -> None:
         base = download_originals.ROOT_URL + study_directory("GCST90032172")
