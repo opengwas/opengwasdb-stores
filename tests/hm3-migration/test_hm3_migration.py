@@ -67,6 +67,7 @@ EXPECTED_RAGGED = (
     "OGS-00026",
     "OGS-00027",
     "OGS-00034",
+    "OGS-00035",
     "OGS-00036",
 )
 

@@ -36,7 +36,7 @@ import numpy as np
 import zarr
 
 from analysis_catalog import build as catalog_build
-from analysis_catalog import ancestry_estimates, descriptions, make_silhouettes, silhouettes, years
+from analysis_catalog import ancestry_estimates, descriptions, imputation, make_silhouettes, silhouettes, years
 from analysis_catalog import policy as catalog_policy
 from analysis_catalog import publish as catalog_publish
 from analysis_catalog.columns import DDL
@@ -2153,8 +2153,8 @@ class HitCountTest(TempDirCase):
                          [(0, 3, 40, 9), (1, 2, 3, None)])
 
 
-class SilhouetteTest(TempDirCase):
-    """Manhattan silhouettes, read from a built Store's Top Hits and carried by the Catalog (#424)."""
+class BuiltStoreCase(TempDirCase):
+    """A small built Hybrid, and what `pixi run silhouettes` and the Catalog make of it (#424)."""
 
     ROWS = "SELECT id, bins FROM silhouettes ORDER BY id"
     LEADS = "SELECT id, leads FROM silhouettes ORDER BY id"
@@ -2189,10 +2189,19 @@ class SilhouetteTest(TempDirCase):
         gone = make_silhouettes.MISSING_Z
         zarr.open_group(store / "dense" / "data.zarr", mode="a").create_array(
             "z", data=np.array([[60, 0, gone], [600, gone, -36], [gone, gone, 1]], dtype=np.int16), chunks=(2, 2), overwrite=True)
+        none = imputation.R2_NONE
+        self.scores(store / "dense", [[none, none, none], [127, none, none], [none, none, none]], [0.3, 0.995, np.nan])
         ragged = zarr.open_group(store / "data.zarr", mode="a").create_group("ragged", overwrite=True)
         ragged.create_array("offsets", data=np.array([0, 4, 4, 5], dtype=np.int64))
         ragged.create_array("z", data=np.array([-40, 56, gone, 2, 300], dtype=np.int16), chunks=(2,))
         return store
+
+    @staticmethod
+    def scores(component: Path, codes: list, frequency: list[float], group: str = "") -> None:
+        plane = zarr.open_group(component / "data.zarr", mode="a").require_group(group) if group else zarr.open_group(component / "data.zarr", mode="a")
+        plane.create_array("r2_pred", data=np.array(codes, dtype=np.uint8), chunks=(2,) * np.ndim(codes),
+                           fill_value=imputation.R2_NONE, overwrite=True)
+        plane.create_array("eaf_reference", data=np.array(frequency, dtype=np.float32), overwrite=True)
 
     @staticmethod
     def clumps(component: Path, offsets: list[int], variants: list[int], lead: list[int]) -> None:
@@ -2223,6 +2232,10 @@ class SilhouetteTest(TempDirCase):
             self.assertEqual(len(held), silhouettes.N_BINS)
             found[analysis] = {i: v for i, v in enumerate(held) if v}
         return found
+
+
+class SilhouetteTest(BuiltStoreCase):
+    """Manhattan silhouettes, read from a built Store's Top Hits and carried by the Catalog (#424)."""
 
     def test_each_slice_holds_its_strongest_association_from_both_components(self) -> None:
         self.store()
@@ -2350,7 +2363,7 @@ class SilhouetteTest(TempDirCase):
         self.clumps(store, [0, 1, 1, 2], [1, 5], [2, -2])
         whole = (store / "analyses.tsv").read_text()
         (store / "analyses.tsv").write_text(whole.rstrip("\n").rpartition("\t")[0] + "\n", encoding="utf-8")
-        self.assertIn("OGS-00001: failed", self.make()[1])
+        self.assertIn("OGS-00001: silhouettes failed", self.make()[1])
         (store / "analyses.tsv").write_text(whole, encoding="utf-8")
         (store / "variant_position.npy").unlink()
         self.assertEqual(self.make()[0], 1)
@@ -2374,7 +2387,7 @@ class SilhouetteTest(TempDirCase):
         np.savez_compressed(path, **parts)
         self.build()
         self.assertEqual(self.rows(), {})
-        self.assertNotIn("up to date", self.make()[1])
+        self.assertNotIn("silhouettes up to date", self.make()[1])
 
     def test_an_unrelated_file_is_refused(self) -> None:
         unrelated = io.BytesIO()
@@ -2392,6 +2405,115 @@ class SilhouetteTest(TempDirCase):
         self.make()
         self.build()
         self.assertEqual(len(self.rows()), 3)
+
+
+class ImputationTest(BuiltStoreCase):
+    """`r2_pred` by the panel's minor allele frequency, read from a built Store and carried by the Catalog (#424)."""
+
+    QUALITY = "SELECT id, maf_from, maf_to, n, r2_mean, r2_p5, r2_p25, r2_p50, r2_p75, r2_p95 FROM imputation_quality ORDER BY 1, 2"
+
+    def imputed(self, *counts: int) -> None:
+        path = self.root / "OGS-00001" / "store.opengwasdb" / "analyses.tsv"
+        rows = list(csv.DictReader(io.StringIO(path.read_text()), delimiter="\t"))
+        for row in rows:
+            row["completion_n_imputed_total"] = str(counts[int(row["analysis_index"])])
+        text = io.StringIO()
+        writer = csv.DictWriter(text, rows[0].keys(), delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+        path.write_text(text.getvalue(), encoding="utf-8")
+
+    def test_a_hybrids_scores_are_summarised_by_the_minor_allele_of_its_panel(self) -> None:
+        self.store()
+        self.assertEqual(self.make()[0], 0)
+        self.build()
+        # A1's one imputed association: a panel frequency of 0.995, so 0.005 for the minor allele.
+        expected = [("OGS-00001:A1", 0.005, 0.01, 1, *[0.5] * 6)]
+        self.assertEqual(query(self.root, self.QUALITY), expected)
+        # A large plane is read by processes, to the same end.
+        imputation.path_of(self.root, "OGS-00001").unlink()
+        with mock.patch.object(make_silhouettes, "LARGE_PLANE", 0):
+            self.make("--workers", "2")
+        self.build()
+        self.assertEqual(query(self.root, self.QUALITY), expected)
+
+    def test_a_ragged_stores_scores_follow_its_offsets(self) -> None:
+        store = self.store(primary_layout="ragged")
+        group = zarr.open_group(store / "data.zarr", mode="a")["ragged"]
+        group.create_array("variant_index", data=np.array([0, 1, 2, 3, 0], dtype=np.int32), chunks=(2,))
+        none = imputation.R2_NONE
+        self.scores(store, [254, none, 1, 127, 254], [0.3, 0.3, 0.25, 0.0005], "ragged")
+        self.imputed(3, 0, 1)
+        for variants in ([0, 1, 1, 3, 0], [-1, 1, 2, 3, 0], [0, 1, 2, 4, 0]):
+            group["variant_index"][:] = variants
+            for band in (make_silhouettes.BAND_ROWS, 2):  # the first is out of order within a band of 2, and then across two
+                with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
+                    self.assertIn("out of order, or not on its axis", self.make("--force")[1])
+        group["variant_index"][:] = [0, 1, 2, 3, 0]
+        for band in (make_silhouettes.BAND_ROWS, 2):
+            with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
+                self.make("--force")
+            self.build()
+            self.assertEqual(query(self.root, self.QUALITY), [
+                ("OGS-00001:A1", 0.0, 0.001, 1, *[0.5] * 6),
+                ("OGS-00001:A1", 0.2, 0.5, 2, 0.502, 0.0039, 0.0039, 0.0039, 1.0, 1.0),
+                ("OGS-00001:A3", 0.2, 0.5, 1, *[1.0] * 6)])
+
+    def test_scores_that_do_not_fit_the_store_are_refused_and_leave_its_silhouettes(self) -> None:
+        store, none = self.store(), imputation.R2_NONE
+        for codes, frequency, fault in (
+                ([[none] * 3] * 3, [0.3, 0.3, 0.3], "completion_n_imputed_total"),
+                ([[127, none, none], [none] * 3, [none] * 3], [np.nan, 0.3, 0.3], "no panel frequency"),
+                ([[127, none, none], [none] * 3, [none] * 3], [0, 0.3, 0.3], "no panel frequency"),
+                ([[0, none, none], [none] * 3, [none] * 3], [0.3, 0.3, 0.3], "a score of 0"),
+                ([[127, none, none], [none] * 3], [0.3, 0.3, 0.3], "its r2_pred is")):
+            with self.subTest(fault):
+                self.scores(store / "dense", codes, frequency)
+                code, said = self.make("--force")
+                self.assertEqual((code, fault in said, "silhouettes read for 3" in said), (1, True, True))
+        shutil.rmtree(store / "dense" / "data.zarr" / "r2_pred")
+        self.assertIn("no r2_pred", self.make()[1])
+        self.build()
+        self.assertEqual((query(self.root, self.QUALITY), len(self.rows())), ([], 3))
+
+    def test_a_store_with_nothing_imputed_has_no_file(self) -> None:
+        self.store()
+        self.imputed(0, 0, 0)
+        code, said = self.make()
+        self.assertEqual((code, "nothing was imputed" in said), (0, True))
+        self.assertFalse(imputation.path_of(self.root, "OGS-00001").exists())
+
+    def test_summaries_are_the_store_on_disks_and_a_damaged_file_refuses_the_build(self) -> None:
+        store = self.store()
+        self.make()
+        first = self.build().version
+        path = imputation.path_of(self.root, "OGS-00001")
+        whole = path.read_bytes()
+        array = io.BytesIO()
+        np.save(array, np.zeros(3))
+        for damaged in (whole[:200], array.getvalue()):
+            path.write_bytes(damaged)
+            with self.assertRaisesRegex(CatalogError, "not an imputation file"):
+                self.build()
+        path.unlink()
+        self.assertNotEqual(self.build().version, first)
+        path.write_bytes(whole)
+        self.assertEqual(self.build().version, first)
+        (store / "analyses.tsv").write_text((store / "analyses.tsv").read_text() + "\n", encoding="utf-8")
+        self.build()
+        self.assertEqual(query(self.root, self.QUALITY), [])
+
+    def test_bands_start_at_their_edge_and_take_either_allele(self) -> None:
+        frequency = np.array([0, 0.0005, 0.001, 0.999, 0.02, 0.5, 0.9, 1, np.nan, 1.5])
+        self.assertEqual(imputation.band_of(frequency).tolist(), [9, 0, 1, 1, 5, 8, 7, 9, 9, 9])
+
+    def test_a_percentile_is_the_least_score_that_share_do_not_pass(self) -> None:
+        counts = np.zeros((1, imputation.N_BANDS, imputation.R2_NONE), dtype=np.int64)
+        counts[0, 3, 1:101] = 1
+        found = imputation.summarise(["A1"], counts)
+        self.assertEqual(found.percentiles[0, 3].tolist(), [5, 25, 50, 75, 95])
+        self.assertAlmostEqual(found.mean[0, 3], 50.5 / 254)
+        self.assertEqual((found.n[0].tolist().count(0), found.mean[0, 0]), (8, 0))
 
 
 class ToleratedLegacyIdTest(TempDirCase):

@@ -15,9 +15,10 @@ import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
-from analysis_catalog import BUILDER_VERSION, silhouettes
+from analysis_catalog import BUILDER_VERSION, imputation, silhouettes
 from analysis_catalog.columns import (
-    ANALYSIS_COLUMNS, COUNT_DIMENSIONS, DDL, EXCLUSIONS_COLUMNS, INDEXES, LD_RESOURCES_COLUMNS, SEARCH, STORE_COLUMNS, quoted,
+    ANALYSIS_COLUMNS, COUNT_DIMENSIONS, DDL, EXCLUSIONS_COLUMNS, IMPUTATION_COLUMNS, INDEXES, LD_RESOURCES_COLUMNS, SEARCH,
+    STORE_COLUMNS, quoted,
 )
 from analysis_catalog.policy import LISTED, PLACEHOLDER, POLICY, REFUSED, Decision, RefusedRow
 
@@ -29,6 +30,10 @@ ANALYSES_TSV = "analyses.tsv.gz"
 PAGE_SIZE = 32768
 
 
+#: What is read from a built Store beforehand, by `pixi run silhouettes` (#424).
+Drawing = silhouettes.Silhouettes | imputation.Imputation
+
+
 def write_database(
     path: Path,
     decisions: Iterable[Decision],
@@ -37,14 +42,14 @@ def write_database(
     built_at: str,
     registry_commit: str | None,
     ld_rows: Iterable[Mapping],
-    drawn: Mapping[str, tuple[str | None, silhouettes.Silhouettes]] | None = None,
+    drawn: Mapping[str, tuple[str | None, Drawing]] | None = None,
 ) -> tuple[Decision, ...]:
     """Write the database, taking `decisions` one at a time, and return the final ones.
 
     Each Store's rows are inserted as its decision arrives, so no more than one
     Store's manifest is held. A Store whose rows turn out to hold a value the
     columns cannot store is rolled back whole and recorded as refused. `drawn` is each
-    Store's silhouettes with the release they were read from (#424).
+    Store's silhouettes and imputation summaries (`build.drawings_of`) with the release they were read from (#424).
     """
     connection = sqlite3.connect(path, isolation_level=None)
     try:
@@ -61,8 +66,12 @@ def write_database(
         # caller refuses the build on an invalid record. Each value is the registry's own typed value,
         # `None` as NULL (#537).
         _insert(connection, "ld_resources", LD_RESOURCES_COLUMNS, [tuple(row[column] for column in LD_RESOURCES_COLUMNS) for row in ld_rows])
-        for store_id, (release_id, found) in (drawn or {}).items():
-            _write_silhouettes(connection, store_id, release_id, found)
+        for name, (release_id, found) in (drawn or {}).items():
+            store_id = name.partition("/")[2]
+            if isinstance(found, imputation.Imputation):
+                _write_imputation(connection, store_id, release_id, found)
+            else:
+                _write_silhouettes(connection, store_id, release_id, found)
         _derive(connection)
         connection.executemany(
             "INSERT INTO selection (store_id, decision, reason) VALUES (?, ?, ?)",
@@ -121,6 +130,18 @@ def _write_silhouettes(
         "INSERT INTO silhouettes (id, bins, leads) SELECT a.id, ?, ? FROM analyses a JOIN stores s USING (store_id) "
         "WHERE a.id = ? AND (s.release_id IS NULL OR s.release_id = ?)",
         ((bins, leads, f"{store_id}:{analysis_id}", release_id) for analysis_id, bins, leads in found.rows()),
+    )
+
+
+def _write_imputation(
+    connection: sqlite3.Connection, store_id: str, release_id: str | None, found: imputation.Imputation
+) -> None:
+    """A Store's imputation summaries, under the same conditions as its silhouettes."""
+    places = ", ".join("?" * (len(IMPUTATION_COLUMNS) - 1))
+    connection.executemany(
+        f"INSERT INTO imputation_quality SELECT a.id, {places} FROM analyses a JOIN stores s USING (store_id) "
+        "WHERE a.id = ? AND (s.release_id IS NULL OR s.release_id = ?)",
+        ((*values, f"{store_id}:{analysis_id}", release_id) for analysis_id, *values in found.rows()),
     )
 
 

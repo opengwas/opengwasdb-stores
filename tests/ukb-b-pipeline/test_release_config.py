@@ -109,7 +109,10 @@ class FullReleaseConfigTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.config = load_release_config(FULL_CONFIG, REPO_ROOT)
         cls.table, cls.manifest = load_frozen_connectors(cls.config.inventory_provenance_path)
-        cls.accepted = read_tsv(ACCEPTED_ANALYSES)
+        # What this config rendered: the Store's rows, less those an Increment added (#647).
+        added = {row["analysis_id"] for table in ACCEPTED_ANALYSES.parent.glob("increments/*/analyses.tsv")
+                 for row in read_tsv(table)}
+        cls.accepted = [row for row in read_tsv(ACCEPTED_ANALYSES) if row["analysis_id"] not in added]
 
     def test_the_selection_selects_the_frozen_membership(self) -> None:
         selected = select(self.table, self.config.selection)

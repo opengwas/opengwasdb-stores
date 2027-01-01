@@ -230,7 +230,7 @@ generate-candidate = { cmd = "python3 -m manifest_generation.generate_candidate"
 # It also renders the summary report (#325), which needs Quarto and R beside
 # the builder, so the task runs in `dev` whichever environment is default.
 catalog = { cmd = "python3 -m analysis_catalog", default-environment = "dev" }
-# The Manhattan silhouettes the catalog carries, from each built Store's Top Hits (#424). Run before `catalog`.
+# What the catalog draws from each built Store: Manhattan silhouettes and imputation quality (#424). Run before `catalog`.
 silhouettes = { cmd = "python3 -m analysis_catalog.make_silhouettes", default-environment = "dev" }
 
 # Read-only Store Audit (stores #372, epic #371). Reconciles a built Hybrid

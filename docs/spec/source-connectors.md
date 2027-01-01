@@ -912,10 +912,17 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   lineage, and comment lines are not copied. A probe's lineage is the chromosome file set it came from. A probe
   in two files, a file that is not SPARSE_FILE_TYPE_3 and one its own counts do not fill
   are refused. An existing output is never rewritten, and a refused join leaves none.
+- **`published_values`** puts a study's published betas and SEs into its GRCh38 per-chromosome
+  file sets, before `acquire`. A BESD file SMR made from text has SEs worked out from the P
+  values, which are too large for strong associations where the P came from a t-test, so a
+  file set is compared with its source first. The published GRCh37 table is lifted here, and
+  an association with no published match at its position and alleles is left out and
+  counted. It also writes each probe's published sample size.
 - **`source_metadata_adapter`** writes the Source Metadata Table from the `.epi`, one row
   per Ensembl gene. The Analysis id is the probe as the file spells it, with any version;
-  the target gene is unversioned; the label is the `.epi`'s gene symbol. The sample size,
-  tissue and publication are the operator's statements, the same on every row.
+  the target gene is unversioned; the label is the `.epi`'s gene symbol. The tissue and
+  publication are the operator's statements, the same on every row. So is the sample size,
+  unless `--sample-size-table` gives each probe its published one.
 - **`indel_references`** writes the table `build-ragged-besd --indel-references` reads
   (opengwasdb ADR 0129). A BESD file does not say which allele of an indel is the
   reference, so each indel is read both ways on GRCh38. The reading kept is the one that is
@@ -923,7 +930,7 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   matches the `.esi`'s. An indel is left out where neither settles it, where the two
   disagree, where the chosen variant's panel frequency is more than 0.2 away, and where only
   the genome sequence would settle it. It is also left out where the chosen reference allele
-  is not GRCh37's own sequence. The counts are in `<table>.provenance.yaml`.
+  is not the source build's own sequence. A GRCh38 file set is read with `--source-build GRCh38`, with no lift. The counts are in `<table>.provenance.yaml`.
 
 ## Selection
 
