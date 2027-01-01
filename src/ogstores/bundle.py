@@ -1982,7 +1982,7 @@ CANDIDATE_OBSERVED: frozenset[str] = frozenset({
 })
 #: What only a record about a built Store carries at its top level.
 _BUILT_STORE_BLOCKS: tuple[str, ...] = (
-    "acceptance", "completion_state", "corrections", "increments", "post_additions", "recompletion", "rewrite",
+    "completion_state", "corrections", "increments", "post_additions", "recompletion", "replaced", "rewrite",
 )
 
 
@@ -1992,11 +1992,16 @@ def is_candidate_record(record: Mapping[str, Any]) -> bool:
     A candidate's `status` can be `passed` too: it is the verdict on the
     evidence. Only the shape a generator emits counts: its module as the
     `validator`, without a version, and every `CANDIDATE_OBSERVED`
-    measurement present and null, with nothing else measured. A record that
-    states anything about a Store is never taken for a candidate's.
+    measurement present and null, with nothing else measured. Its `acceptance`
+    block, when it has one, names only the declared completion reference;
+    `register` writes a dated one. A record that states anything about a Store
+    is never taken for a candidate's.
     """
     validator, observed, checks = (record.get(k) for k in ("validator", "observed", "checks"))
-    if not (isinstance(validator, Mapping) and isinstance(observed, Mapping)):
+    acceptance = record.get("acceptance", {})
+    if not (isinstance(validator, Mapping) and isinstance(observed, Mapping) and isinstance(acceptance, Mapping)):
+        return False
+    if not set(acceptance) <= {"completion_reference"}:
         return False
     name = validator.get("name")
     return (isinstance(name, str) and name.startswith("manifest_generation.") and validator.get("version") is None

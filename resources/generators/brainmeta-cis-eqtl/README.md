@@ -54,12 +54,17 @@ record accounts for all 14,758,272 others:
 
 ## Standard errors of strong signals
 
-Some BESD files have standard errors that are too large at high |z|. These do not: against the same SNP's
-error in genes where it has no effect, the error falls with the variance explained as a
-regression's does, usually within 2% (ten chromosomes checked). The exception is GRCh37
-chr17:43-45.5 Mb, the 17q21.31 inversion, where about 37,000 strong associations have errors
-larger than that, and a few thousand near HLA on chromosome 6. The cause is not known and it
-is in the source files. Treat fine-mapping there with care.
+Some BESD files have standard errors that are too large at high |z|. These do not, on ten
+chromosomes checked (1, 2, 3, 6, 11, 12, 17, 19, 21 and 22). The check compares a strong
+signal's error with the same SNP's error in genes where it has no effect. For SNPs with a high
+effective sample size, the median error in each band of variance explained is close to what a
+regression gives, mostly within 2%. The file does not show how the authors computed the errors.
+
+Among associations that explain more than 30% of the variance, those with an error at least 12%
+above that expectation number 36,919 on chromosome 17 and 2,897 on chromosome 6. Nearly all
+the first are in the 17q21.31 inversion (GRCh37 43 to 45.5 Mb), and at least half the second
+are near HLA. The cause is not known, and the values
+are the source's own. Treat fine-mapping there with care.
 
 ## Engine
 

@@ -484,11 +484,12 @@ class TestRegisterRefusesAServedIdentity(Fixture):
                 "checks": {"schema": "passed"}, **blocks}
 
     def test_a_generated_candidates_passing_record_served_nothing(self) -> None:
-        for status in ("passed", "passed_with_warnings"):
-            with self.subTest(status=status):
+        for blocks in ({}, {"status": "passed_with_warnings"},
+                       {"acceptance": {"completion_reference": {"blocks_completion": False}}}):
+            with self.subTest(blocks=blocks):
                 self.setUp()
                 b = self.staged()
-                registered(b, **self.generated(status=status))
+                registered(b, **self.generated(**blocks))
                 self.assertEqual(self.register(b)["observed"]["release_id"], "OGS-00042")
 
     def test_a_record_that_states_a_store_is_never_a_candidates(self) -> None:
@@ -498,6 +499,8 @@ class TestRegisterRefusesAServedIdentity(Fixture):
                        {"checks": {"store": "passed"}},
                        {"validator": {"name": "opengwasdb validate", "version": None}},
                        {"completion_state": "reference_completed"},
+                       {"acceptance": {"recorded_at": "2026-12-01T00:00:00Z", "commit": "abc"}},
+                       {"replaced": {"archive": "replaced/20261201T000000Z"}},
                        {"rewrite": {"release_id": "OGS-00042"}},
                        {"increments": [{"release_id": "OGS-00042"}]},
                        {"post_additions": [{"release_id": "OGS-00042"}]}):
