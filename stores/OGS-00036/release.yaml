@@ -43,9 +43,10 @@ notes: 'The cohort is Finnish. Assigned Ancestry and the LD panel are European, 
 
 
   2027-01-01: accepted by the owner, built with opengwasdb 0.57.2 and validated. The Store holds all
-  80,388,299 rows the region filter kept. Validation warns that the orientation of effect allele frequency
-  is unverified in the analyses it names, because fewer than 500 of their kept variants overlap its
-  reference; it was checked on the full file of each study before filtering, and all 469 passed.
+  80,388,299 rows the region filter kept. Validation warns for 387 analyses that
+  the orientation of effect allele frequency is unverified, because fewer than 500 of their variants fall
+  in the 20,000-site sample of the Store that it compares them with. All 469 passed the separate check
+  against the ancestry reference, made on the filtered files.
 
 
   Evidence: frozen Source Inventory gwas-catalog-ssf-qin-2022-2027-01-01 (sha256 24778a2fde9ab687fc54eb012f9ce3fb69a86a630b067109de5f67480c5b54dc);

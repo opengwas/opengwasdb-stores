@@ -269,9 +269,13 @@ class PlainSsfToGrch38(unittest.TestCase):
             self.convert([("1", 31, "R", "D", "0.5", "0.1", "0.1", "0.01", "rs2", "500")], max_coded=1.0)
         self.assertEqual(list(self.out.iterdir()), [])
 
+    def test_a_conversion_made_before_that_wrote_nothing_is_refused_too(self) -> None:
+        with self.assertRaisesRegex(converter.ConversionError, "none of the 2 rows could be written"):
+            converter._hold_to(1.0, 2, 0, 2, {converter.NEITHER_REFERENCE: 1, converter.CODED_ALLELES: 1}, 1.0)
+
     def test_a_coded_limit_met_exactly_is_allowed_and_one_that_is_no_fraction_is_refused(self) -> None:
         converter._hold_to(0.0, 100, 0, 29, {converter.CODED_ALLELES: 29}, 0.29)
-        for limit in ("nan", "inf", "1", "-0.1"):
+        for limit in ("nan", "inf", "1.1", "-0.1"):
             with self.subTest(limit), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 converter.main(["--out-dir", "o", "--grch37", "a", "--grch38", "b", "--chain", "c",
                                 f"--max-coded-alleles={limit}", "x.tsv.gz"])
