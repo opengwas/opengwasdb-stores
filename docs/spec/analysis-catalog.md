@@ -330,14 +330,15 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   Build internals
   (`source_file`, checksums, `inclusion_reason`, `exclude_from_build`,
   `analysis_index`) are not carried.
-- **`silhouettes`** (#424): `id`, `bins`: an Analysis's Manhattan silhouette, one
-  byte for each 6 Mb slice of chromosomes 1 to 22 and X (GRCh38), zlib-compressed.
+- **`silhouettes`** (#424): `id`, `bins`, `leads`: an Analysis's Manhattan silhouette, one
+  byte for each 6 Mb slice of chromosomes 1 to 22 and X (GRCh38), each column zlib-compressed.
   `catalog_meta`'s `silhouette_layout` (JSON) gives the slices of each chromosome
-  and how a byte maps to a height (`analysis_catalog.silhouettes`). A byte is the
+  and how a byte maps to a height (`analysis_catalog.silhouettes`). A byte of `bins` is the
   strongest association in its slice, observed or imputed; 0 is none at
-  P ≤ 5e-4, or none held there. A table of its own, as the Data API returns each
+  P ≤ 5e-4, or none held there. A byte of `leads` is how many Clump Leads (P ≤ 5e-8, observed
+  only) lie there, 255 for more; the command refuses a Store where an Analysis's do not total its `n_loci_5e8`. A table of its own, as the Data API returns each
   `listed_analyses` row whole. The builder opens no Store: `pixi run silhouettes`
-  reads each built Store's loosest Top-Hit tier into
+  reads each built Store's loosest Top-Hit tier, and the Clumps of its strictest, into
   `<artifact-root>/catalog/silhouettes/<store_id>.npz`, and a file is used only
   while the Store's `manifest.json` and `analyses.tsv` are the ones it was read
   with and its `release_id` the registered one. Without one the Store's Analyses have no row,

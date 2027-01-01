@@ -10,6 +10,9 @@ A slice is `BIN_BP` of one chromosome, never of two. Its byte is the height to d
 not flatten the rest. 0 means no association there reached P = `THRESHOLD`, or that the Store holds none
 there: the two are not told apart. Observed and imputed associations both count.
 
+`leads` counts the Clump Leads in each slice, at P = `LEAD_THRESHOLD`. They are observed variants only, so a
+slice can reach that height and have none.
+
 A file is used only while the Store's `manifest.json` and `analyses.tsv` are the ones it was read with
 (`current`): rebuilding a Top-Hit Index in place rewrites the hit counts of the second and not the first.
 """
@@ -30,6 +33,7 @@ import numpy as np
 #: Beside `versions/` under `<artifact-root>/catalog`.
 DIRNAME = "silhouettes"
 THRESHOLD = 5e-4
+LEAD_THRESHOLD = 5e-8
 BIN_BP = 6_000_000
 STEPS = 6
 LINEAR_TO = 10.0
@@ -48,7 +52,8 @@ N_BINS = sum(BINS_OF.values())
 def layout() -> str:
     """What a reader needs to draw a row, as JSON: the Catalog's `catalog_meta.silhouette_layout`."""
     return json.dumps({"bin_bp": BIN_BP, "chromosomes": list(BINS_OF.items()), "steps": STEPS,
-                       "linear_to": LINEAR_TO, "threshold": THRESHOLD, "assembly": ASSEMBLY})
+                       "linear_to": LINEAR_TO, "threshold": THRESHOLD,
+                       "lead_threshold": LEAD_THRESHOLD, "assembly": ASSEMBLY})
 
 
 def height(log10_p: np.ndarray) -> np.ndarray:
@@ -72,10 +77,11 @@ class Silhouettes:
 
     analysis_ids: list[str]
     bins: np.ndarray
+    leads: np.ndarray
 
-    def rows(self) -> Iterator[tuple[str, bytes]]:
-        for analysis_id, row in zip(self.analysis_ids, self.bins):
-            yield analysis_id, zlib.compress(row.tobytes(), 9)
+    def rows(self) -> Iterator[tuple[str, bytes, bytes]]:
+        for analysis_id, bins, leads in zip(self.analysis_ids, self.bins, self.leads):
+            yield analysis_id, zlib.compress(bins.tobytes(), 9), zlib.compress(leads.tobytes(), 9)
 
 
 def path_of(artifact_root: Path | str, store_id: str) -> Path:
@@ -85,7 +91,8 @@ def path_of(artifact_root: Path | str, store_id: str) -> Path:
 def to_bytes(silhouettes: Silhouettes, manifest: bytes, analyses: bytes) -> bytes:
     buffer = io.BytesIO()
     np.savez_compressed(buffer, layout=np.array(layout()), store=np.array(store_digest(manifest, analyses)),
-                        analysis_ids=np.array(silhouettes.analysis_ids, dtype=str), bins=silhouettes.bins)
+                        analysis_ids=np.array(silhouettes.analysis_ids, dtype=str), bins=silhouettes.bins,
+                        leads=silhouettes.leads)
     return buffer.getvalue()
 
 
@@ -100,11 +107,12 @@ def current(content: bytes | None, manifest: bytes | None, analyses: bytes | Non
         with np.load(io.BytesIO(content), allow_pickle=False) as held:
             if str(held["layout"]) != layout() or str(held["store"]) != store_digest(manifest, analyses):
                 return None
-            found = Silhouettes(held["analysis_ids"].tolist(), held["bins"])
+            found = Silhouettes(held["analysis_ids"].tolist(), held["bins"], held["leads"])
     except (OSError, KeyError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
         raise ValueError(f"not a silhouettes file: {exc}") from exc
-    if found.bins.dtype != np.uint8 or found.bins.shape != (len(found.analysis_ids), N_BINS):
-        raise ValueError(f"its bins are {found.bins.dtype} {found.bins.shape}, not {N_BINS} bytes per Analysis")
+    for name, held in (("bins", found.bins), ("leads", found.leads)):
+        if held.dtype != np.uint8 or held.shape != (len(found.analysis_ids), N_BINS):
+            raise ValueError(f"its {name} are {held.dtype} {held.shape}, not {N_BINS} bytes per Analysis")
     return found
 
 

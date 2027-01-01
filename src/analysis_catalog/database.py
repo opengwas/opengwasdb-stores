@@ -110,9 +110,9 @@ def _write_silhouettes(
 ) -> None:
     """A Store's silhouettes, for the Analyses the Catalog has; none when its path holds another release (#627)."""
     connection.executemany(
-        "INSERT INTO silhouettes (id, bins) SELECT a.id, ? FROM analyses a JOIN stores s USING (store_id) "
+        "INSERT INTO silhouettes (id, bins, leads) SELECT a.id, ?, ? FROM analyses a JOIN stores s USING (store_id) "
         "WHERE a.id = ? AND (s.release_id IS NULL OR s.release_id = ?)",
-        ((bins, f"{store_id}:{analysis_id}", release_id) for analysis_id, bins in found.rows()),
+        ((bins, leads, f"{store_id}:{analysis_id}", release_id) for analysis_id, bins, leads in found.rows()),
     )
 
 

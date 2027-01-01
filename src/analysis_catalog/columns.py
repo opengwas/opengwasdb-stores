@@ -210,10 +210,10 @@ DDL: tuple[str, ...] = (
     # Few rows, clustered by id in the table's own b-tree: a lookup by `ld_id` reads
     # the table alone, with no separate key index to fetch (ADR 0041).
     _create("ld_resources", LD_RESOURCES_COLUMNS, " WITHOUT ROWID"),
-    # Apart from `analyses`, whose rows the Data API returns whole: a zlib-compressed byte per slice of the
-    # genome, drawn as `catalog_meta.silhouette_layout` says (`analysis_catalog.silhouettes`, #424).
-    _create("silhouettes", {"id": "TEXT PRIMARY KEY REFERENCES analyses(id)", "bins": "BLOB NOT NULL"},
-            " WITHOUT ROWID"),
+    # Apart from `analyses`, whose rows the Data API returns whole: two zlib-compressed bytes per slice of the
+    # genome, its height and its Clump Leads, drawn as `catalog_meta.silhouette_layout` says (`analysis_catalog.silhouettes`, #424).
+    _create("silhouettes", {"id": "TEXT PRIMARY KEY REFERENCES analyses(id)", "bins": "BLOB NOT NULL",
+                            "leads": "BLOB NOT NULL"}, " WITHOUT ROWID"),
     _create("selection", {
         "store_id": "TEXT PRIMARY KEY",
         "decision": "TEXT NOT NULL CHECK (decision IN ('listed', 'placeholder', 'excluded', 'refused'))",

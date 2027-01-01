@@ -1943,15 +1943,16 @@ class SilhouetteTest(TempDirCase):
     """Manhattan silhouettes, read from a built Store's Top Hits and carried by the Catalog (#424)."""
 
     ROWS = "SELECT id, bins FROM silhouettes ORDER BY id"
+    LEADS = "SELECT id, leads FROM silhouettes ORDER BY id"
 
     def store(self, **manifest: Any) -> Path:
         """A built Hybrid with a Dense component: its overflow and its panel rows interleave on one axis."""
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
         store = write_store_analyses(
             # Not in the order of `analysis_index`, which alone places a row.
-            self.root, "OGS-00001", [{"analysis_id": a, "analysis_index": i, "n_hits_5e4": n}
-                                     for i, a, n in ((2, "A3", 2), (0, "A1", 4), (1, "A2", 0))],
-            columns=("analysis_index", "n_hits_5e4")).parent
+            self.root, "OGS-00001", [{"analysis_id": a, "analysis_index": i, "n_hits_5e4": n, "n_loci_5e8": loci}
+                                     for i, a, n, loci in ((2, "A3", 2, ""), (0, "A1", 4, 2), (1, "A2", 0, 0))],
+            columns=("analysis_index", "n_loci_5e8", "n_hits_5e4")).parent
         (store / "manifest.json").write_text(json.dumps({
             "release_id": "OGS-00001", "primary_layout": "hybrid", "association_coverage": "gwas",
             "reference_assembly": "GRCh38", "format_version": "0.4.0", **manifest}), encoding="utf-8")
@@ -1959,15 +1960,26 @@ class SilhouetteTest(TempDirCase):
         np.save(store / "variant_position.npy", np.array([1, 6_000_000, 6_000_001, 5, 7, 9], dtype=np.uint32))
         np.save(store / "variant_position_chromosomes.npy", np.array([b"1", b"2", b"X", b"Y"]))
         np.save(store / "variant_position_chromosome_offsets.npy", np.array([0, 3, 4, 5, 6]))
-        self.tier(store, [0, 2, 2, 3], [0, 1, 5], [-4.0, 5.0, 30.0])
+        self.tier(store, [0, 2, 2, 3], [0, 1, 5], [-4.0, 5.6, 30.0])
         (store / "dense").mkdir()
         np.save(store / "dense" / "dense_to_shared.npy", np.array([2, 3, 4]))
         self.tier(store / "dense", [0, 2, 2, 3], [0, 2, 1], [6.0, 60.0, -3.6])
+        # The strict tier: A1's rows are X's and chromosome 1's second slice in the Dense Component, then one
+        # in the overflow that leads itself, as its third row. A3 is not clumped.
+        self.clumps(store / "dense", [0, 2, 2, 2], [0, 2], [2, 1])
+        self.clumps(store, [0, 1, 1, 2], [1, 5], [2, -2])
         return store
 
     @staticmethod
+    def clumps(component: Path, offsets: list[int], variants: list[int], lead: list[int]) -> None:
+        group = zarr.open_group(component / "data.zarr", mode="a").create_group("top_hits/p_5e_08", overwrite=True)
+        group.create_array("analysis_offsets", data=np.array(offsets, dtype=np.uint64))
+        group.create_array("variant_index", data=np.array(variants, dtype=np.uint32))
+        group.create_array("clumps/default/lead", data=np.array(lead, dtype=np.int32))
+
+    @staticmethod
     def tier(component: Path, offsets: list[int], variants: list[int], z: list[float]) -> None:
-        group = zarr.open_group(component / "data.zarr", mode="w").create_group("top_hits/p_5e_04")
+        group = zarr.open_group(component / "data.zarr", mode="a").create_group("top_hits/p_5e_04", overwrite=True)
         for name, values in (("analysis_offsets", np.array(offsets, dtype=np.uint64)),
                              ("variant_index", np.array(variants, dtype=np.uint32)),
                              ("z", np.array(z, dtype=np.float32))):
@@ -1980,9 +1992,9 @@ class SilhouetteTest(TempDirCase):
                 ["--registry", str(self.registry), "--artifact-root", str(self.root), *args])
         return code, out.getvalue()
 
-    def rows(self) -> dict[str, dict[int, int]]:
+    def rows(self, sql: str = ROWS) -> dict[str, dict[int, int]]:
         found = {}
-        for analysis, blob in query(self.root, self.ROWS):
+        for analysis, blob in query(self.root, sql):
             held = zlib.decompress(blob)
             self.assertEqual(len(held), silhouettes.N_BINS)
             found[analysis] = {i: v for i, v in enumerate(held) if v}
@@ -1994,12 +2006,14 @@ class SilhouetteTest(TempDirCase):
         self.build()
         x = silhouettes.N_BINS - silhouettes.BINS_OF["X"]
         two = silhouettes.BINS_OF["1"]
-        # -log10 P of |z| 5, 6, 60 and 3.6: 6.242, 8.704, 783.8 and 3.498.
+        # -log10 P of |z| 5.6, 6, 60 and 3.6: 7.669, 8.704, 783.8 and 3.498.
         self.assertEqual(self.rows(), {
-            "OGS-00001:A1": {0: round(6.242 * 6), 1: round(8.704 * 6), x: round((10 + 10 * math.log10(78.38)) * 6)},
+            "OGS-00001:A1": {0: round(7.669 * 6), 1: round(8.704 * 6), x: round((10 + 10 * math.log10(78.38)) * 6)},
             "OGS-00001:A2": {},
             "OGS-00001:A3": {two: round(3.498 * 6)},
         })
+        # A1's leads: X's row in the Dense Component, and the overflow's, which follows the Dense rows.
+        self.assertEqual(self.rows(self.LEADS), {"OGS-00001:A1": {0: 1, x: 1}, "OGS-00001:A2": {}, "OGS-00001:A3": {}})
 
     def test_the_layout_says_how_to_draw_the_rows(self) -> None:
         self.build()
@@ -2060,6 +2074,13 @@ class SilhouetteTest(TempDirCase):
         self.assertIn("offsets do not count", self.make()[1])
         self.assertEqual(self.make("--store", str(self.root / "OGS-00001"))[0], 1)
         self.tier(store, [0, 2, 2, 3], [0, 1, 5], [-4.0, 5.0, 30.0])
+        self.tier(store, [0, 2, 2, 3], [0, 1, 5], [-4.0, 5.6, 30.0])
+        # Clumps that are not those `analyses.tsv` counts, then a lead where no Top Hit is as strong.
+        self.clumps(store, [0, 1, 1, 2], [1, 5], [0, -2])
+        self.assertIn("n_loci_5e8", self.make()[1])
+        self.clumps(store, [0, 1, 1, 2], [3, 5], [2, -2])
+        self.assertIn("no Top Hit does", self.make()[1])
+        self.clumps(store, [0, 1, 1, 2], [1, 5], [2, -2])
         whole = (store / "analyses.tsv").read_text()
         (store / "analyses.tsv").write_text(whole.rstrip("\n").rpartition("\t")[0] + "\n", encoding="utf-8")
         self.assertIn("OGS-00001: failed", self.make()[1])

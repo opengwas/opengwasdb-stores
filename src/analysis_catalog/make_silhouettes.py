@@ -4,8 +4,8 @@
 
 Writes `<artifact-root>/catalog/silhouettes/<store_id>.npz` (`analysis_catalog.silhouettes`) for every
 registered Store that has none for the release on disk, and leaves the others alone. Run it before
-`pixi run catalog`. It reads two arrays of the loosest Top-Hit tier, never the association planes, and
-writes nothing else. A Store that covers only cis regions has no silhouette: it would be one bar.
+`pixi run catalog`. It reads two arrays of the loosest Top-Hit tier and the clumps of the strictest, never
+the association planes, and writes nothing else. A Store that covers only cis regions has no silhouette: it would be one bar.
 """
 
 from __future__ import annotations
@@ -108,6 +108,42 @@ def strongest(store: Path, layout: str, hits: np.ndarray, workers: int) -> np.nd
     return found[:, :OFF]
 
 
+def clump_leads(store: Path, layout: str, loci: np.ndarray, found: np.ndarray) -> np.ndarray:
+    """How many Clump Leads each Analysis has in each slice. `loci` is how many each has, -1 where not clumped.
+
+    `found` is what `strongest` gave: a lead is a Top Hit, so its slice is at least that high.
+    """
+    n_analyses, bins = len(loci), variant_bins(store)
+    leads = np.zeros((n_analyses, OFF + 1), dtype=np.int64)
+    if not (loci > 0).any():
+        return leads[:, :OFF]
+    # A lead is the row that names itself, by its place among its Analysis's rows: those of a Hybrid's Dense
+    # Component, then those of its overflow (store-format §18.1).
+    before = np.zeros(n_analyses, dtype=np.int64)
+    for component, to_shared in reversed(list(_components(store, layout))):
+        tier = index_group(zarr.open_group(component / "data.zarr", mode="r"))[
+            threshold_key(silhouettes.LEAD_THRESHOLD)]
+        offsets = tier["analysis_offsets"][:].astype(np.int64)
+        lead = tier["clumps/default/lead"][:]
+        if len(offsets) != n_analyses + 1 or offsets[-1] != len(lead):
+            raise CatalogError(f"{component}: its clumps are not of its Top-Hit tier")
+        analysis = np.repeat(np.arange(n_analyses), np.diff(offsets))
+        rows = np.flatnonzero(lead == np.arange(len(lead)) - offsets[analysis] + before[analysis])
+        before += np.diff(offsets)
+        variant = tier["variant_index"][:][rows]
+        if to_shared is not None:
+            variant = to_shared[variant]
+        np.add.at(leads, (analysis[rows], bins[variant]), 1)
+    clumped = loci >= 0
+    leads[~clumped] = 0
+    if np.any(leads.sum(axis=1)[clumped] != loci[clumped]):
+        raise CatalogError(f"{store}: its Clump Leads are not the n_loci_5e8 of its analyses.tsv")
+    drawn = leads[:, :OFF]
+    if np.any(found[drawn > 0] < z_critical(silhouettes.LEAD_THRESHOLD) - 1e-4):
+        raise CatalogError(f"{store}: a Clump Lead lies where no Top Hit does")
+    return drawn
+
+
 def _metadata(store: Path) -> tuple[bytes, bytes]:
     return (store / "manifest.json").read_bytes(), (store / "analyses.tsv").read_bytes()
 
@@ -131,11 +167,14 @@ def read_store(store: Path, metadata: tuple[bytes, bytes], workers: int) -> silh
     rows = analysis_rows(metadata[1])
     hits = np.array([int(row["n_hits_5e4"] or "") for row in rows], dtype=np.int64)
     z = strongest(store, manifest["primary_layout"], hits, workers)
+    loci = np.array([int(row.get("n_loci_5e8") or -1) for row in rows], dtype=np.int64)
+    leads = clump_leads(store, manifest["primary_layout"], loci, z)
     log10_p = np.zeros(z.shape)
     log10_p[z > 0] = np.abs(log10_p_two_sided(z[z > 0]))
     if _metadata(store) != metadata:
         raise CatalogError(f"{store} was replaced while it was read; run this again")
-    return silhouettes.Silhouettes([row["analysis_id"] for row in rows], silhouettes.encode(log10_p))
+    return silhouettes.Silhouettes([row["analysis_id"] for row in rows], silhouettes.encode(log10_p),
+                                   np.minimum(leads, 255).astype(np.uint8))
 
 
 def _held(output: Path, store_id: str, metadata: tuple[bytes, bytes]) -> bool:
