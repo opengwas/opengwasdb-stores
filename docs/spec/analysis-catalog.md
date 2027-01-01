@@ -201,7 +201,7 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `effect_consistency_median_abs_delta`, `effect_consistency_median_delta`,
   `effect_consistency_n`): they are all present on a Store built since #510 and all
   absent on one built before, `format_version` does not move, and the catalog
-  carries none of them, nor the scan counts opengwasdb ADR 0124 added beside
+  carries the first two only (#424), none of the scan counts opengwasdb ADR 0124 added beside
   them; of that ADR's columns it carries `se_from_p_value` only, below. A Store that recorded `refused` fails `validate`
   (`effect_consistency.evidence`) and is never registered, so no catalog row
   says it. `p_value_test` is a bundle column, not a Store one, and is not served.
@@ -336,9 +336,24 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   fitted, where the fit failed a gate that says it is unsound, and where the sidecar's Assigned Ancestry is not
   the manifest's. For a listed or placeholder Store, rows in both places, or a table row whose Analysis or Store has gone or whose Assigned Ancestry has changed,
   refuses the build. The table is a version input, and uncommitted changes refuse it too.
+  `corrections` (#424) is the codes of what was corrected in the Analysis, space-separated
+  (`analysis_catalog.corrections`): the repair of its source file (`sidecars/source_repairs.tsv`), then the basis
+  of each published effect-scale correction, oldest first (the Validation Record's `effect_scale_corrections`). A
+  row an Increment published after a correction is its own, so that correction is not listed for it, nor does it
+  give its `effect_scale_note` (`ogstores.bundle.governing_rescales`). A
+  reviewed table under `corrections/` is not read, as it may not be published yet. `lifted_from` is `GRCh37` where
+  the source gave its positions on that build, by the manifest's `source_assembly`, else its `source_genome_build`, or a row of
+  `sidecars/source_lifts.tsv`. `NULL` in either says that none is recorded, not that the source had no fault.
+  `eaf_orientation`, `effect_consistency`, `effect_consistency_reason` and `completion_median_pearson_r` are the
+  built Store's own (opengwasdb store-format §9.1, §9.2, §7a). `unverified` and `skipped` are checks that could not be
+  made, and are never to be shown as passes. The last is how well Reference Completion's model fits the observed
+  Z-scores it was fitted to, not its accuracy on variants it has not seen.
   Build internals
   (`source_file`, checksums, `inclusion_reason`, `exclude_from_build`,
   `analysis_index`) are not carried.
+- **`exclusions`** (#424): `store_id`, `reason`, `n_analyses`: how many Analyses each listed Store left out, by the
+  reason its `sidecars/exclusions.tsv` gives. Only Analyses the manifest excludes are counted. A Store with no such sidecar has no row, which does not say that it
+  left none out.
 - **`silhouettes`** (#424): `id`, `bins`, `leads`: an Analysis's Manhattan silhouette, one
   byte for each 6 Mb slice of chromosomes 1 to 22 and X (GRCh38), each column zlib-compressed.
   `catalog_meta`'s `silhouette_layout` (JSON) gives the slices of each chromosome

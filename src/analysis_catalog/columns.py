@@ -109,6 +109,15 @@ STORE_ANALYSIS_COLUMNS: dict[str, str] = {
     "effect_exposure": "TEXT",
     "effect_exposure_unit": "TEXT",
     "effect_derivation": "TEXT",
+    # The build's checks of the source (opengwasdb store-format 9.1, 9.2; #424): its frequencies against a
+    # reference's, which shows they are of the allele named, and its effect / SE against its own P values.
+    # `unverified` and `skipped` are checks that could not be made, never passes. NULL: built before the check.
+    "eaf_orientation": "TEXT",
+    "effect_consistency": "TEXT",
+    "effect_consistency_reason": "TEXT",
+    # How well Reference Completion's model fits the observed Z-scores it was fitted to, the median over LD
+    # blocks: not its accuracy on variants it has not seen.
+    "completion_median_pearson_r": "REAL",
 }
 
 # Release Manifest columns the built release decides, so its own analyses.tsv
@@ -132,6 +141,10 @@ DERIVED_COLUMNS: dict[str, str] = {
     # (`policy.effect_scale_notes`): "per SD, estimated from the study's SEs" for an Analysis whose latest
     # correction divided it by the SD its own SEs imply (`divide_sd`, #643); NULL otherwise.
     "effect_scale_note": "TEXT",
+    # The codes of what was corrected, space-separated, and `GRCh37` where the source's positions were converted
+    # from it (`analysis_catalog.corrections`, #424). NULL: none recorded.
+    "corrections": "TEXT",
+    "lifted_from": "TEXT CHECK (lifted_from IN ('GRCh37'))",
     # The licence's commercial use, from the licence tables (`ogstores.licences`, #647), and where `license`
     # came from: the Store's own cell, or the table where the cell is its collection's old blanket text.
     # NULL where no table describes the licence shown.
@@ -214,6 +227,10 @@ def _create(table: str, columns: dict[str, str], suffix: str = "") -> str:
     return f"CREATE TABLE {table} (\n    {body}\n){suffix}"
 
 
+EXCLUSIONS_COLUMNS: dict[str, str] = {
+    "store_id": "TEXT NOT NULL REFERENCES stores(store_id)", "reason": "TEXT NOT NULL", "n_analyses": "INTEGER NOT NULL",
+}
+
 DDL: tuple[str, ...] = (
     _create("stores", STORE_COLUMNS),
     _create("analyses", ANALYSIS_COLUMNS),
@@ -224,6 +241,8 @@ DDL: tuple[str, ...] = (
     # genome, its height and its Clump Leads, drawn as `catalog_meta.silhouette_layout` says (`analysis_catalog.silhouettes`, #424).
     _create("silhouettes", {"id": "TEXT PRIMARY KEY REFERENCES analyses(id)", "bins": "BLOB NOT NULL",
                             "leads": "BLOB NOT NULL"}, " WITHOUT ROWID"),
+    # The Analyses each listed Store left out, by reason (`analysis_catalog.corrections`, #424).
+    _create("exclusions", EXCLUSIONS_COLUMNS),
     _create("selection", {
         "store_id": "TEXT PRIMARY KEY",
         "decision": "TEXT NOT NULL CHECK (decision IN ('listed', 'placeholder', 'excluded', 'refused'))",
