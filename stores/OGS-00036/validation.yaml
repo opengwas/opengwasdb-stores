@@ -1,150 +1,953 @@
-status: passed
-validated_at: '2027-01-01T19:26:48Z'
+status: passed_with_warnings
+validated_at: '2027-01-01T23:39:00.200410Z'
 validator:
-  name: manifest_generation.generate_candidate
-  version: null
+  name: opengwasdb validate
+  version: opengwasdb@ccb36449c1395428c368e8e2e87a2328fe516cfe
 build_environment:
   opengwasdb_version: 0.57.2
   opengwasdb_commit: ccb36449c1395428c368e8e2e87a2328fe516cfe
+  python_version: 3.12.15
+  platform: Linux-4.18.0-553.200.1.el8_10.x86_64-x86_64-with-glibc2.28
+  engines:
+  - opengwasdb_commit: ccb36449c1395428c368e8e2e87a2328fe516cfe
+    opengwasdb_version: 0.57.2
+    steps:
+    - build
+    - validate
 observed:
-  format_version: null
-  n_analyses: null
-  n_variants: null
-  n_associations: null
-  store_bytes: null
-  build_elapsed_s: null
-  validate_status: null
+  format_version: 0.4.0
+  n_analyses: 469
+  n_variants: 7962746
+  n_associations: 80388299
+  association_coverage: signals_only
+  reference_assembly: null
+  store_bytes: 1064795242
+  has_hm3: false
+  has_rho: null
+  n_top_hits: null
+  has_clumps: null
+  n_loci_5e8: null
+  n_unclumped_5e8: null
+  build_elapsed_s: 3726.509
+  validate_status: passed_with_warnings
+  completion_state: observed_only
+  release_id: OGS-00036
 checks:
-  schema: passed
-  files: passed
-  ancestry: passed
-  effect_scale: passed
-  sd_estimation: passed
-  reference_overlap: passed
-reference_overlap:
-  low_overlap_threshold: 0.05
-  max_off_reference_share: 0.25
-  included_measured: 469
-  ancestry_median_rate: 0.5889350875746475
-  ancestry_p05_rate: 0.5673115107505531
-  ancestry_low_overlap_analyses: &id001 []
-  median_rate: 0.5889350875746475
-  p05_rate: 0.5673115107505531
-  p10_rate: null
-  low_overlap_count: 0
-  low_overlap_analyses: *id001
-  projected_off_reference_share: null
-  projected_off_reference_basis: null
-  worst_contributors: []
-store_composition:
-  require_maf_filtered: false
-  maf_floor: null
-  unfiltered_included: 469
-  unfiltered_included_off_reference_rows: null
-  unfiltered_routed: 0
-  unfiltered_routed_off_reference_rows: null
-quality_checks:
-  build_eligible_rows:
-    kind: exclusion
-    stage: resolved
-    measures: 'diagnostics.build_eligible_rows: rows with a finite effect and a positive standard error,
-      after any INFO and MAF floor'
-    threshold: 1
-    default_threshold: 1
-    overridden: false
-    results:
-      passed: 469
-      failed: 0
-      not_applicable: 0
-      unmeasured: 0
-      invalid: 0
-      warning: 0
-    excluded: 0
-  effect_placeholder_rows:
-    kind: exclusion
-    stage: resolved
-    measures: rows whose effect is the +/-2.2e-308 placeholder, from the reviewed release_policy.effect_placeholder_exclusions
-      listing until core counts them
-    threshold: null
-    default_threshold: null
-    overridden: false
-    results:
-      passed: 469
-      failed: 0
-      not_applicable: 0
-      unmeasured: 0
-      invalid: 0
-      warning: 0
-    excluded: 0
-  eaf_orientation:
-    kind: exclusion
-    stage: ancestry_read
-    measures: ancestry.eaf_orientation and ancestry.gate_reason; for a panel-filled Analysis, its release_policy.direction_checks
-      row for the file it is read from (ADR 0046 §8)
-    threshold: null
-    default_threshold: null
-    overridden: false
-    results:
-      passed: 469
-      failed: 0
-      not_applicable: 0
-      unmeasured: 0
-      invalid: 0
-      warning: 0
-    excluded: 0
-  assigned_ancestry:
-    kind: exclusion
-    stage: selection
-    measures: ancestry.assigned_ancestry against the Selection's super-population; for a source with no
-      allele frequency, its source_superpopulation when the release trusts it
-    threshold: null
-    default_threshold: null
-    overridden: false
-    results:
-      passed: 469
-      failed: 0
-      not_applicable: 0
-      unmeasured: 0
-      invalid: 0
-      warning: 0
-    excluded: 0
-    warned: 0
-  phenotype_sd:
-    kind: exclusion
-    stage: target_ancestry
-    measures: phenotype_sd.status, phenotype_sd.reason and phenotype_sd.estimate.sd
-    threshold: null
-    default_threshold: null
-    overridden: false
-    results:
-      passed: 469
-      failed: 0
-      not_applicable: 0
-      unmeasured: 0
-      invalid: 0
-      warning: 0
-    excluded: 0
-trait_ontology_mapping:
-  canonical_trait_mapping_table:
-    resource_id: canonical-trait-mapping-efo
-    version: 4
-    location: resources/reference-resources/canonical-trait-mapping-efo/mapping.tsv
-    sha256: f0be86041dd7d0fae138afc8c65221e3f90df1ff9fbadde2767231a894a310b3
-    rows: 659
-  method_counts:
-    source_provided: 469
-    canonical_table_lookup: 0
-    unmapped: 0
-  source_id_without_label: 0
-  rejected_source_terms: []
-reports:
-  source_readiness: sidecars/source_readiness.tsv
-  ancestry: sidecars/ancestry.tsv
-  sd_estimation: sidecars/sd_estimation.tsv
-  exclusions: sidecars/exclusions.tsv
-  reference_overlap: sidecars/reference_overlap.tsv
-  quality_checks: sidecars/quality_checks.tsv
-  filter_summary: sidecars/filter_summary.tsv
-  sparse_regions: sidecars/sparse_regions.tsv
-warnings: []
+  store: passed_with_warnings
+warnings:
+- 'analysis ''GCST90032172'' stores EAF whose orientation is unverified: only 460
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032173'' stores EAF whose orientation is unverified: only 402
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032174'' stores EAF whose orientation is unverified: only 351
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032175'' stores EAF whose orientation is unverified: only 224
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032177'' stores EAF whose orientation is unverified: only 444
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032178'' stores EAF whose orientation is unverified: only 385
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032179'' stores EAF whose orientation is unverified: only 316
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032180'' stores EAF whose orientation is unverified: only 313
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032181'' stores EAF whose orientation is unverified: only 229
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032182'' stores EAF whose orientation is unverified: only 302
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032183'' stores EAF whose orientation is unverified: only 463
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032184'' stores EAF whose orientation is unverified: only 296
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032185'' stores EAF whose orientation is unverified: only 383
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032186'' stores EAF whose orientation is unverified: only 355
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032187'' stores EAF whose orientation is unverified: only 449
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032188'' stores EAF whose orientation is unverified: only 441
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032189'' stores EAF whose orientation is unverified: only 301
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032190'' stores EAF whose orientation is unverified: only 306
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032192'' stores EAF whose orientation is unverified: only 338
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032193'' stores EAF whose orientation is unverified: only 411
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032194'' stores EAF whose orientation is unverified: only 383
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032195'' stores EAF whose orientation is unverified: only 452
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032196'' stores EAF whose orientation is unverified: only 342
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032197'' stores EAF whose orientation is unverified: only 376
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032198'' stores EAF whose orientation is unverified: only 324
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032199'' stores EAF whose orientation is unverified: only 265
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032200'' stores EAF whose orientation is unverified: only 484
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032201'' stores EAF whose orientation is unverified: only 390
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032202'' stores EAF whose orientation is unverified: only 257
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032203'' stores EAF whose orientation is unverified: only 327
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032204'' stores EAF whose orientation is unverified: only 446
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032205'' stores EAF whose orientation is unverified: only 305
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032206'' stores EAF whose orientation is unverified: only 300
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032207'' stores EAF whose orientation is unverified: only 435
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032208'' stores EAF whose orientation is unverified: only 297
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032209'' stores EAF whose orientation is unverified: only 361
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032210'' stores EAF whose orientation is unverified: only 398
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032211'' stores EAF whose orientation is unverified: only 347
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032212'' stores EAF whose orientation is unverified: only 353
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032213'' stores EAF whose orientation is unverified: only 473
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032214'' stores EAF whose orientation is unverified: only 246
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032215'' stores EAF whose orientation is unverified: only 195
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032216'' stores EAF whose orientation is unverified: only 237
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032217'' stores EAF whose orientation is unverified: only 298
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032218'' stores EAF whose orientation is unverified: only 291
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032219'' stores EAF whose orientation is unverified: only 377
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032220'' stores EAF whose orientation is unverified: only 481
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032221'' stores EAF whose orientation is unverified: only 460
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032222'' stores EAF whose orientation is unverified: only 286
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032223'' stores EAF whose orientation is unverified: only 473
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032224'' stores EAF whose orientation is unverified: only 280
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032225'' stores EAF whose orientation is unverified: only 274
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032226'' stores EAF whose orientation is unverified: only 291
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032227'' stores EAF whose orientation is unverified: only 244
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032228'' stores EAF whose orientation is unverified: only 236
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032229'' stores EAF whose orientation is unverified: only 412
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032230'' stores EAF whose orientation is unverified: only 324
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032231'' stores EAF whose orientation is unverified: only 357
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032232'' stores EAF whose orientation is unverified: only 295
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032233'' stores EAF whose orientation is unverified: only 498
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032234'' stores EAF whose orientation is unverified: only 416
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032235'' stores EAF whose orientation is unverified: only 316
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032238'' stores EAF whose orientation is unverified: only 276
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032239'' stores EAF whose orientation is unverified: only 308
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032240'' stores EAF whose orientation is unverified: only 347
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032245'' stores EAF whose orientation is unverified: only 416
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032247'' stores EAF whose orientation is unverified: only 475
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032248'' stores EAF whose orientation is unverified: only 312
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032249'' stores EAF whose orientation is unverified: only 482
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032250'' stores EAF whose orientation is unverified: only 433
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032251'' stores EAF whose orientation is unverified: only 446
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032252'' stores EAF whose orientation is unverified: only 302
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032253'' stores EAF whose orientation is unverified: only 414
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032254'' stores EAF whose orientation is unverified: only 230
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032255'' stores EAF whose orientation is unverified: only 244
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032256'' stores EAF whose orientation is unverified: only 499
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032257'' stores EAF whose orientation is unverified: only 393
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032258'' stores EAF whose orientation is unverified: only 225
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032259'' stores EAF whose orientation is unverified: only 317
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032260'' stores EAF whose orientation is unverified: only 388
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032261'' stores EAF whose orientation is unverified: only 258
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032262'' stores EAF whose orientation is unverified: only 331
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032263'' stores EAF whose orientation is unverified: only 387
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032264'' stores EAF whose orientation is unverified: only 352
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032265'' stores EAF whose orientation is unverified: only 290
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032266'' stores EAF whose orientation is unverified: only 285
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032267'' stores EAF whose orientation is unverified: only 305
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032268'' stores EAF whose orientation is unverified: only 286
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032269'' stores EAF whose orientation is unverified: only 401
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032270'' stores EAF whose orientation is unverified: only 398
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032271'' stores EAF whose orientation is unverified: only 461
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032272'' stores EAF whose orientation is unverified: only 366
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032277'' stores EAF whose orientation is unverified: only 417
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032278'' stores EAF whose orientation is unverified: only 349
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032279'' stores EAF whose orientation is unverified: only 423
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032280'' stores EAF whose orientation is unverified: only 385
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032281'' stores EAF whose orientation is unverified: only 434
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032283'' stores EAF whose orientation is unverified: only 473
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032284'' stores EAF whose orientation is unverified: only 433
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032285'' stores EAF whose orientation is unverified: only 482
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032286'' stores EAF whose orientation is unverified: only 445
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032287'' stores EAF whose orientation is unverified: only 432
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032290'' stores EAF whose orientation is unverified: only 466
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032292'' stores EAF whose orientation is unverified: only 424
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032296'' stores EAF whose orientation is unverified: only 394
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032297'' stores EAF whose orientation is unverified: only 398
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032298'' stores EAF whose orientation is unverified: only 430
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032299'' stores EAF whose orientation is unverified: only 498
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032300'' stores EAF whose orientation is unverified: only 427
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032302'' stores EAF whose orientation is unverified: only 370
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032303'' stores EAF whose orientation is unverified: only 293
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032304'' stores EAF whose orientation is unverified: only 262
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032308'' stores EAF whose orientation is unverified: only 352
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032309'' stores EAF whose orientation is unverified: only 409
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032310'' stores EAF whose orientation is unverified: only 386
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032312'' stores EAF whose orientation is unverified: only 459
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032313'' stores EAF whose orientation is unverified: only 418
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032314'' stores EAF whose orientation is unverified: only 400
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032316'' stores EAF whose orientation is unverified: only 441
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032317'' stores EAF whose orientation is unverified: only 396
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032318'' stores EAF whose orientation is unverified: only 429
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032319'' stores EAF whose orientation is unverified: only 496
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032320'' stores EAF whose orientation is unverified: only 374
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032321'' stores EAF whose orientation is unverified: only 333
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032322'' stores EAF whose orientation is unverified: only 401
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032323'' stores EAF whose orientation is unverified: only 294
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032324'' stores EAF whose orientation is unverified: only 447
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032325'' stores EAF whose orientation is unverified: only 281
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032326'' stores EAF whose orientation is unverified: only 473
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032327'' stores EAF whose orientation is unverified: only 351
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032328'' stores EAF whose orientation is unverified: only 207
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032329'' stores EAF whose orientation is unverified: only 367
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032330'' stores EAF whose orientation is unverified: only 307
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032331'' stores EAF whose orientation is unverified: only 423
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032333'' stores EAF whose orientation is unverified: only 439
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032334'' stores EAF whose orientation is unverified: only 430
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032335'' stores EAF whose orientation is unverified: only 218
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032337'' stores EAF whose orientation is unverified: only 475
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032338'' stores EAF whose orientation is unverified: only 408
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032339'' stores EAF whose orientation is unverified: only 407
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032340'' stores EAF whose orientation is unverified: only 394
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032341'' stores EAF whose orientation is unverified: only 337
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032342'' stores EAF whose orientation is unverified: only 385
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032343'' stores EAF whose orientation is unverified: only 345
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032344'' stores EAF whose orientation is unverified: only 490
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032346'' stores EAF whose orientation is unverified: only 394
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032347'' stores EAF whose orientation is unverified: only 375
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032349'' stores EAF whose orientation is unverified: only 336
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032350'' stores EAF whose orientation is unverified: only 456
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032351'' stores EAF whose orientation is unverified: only 304
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032355'' stores EAF whose orientation is unverified: only 370
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032356'' stores EAF whose orientation is unverified: only 348
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032358'' stores EAF whose orientation is unverified: only 379
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032359'' stores EAF whose orientation is unverified: only 440
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032366'' stores EAF whose orientation is unverified: only 230
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032367'' stores EAF whose orientation is unverified: only 446
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032368'' stores EAF whose orientation is unverified: only 305
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032369'' stores EAF whose orientation is unverified: only 455
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032370'' stores EAF whose orientation is unverified: only 376
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032371'' stores EAF whose orientation is unverified: only 348
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032372'' stores EAF whose orientation is unverified: only 367
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032374'' stores EAF whose orientation is unverified: only 491
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032375'' stores EAF whose orientation is unverified: only 349
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032377'' stores EAF whose orientation is unverified: only 456
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032378'' stores EAF whose orientation is unverified: only 425
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032379'' stores EAF whose orientation is unverified: only 294
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032380'' stores EAF whose orientation is unverified: only 457
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032382'' stores EAF whose orientation is unverified: only 404
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032383'' stores EAF whose orientation is unverified: only 314
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032384'' stores EAF whose orientation is unverified: only 410
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032385'' stores EAF whose orientation is unverified: only 298
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032386'' stores EAF whose orientation is unverified: only 308
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032387'' stores EAF whose orientation is unverified: only 427
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032388'' stores EAF whose orientation is unverified: only 414
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032389'' stores EAF whose orientation is unverified: only 435
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032390'' stores EAF whose orientation is unverified: only 340
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032391'' stores EAF whose orientation is unverified: only 407
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032392'' stores EAF whose orientation is unverified: only 316
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032393'' stores EAF whose orientation is unverified: only 298
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032394'' stores EAF whose orientation is unverified: only 384
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032396'' stores EAF whose orientation is unverified: only 361
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032397'' stores EAF whose orientation is unverified: only 393
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032400'' stores EAF whose orientation is unverified: only 279
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032401'' stores EAF whose orientation is unverified: only 454
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032402'' stores EAF whose orientation is unverified: only 301
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032403'' stores EAF whose orientation is unverified: only 260
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032404'' stores EAF whose orientation is unverified: only 222
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032407'' stores EAF whose orientation is unverified: only 379
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032408'' stores EAF whose orientation is unverified: only 465
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032409'' stores EAF whose orientation is unverified: only 446
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032410'' stores EAF whose orientation is unverified: only 402
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032411'' stores EAF whose orientation is unverified: only 452
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032413'' stores EAF whose orientation is unverified: only 410
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032414'' stores EAF whose orientation is unverified: only 311
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032415'' stores EAF whose orientation is unverified: only 426
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032416'' stores EAF whose orientation is unverified: only 260
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032417'' stores EAF whose orientation is unverified: only 323
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032418'' stores EAF whose orientation is unverified: only 263
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032419'' stores EAF whose orientation is unverified: only 394
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032420'' stores EAF whose orientation is unverified: only 496
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032421'' stores EAF whose orientation is unverified: only 341
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032423'' stores EAF whose orientation is unverified: only 296
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032424'' stores EAF whose orientation is unverified: only 241
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032425'' stores EAF whose orientation is unverified: only 396
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032426'' stores EAF whose orientation is unverified: only 417
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032427'' stores EAF whose orientation is unverified: only 411
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032428'' stores EAF whose orientation is unverified: only 460
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032429'' stores EAF whose orientation is unverified: only 383
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032431'' stores EAF whose orientation is unverified: only 451
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032432'' stores EAF whose orientation is unverified: only 420
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032433'' stores EAF whose orientation is unverified: only 338
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032434'' stores EAF whose orientation is unverified: only 228
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032435'' stores EAF whose orientation is unverified: only 286
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032436'' stores EAF whose orientation is unverified: only 391
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032437'' stores EAF whose orientation is unverified: only 384
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032438'' stores EAF whose orientation is unverified: only 291
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032439'' stores EAF whose orientation is unverified: only 361
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032440'' stores EAF whose orientation is unverified: only 303
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032441'' stores EAF whose orientation is unverified: only 307
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032442'' stores EAF whose orientation is unverified: only 379
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032443'' stores EAF whose orientation is unverified: only 337
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032444'' stores EAF whose orientation is unverified: only 247
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032448'' stores EAF whose orientation is unverified: only 269
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032449'' stores EAF whose orientation is unverified: only 263
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032450'' stores EAF whose orientation is unverified: only 364
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032451'' stores EAF whose orientation is unverified: only 418
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032452'' stores EAF whose orientation is unverified: only 425
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032453'' stores EAF whose orientation is unverified: only 222
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032457'' stores EAF whose orientation is unverified: only 275
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032458'' stores EAF whose orientation is unverified: only 250
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032459'' stores EAF whose orientation is unverified: only 294
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032460'' stores EAF whose orientation is unverified: only 394
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032461'' stores EAF whose orientation is unverified: only 451
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032462'' stores EAF whose orientation is unverified: only 362
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032463'' stores EAF whose orientation is unverified: only 479
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032464'' stores EAF whose orientation is unverified: only 466
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032465'' stores EAF whose orientation is unverified: only 261
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032466'' stores EAF whose orientation is unverified: only 297
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032467'' stores EAF whose orientation is unverified: only 266
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032468'' stores EAF whose orientation is unverified: only 394
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032470'' stores EAF whose orientation is unverified: only 352
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032476'' stores EAF whose orientation is unverified: only 277
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032477'' stores EAF whose orientation is unverified: only 354
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032478'' stores EAF whose orientation is unverified: only 382
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032479'' stores EAF whose orientation is unverified: only 273
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032480'' stores EAF whose orientation is unverified: only 365
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032481'' stores EAF whose orientation is unverified: only 445
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032482'' stores EAF whose orientation is unverified: only 384
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032484'' stores EAF whose orientation is unverified: only 420
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032485'' stores EAF whose orientation is unverified: only 372
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032486'' stores EAF whose orientation is unverified: only 353
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032487'' stores EAF whose orientation is unverified: only 487
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032488'' stores EAF whose orientation is unverified: only 369
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032490'' stores EAF whose orientation is unverified: only 229
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032491'' stores EAF whose orientation is unverified: only 344
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032493'' stores EAF whose orientation is unverified: only 340
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032494'' stores EAF whose orientation is unverified: only 371
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032495'' stores EAF whose orientation is unverified: only 353
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032496'' stores EAF whose orientation is unverified: only 345
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032497'' stores EAF whose orientation is unverified: only 246
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032498'' stores EAF whose orientation is unverified: only 401
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032499'' stores EAF whose orientation is unverified: only 428
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032500'' stores EAF whose orientation is unverified: only 471
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032501'' stores EAF whose orientation is unverified: only 382
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032502'' stores EAF whose orientation is unverified: only 269
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032503'' stores EAF whose orientation is unverified: only 288
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032504'' stores EAF whose orientation is unverified: only 346
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032505'' stores EAF whose orientation is unverified: only 457
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032506'' stores EAF whose orientation is unverified: only 384
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032507'' stores EAF whose orientation is unverified: only 357
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032508'' stores EAF whose orientation is unverified: only 361
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032509'' stores EAF whose orientation is unverified: only 395
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032511'' stores EAF whose orientation is unverified: only 336
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032512'' stores EAF whose orientation is unverified: only 349
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032513'' stores EAF whose orientation is unverified: only 380
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032514'' stores EAF whose orientation is unverified: only 259
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032515'' stores EAF whose orientation is unverified: only 398
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032516'' stores EAF whose orientation is unverified: only 387
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032517'' stores EAF whose orientation is unverified: only 371
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032518'' stores EAF whose orientation is unverified: only 427
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032519'' stores EAF whose orientation is unverified: only 480
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032520'' stores EAF whose orientation is unverified: only 309
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032522'' stores EAF whose orientation is unverified: only 361
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032523'' stores EAF whose orientation is unverified: only 480
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032524'' stores EAF whose orientation is unverified: only 228
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032525'' stores EAF whose orientation is unverified: only 332
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032527'' stores EAF whose orientation is unverified: only 351
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032528'' stores EAF whose orientation is unverified: only 369
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032529'' stores EAF whose orientation is unverified: only 388
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032531'' stores EAF whose orientation is unverified: only 345
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032532'' stores EAF whose orientation is unverified: only 366
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032533'' stores EAF whose orientation is unverified: only 221
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032535'' stores EAF whose orientation is unverified: only 213
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032536'' stores EAF whose orientation is unverified: only 444
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032538'' stores EAF whose orientation is unverified: only 314
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032539'' stores EAF whose orientation is unverified: only 332
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032540'' stores EAF whose orientation is unverified: only 147
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032541'' stores EAF whose orientation is unverified: only 295
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032542'' stores EAF whose orientation is unverified: only 469
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032543'' stores EAF whose orientation is unverified: only 202
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032544'' stores EAF whose orientation is unverified: only 139
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032545'' stores EAF whose orientation is unverified: only 312
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032546'' stores EAF whose orientation is unverified: only 339
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032547'' stores EAF whose orientation is unverified: only 398
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032548'' stores EAF whose orientation is unverified: only 454
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032549'' stores EAF whose orientation is unverified: only 446
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032550'' stores EAF whose orientation is unverified: only 412
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032551'' stores EAF whose orientation is unverified: only 398
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032552'' stores EAF whose orientation is unverified: only 382
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032553'' stores EAF whose orientation is unverified: only 392
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032555'' stores EAF whose orientation is unverified: only 293
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032556'' stores EAF whose orientation is unverified: only 310
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032558'' stores EAF whose orientation is unverified: only 265
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032559'' stores EAF whose orientation is unverified: only 461
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032560'' stores EAF whose orientation is unverified: only 392
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032561'' stores EAF whose orientation is unverified: only 378
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032563'' stores EAF whose orientation is unverified: only 298
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032564'' stores EAF whose orientation is unverified: only 352
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032565'' stores EAF whose orientation is unverified: only 373
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032566'' stores EAF whose orientation is unverified: only 362
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032567'' stores EAF whose orientation is unverified: only 336
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032568'' stores EAF whose orientation is unverified: only 373
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032572'' stores EAF whose orientation is unverified: only 413
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032573'' stores EAF whose orientation is unverified: only 399
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032574'' stores EAF whose orientation is unverified: only 278
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032575'' stores EAF whose orientation is unverified: only 447
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032576'' stores EAF whose orientation is unverified: only 265
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032577'' stores EAF whose orientation is unverified: only 349
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032578'' stores EAF whose orientation is unverified: only 415
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032579'' stores EAF whose orientation is unverified: only 491
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032580'' stores EAF whose orientation is unverified: only 382
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032582'' stores EAF whose orientation is unverified: only 302
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032583'' stores EAF whose orientation is unverified: only 248
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032584'' stores EAF whose orientation is unverified: only 356
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032587'' stores EAF whose orientation is unverified: only 378
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032588'' stores EAF whose orientation is unverified: only 437
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032589'' stores EAF whose orientation is unverified: only 370
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032590'' stores EAF whose orientation is unverified: only 417
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032591'' stores EAF whose orientation is unverified: only 345
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032592'' stores EAF whose orientation is unverified: only 450
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032593'' stores EAF whose orientation is unverified: only 361
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032594'' stores EAF whose orientation is unverified: only 321
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032595'' stores EAF whose orientation is unverified: only 326
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032596'' stores EAF whose orientation is unverified: only 373
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032597'' stores EAF whose orientation is unverified: only 387
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032598'' stores EAF whose orientation is unverified: only 481
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032600'' stores EAF whose orientation is unverified: only 281
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032601'' stores EAF whose orientation is unverified: only 402
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032602'' stores EAF whose orientation is unverified: only 436
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032603'' stores EAF whose orientation is unverified: only 293
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032604'' stores EAF whose orientation is unverified: only 324
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032605'' stores EAF whose orientation is unverified: only 327
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032606'' stores EAF whose orientation is unverified: only 253
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032607'' stores EAF whose orientation is unverified: only 391
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032608'' stores EAF whose orientation is unverified: only 347
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032609'' stores EAF whose orientation is unverified: only 250
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032610'' stores EAF whose orientation is unverified: only 428
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032611'' stores EAF whose orientation is unverified: only 311
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032613'' stores EAF whose orientation is unverified: only 371
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032614'' stores EAF whose orientation is unverified: only 411
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032615'' stores EAF whose orientation is unverified: only 330
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032616'' stores EAF whose orientation is unverified: only 335
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032618'' stores EAF whose orientation is unverified: only 436
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032619'' stores EAF whose orientation is unverified: only 297
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032620'' stores EAF whose orientation is unverified: only 435
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032621'' stores EAF whose orientation is unverified: only 423
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032622'' stores EAF whose orientation is unverified: only 373
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032623'' stores EAF whose orientation is unverified: only 387
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032624'' stores EAF whose orientation is unverified: only 370
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032625'' stores EAF whose orientation is unverified: only 381
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032627'' stores EAF whose orientation is unverified: only 346
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032628'' stores EAF whose orientation is unverified: only 385
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032629'' stores EAF whose orientation is unverified: only 326
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032630'' stores EAF whose orientation is unverified: only 244
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032632'' stores EAF whose orientation is unverified: only 338
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032633'' stores EAF whose orientation is unverified: only 447
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032634'' stores EAF whose orientation is unverified: only 361
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032635'' stores EAF whose orientation is unverified: only 315
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032636'' stores EAF whose orientation is unverified: only 368
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032637'' stores EAF whose orientation is unverified: only 485
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032638'' stores EAF whose orientation is unverified: only 301
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032639'' stores EAF whose orientation is unverified: only 381
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032640'' stores EAF whose orientation is unverified: only 355
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032641'' stores EAF whose orientation is unverified: only 341
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032642'' stores EAF whose orientation is unverified: only 341
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032643'' stores EAF whose orientation is unverified: only 194
+  variants overlap the reference, fewer than 500'
+- 'analysis ''GCST90032644'' stores EAF whose orientation is unverified: only 319
+  variants overlap the reference, fewer than 500'
 errors: []
+acceptance:
+  recorded_at: '2027-01-01T19:26:48Z'
+  commit: ad4da746b45dff817dafbe3c5e73fcf638c8ff3a
+  resolver_engine:
+    opengwasdb_commit: ccb36449c1395428c368e8e2e87a2328fe516cfe
+    opengwasdb_version: 0.57.2
+  checks:
+    schema: passed
+    files: passed
+    ancestry: passed
+    effect_scale: passed
+    sd_estimation: passed
+    reference_overlap: passed
+  reference_overlap:
+    low_overlap_threshold: 0.05
+    max_off_reference_share: 0.25
+    included_measured: 469
+    ancestry_median_rate: 0.5889350875746475
+    ancestry_p05_rate: 0.5673115107505531
+    ancestry_low_overlap_analyses: &id001 []
+    median_rate: 0.5889350875746475
+    p05_rate: 0.5673115107505531
+    p10_rate: null
+    low_overlap_count: 0
+    low_overlap_analyses: *id001
+    projected_off_reference_share: null
+    projected_off_reference_basis: null
+    worst_contributors: []
+  store_composition:
+    require_maf_filtered: false
+    maf_floor: null
+    unfiltered_included: 469
+    unfiltered_included_off_reference_rows: null
+    unfiltered_routed: 0
+    unfiltered_routed_off_reference_rows: null
+  quality_checks:
+    build_eligible_rows:
+      kind: exclusion
+      stage: resolved
+      measures: 'diagnostics.build_eligible_rows: rows with a finite effect and a
+        positive standard error, after any INFO and MAF floor'
+      threshold: 1
+      default_threshold: 1
+      overridden: false
+      results:
+        passed: 469
+        failed: 0
+        not_applicable: 0
+        unmeasured: 0
+        invalid: 0
+        warning: 0
+      excluded: 0
+    effect_placeholder_rows:
+      kind: exclusion
+      stage: resolved
+      measures: rows whose effect is the +/-2.2e-308 placeholder, from the reviewed
+        release_policy.effect_placeholder_exclusions listing until core counts them
+      threshold: null
+      default_threshold: null
+      overridden: false
+      results:
+        passed: 469
+        failed: 0
+        not_applicable: 0
+        unmeasured: 0
+        invalid: 0
+        warning: 0
+      excluded: 0
+    eaf_orientation:
+      kind: exclusion
+      stage: ancestry_read
+      measures: "ancestry.eaf_orientation and ancestry.gate_reason; for a panel-filled\
+        \ Analysis, its release_policy.direction_checks row for the file it is read\
+        \ from (ADR 0046 \xA78)"
+      threshold: null
+      default_threshold: null
+      overridden: false
+      results:
+        passed: 469
+        failed: 0
+        not_applicable: 0
+        unmeasured: 0
+        invalid: 0
+        warning: 0
+      excluded: 0
+    assigned_ancestry:
+      kind: exclusion
+      stage: selection
+      measures: ancestry.assigned_ancestry against the Selection's super-population;
+        for a source with no allele frequency, its source_superpopulation when the
+        release trusts it
+      threshold: null
+      default_threshold: null
+      overridden: false
+      results:
+        passed: 469
+        failed: 0
+        not_applicable: 0
+        unmeasured: 0
+        invalid: 0
+        warning: 0
+      excluded: 0
+      warned: 0
+    phenotype_sd:
+      kind: exclusion
+      stage: target_ancestry
+      measures: phenotype_sd.status, phenotype_sd.reason and phenotype_sd.estimate.sd
+      threshold: null
+      default_threshold: null
+      overridden: false
+      results:
+        passed: 469
+        failed: 0
+        not_applicable: 0
+        unmeasured: 0
+        invalid: 0
+        warning: 0
+      excluded: 0
+  trait_ontology_mapping:
+    canonical_trait_mapping_table:
+      resource_id: canonical-trait-mapping-efo
+      version: 4
+      location: resources/reference-resources/canonical-trait-mapping-efo/mapping.tsv
+      sha256: f0be86041dd7d0fae138afc8c65221e3f90df1ff9fbadde2767231a894a310b3
+      rows: 659
+    method_counts:
+      source_provided: 469
+      canonical_table_lookup: 0
+      unmapped: 0
+    source_id_without_label: 0
+    rejected_source_terms: []
+  reports:
+    source_readiness: sidecars/source_readiness.tsv
+    ancestry: sidecars/ancestry.tsv
+    sd_estimation: sidecars/sd_estimation.tsv
+    exclusions: sidecars/exclusions.tsv
+    reference_overlap: sidecars/reference_overlap.tsv
+    quality_checks: sidecars/quality_checks.tsv
+    filter_summary: sidecars/filter_summary.tsv
+    sparse_regions: sidecars/sparse_regions.tsv
+  warnings: []

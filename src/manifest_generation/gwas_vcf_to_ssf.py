@@ -380,7 +380,7 @@ def _hold_to(max_lost: float, read: int, turned: int, lost: int = 0, reasons: Ma
     Rows whose alleles are codes say nothing of the file's build, so they have a limit of their own.
     """
     coded = (reasons or {}).get(CODED_ALLELES, 0)
-    if coded > max_coded * read:
+    if read and coded / read > max_coded:
         raise ConversionError(f"{coded} of {read} rows name their alleles by code, over the {max_coded:.2%} allowed")
     lost, read = lost - coded, read - coded
     if turned > max_lost * read:
@@ -426,6 +426,8 @@ def convert(
         reasons = dict(sorted(Counter(row[-1] for row in lost).items()))
         if read == 0:
             raise ConversionError("the file holds no variants")
+        if written == 0:
+            raise ConversionError(f"none of the {read} rows could be written ({reasons})")
         if read != written + len(lost):
             raise ConversionError(f"read {read} rows but wrote {written} and lost {len(lost)}")
         _hold_to(max_lost, read, turned, len(lost), reasons, max_coded)
@@ -464,6 +466,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--bcftools", help="default: the one on PATH")
     args = parser.parse_args(argv)
 
+    if not 0 <= args.max_coded_alleles < 1:
+        parser.error("--max-coded-alleles is a fraction of a file's rows: at least 0 and under 1")
     names = Counter(analysis_id(path) for path in args.vcf)
     if repeated := sorted(name for name, count in names.items() if count > 1):
         parser.error(f"more than one input for {', '.join(repeated)}")

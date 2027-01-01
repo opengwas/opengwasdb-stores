@@ -10,6 +10,8 @@ environment has: `pixi run -e gwas-vcf test-gwas-vcf-to-ssf`. They skip without 
 
 from __future__ import annotations
 
+import contextlib
+import io
 import gzip
 import json
 import random
@@ -261,6 +263,18 @@ class PlainSsfToGrch38(unittest.TestCase):
         self.assertEqual(list(self.rows), ["rs1"])
         with self.assertRaisesRegex(converter.ConversionError, "2 of 3 rows name their alleles by code"):
             self.convert(rows, max_coded=0.5)
+
+    def test_a_file_with_nothing_left_to_write_is_refused(self) -> None:
+        with self.assertRaisesRegex(converter.ConversionError, "none of the 1 rows could be written"):
+            self.convert([("1", 31, "R", "D", "0.5", "0.1", "0.1", "0.01", "rs2", "500")], max_coded=1.0)
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_a_coded_limit_met_exactly_is_allowed_and_one_that_is_no_fraction_is_refused(self) -> None:
+        converter._hold_to(0.0, 100, 0, 29, {converter.CODED_ALLELES: 29}, 0.29)
+        for limit in ("nan", "inf", "1", "-0.1"):
+            with self.subTest(limit), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                converter.main(["--out-dir", "o", "--grch37", "a", "--grch38", "b", "--chain", "c",
+                                f"--max-coded-alleles={limit}", "x.tsv.gz"])
 
     def test_an_allele_that_is_no_known_code_is_refused_even_there(self) -> None:
         good = self.row(10, "rs1")
