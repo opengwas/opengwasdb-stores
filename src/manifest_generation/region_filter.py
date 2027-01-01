@@ -376,6 +376,8 @@ def _is_common(
         raise RegionFilterError(
             f"{path}: data row {index + 1}: {value!r} is not an allele frequency"
         ) from None
+    if frequency.is_nan():
+        return False
     # Decimal, so 0.9 is a minor allele frequency of 0.1 and not just under it.
     return min(frequency, 1 - frequency) >= Decimal(str(policy.suggestive_min_maf))
 

@@ -337,7 +337,7 @@ class SuggestiveRangeTest(FilterCase):
 
     def test_the_floor_is_exact_for_either_allele_and_every_missing_value_is_rare(self) -> None:
         policy = replace(self.POLICY, suggestive_min_maf=0.1)
-        for frequency, common in (("0.1", True), ("0.9", True), ("0.0999", False), (".", False), ("#NA", False)):
+        for frequency, common in (("0.1", True), ("0.9", True), ("0.0999", False), (".", False), ("#NA", False), ("NAN", False)):
             with self.subTest(frequency=frequency):
                 summary, _ = self.run_filter([self.at("1", 5_000_000, "1e-6", frequency)], policy)
                 (region,) = summary.regions
