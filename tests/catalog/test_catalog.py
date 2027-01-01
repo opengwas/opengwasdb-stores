@@ -1866,6 +1866,12 @@ class YearTest(TempDirCase):
                     self.build()
                 self.assertEqual((self.root / "catalog" / "current").resolve().name, served)
 
+    def test_a_row_of_a_store_that_is_not_registered_refuses_the_build(self) -> None:
+        self.bundle()
+        self.write(years.RELEASES_FILE, years.RELEASES_COLUMNS, ["OGS-00071", "r-", "2018", "fixture", "2027-01-01"])
+        with self.assertRaisesRegex(CatalogError, "OGS-00071.*does not hold"):
+            self.build()
+
     def test_an_unreadable_table_refuses_the_build(self) -> None:
         self.bundle()
         good = ["OGS-00001", "r-", "2018", "fixture", "2027-01-01"]

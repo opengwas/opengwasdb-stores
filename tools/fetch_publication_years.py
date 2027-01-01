@@ -6,7 +6,7 @@ The year is the one PubMed cites the paper by (`pubdate`), which can be later th
 With `--check` it asks for nothing, lists the missing IDs and exits 1 if there are any. Rows are never changed
 or removed. An ID PubMed does not know, or gives no year for, is reported, and the tool exits 1.
 
-    python3 tools/fetch_publication_years.py [--check]
+    pixi run publication-years [--check]
 """
 
 from __future__ import annotations
@@ -15,17 +15,16 @@ import argparse
 import csv
 import datetime
 import json
+import os
 import sys
 import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from analysis_catalog import years
+
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-
-from analysis_catalog import years  # noqa: E402
-
 ESUMMARY = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
 BATCH = 200
 
@@ -72,7 +71,10 @@ def main() -> int:
     today = datetime.date.today().isoformat()
     rows += ["\t".join((pmid, year, "PubMed", today)) for pmid, year in found.items()]
     rows.sort(key=lambda row: int(row.split("\t")[0]))
-    path.write_text("\n".join(["\t".join(years.PUBLICATIONS_COLUMNS), *rows]) + "\n", encoding="utf-8")
+    # Renamed into place, so an interrupted run never leaves part of the table.
+    partial = path.with_suffix(".partial")
+    partial.write_text("\n".join(["\t".join(years.PUBLICATIONS_COLUMNS), *rows]) + "\n", encoding="utf-8")
+    os.replace(partial, path)
     years.load(folder)
     unknown = [pmid for pmid in missing if pmid not in found]
     print(f"added {len(found)} years; PubMed has none for {len(unknown)}", *unknown, sep="\n")

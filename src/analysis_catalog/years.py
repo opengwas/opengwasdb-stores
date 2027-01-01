@@ -13,7 +13,7 @@ An Analysis with a PubMed ID shows that paper's year or none: a paper the table 
 error, and never falls back to the other tables. Without one, its study's row comes before its release's.
 
 A study row whose Analysis has gone, or a release row that fits no Analysis of its Store, is an error
-(`Years.check`). All files are optional, as is the directory. Stdlib only, and it never opens a Store.
+(`Years.check`), and so is a row of a Store the registry does not hold (`Years.check_stores`). All files are optional, as is the directory. Stdlib only, and it never opens a Store.
 """
 
 from __future__ import annotations
@@ -68,6 +68,12 @@ class Years:
             if store == store_id and analysis_id.startswith(prefix):
                 return year, RELEASED
         return None, None
+
+    def check_stores(self, store_ids: Collection[str]) -> None:
+        """Refuse a row of a Store that is not registered, which `check` would never be asked about."""
+        unknown = sorted({store for store, _ in [*self.studies, *self.releases]} - set(store_ids))
+        if unknown:
+            raise YearTableError(f"{STUDIES_FILE} or {RELEASES_FILE} names {unknown}, which the registry does not hold")
 
     def check(self, store_id: str, analysis_ids: Collection[str]) -> None:
         """Refuse a row that no longer fits. ``analysis_ids`` is every admitted Analysis of the Store."""

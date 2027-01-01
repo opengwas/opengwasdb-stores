@@ -318,9 +318,9 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   the source released the collection (`released`, `releases.tsv`, by Store and the
   start of the `analysis_id`). It is never the year the Analysis was run. Both are
   `NULL` when the year is not known, which includes a paper the table lacks:
-  `tools/fetch_publication_years.py` adds those. A study row whose Analysis is not
-  in the Store, or a release row that fits none of its Analyses, refuses the
-  build. The tables are version inputs, and uncommitted changes refuse it too.
+  `pixi run publication-years` adds those. A study row whose Analysis is not in
+  the Store, a release row that fits none of its Analyses, or a row of a Store
+  the registry does not hold refuses the build. The tables are version inputs, and uncommitted changes refuse it too.
   Build internals
   (`source_file`, checksums, `inclusion_reason`, `exclude_from_build`,
   `analysis_index`) are not carried.
@@ -476,6 +476,8 @@ the file is laid out to need few of them:
     from (not other Reference Resources) are hashed too;
   - the installed opengwasdb, whose reader parses the manifest: its distribution
     version and, when the install records one (`direct_url.json`), its commit;
+  - every file of the Licence Tables, the Description Tables and the Year Tables
+    beside the registry (#647, #696, #698, #424);
   - the summary template (`docs/reports/analysis-catalog-summary.qmd`);
   - every file of every registered Release Bundle directory, read in fixed-size
     chunks, and the bytes of every registered Store's pinned metadata snapshot

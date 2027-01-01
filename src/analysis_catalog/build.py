@@ -172,6 +172,7 @@ def _write_version(
     try:
         described = descriptions.load(descriptions.directory_of_registry(registry))
         dated = years.load(years.directory_of_registry(registry))
+        dated.check_stores(store_ids)
         decisions = database.write_database(
             path,
             (
