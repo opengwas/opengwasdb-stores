@@ -360,7 +360,7 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   `r2_pred` Scores. A score is predicted from the panel, not tested on measured values. `pixi run silhouettes`
   reads the whole `r2_pred` plane into `<artifact-root>/catalog/silhouettes/<store_id>.imputation.npz`, on the terms of
   the silhouettes file below, and refuses a Store whose scores are not as many as its `completion_n_imputed_total`.
-  A Store with nothing imputed has no file and no row.
+  A Store that counts nothing imputed has no file and no row.
 - **`silhouettes`** (#424): `id`, `bins`, `leads`: an Analysis's Manhattan silhouette, one
   byte for each 6 Mb slice of chromosomes 1 to 22 and X (GRCh38), each column zlib-compressed.
   `catalog_meta`'s `silhouette_layout` (JSON) gives the slices of each chromosome

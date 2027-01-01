@@ -99,7 +99,7 @@ def current(content: bytes | None, manifest: bytes | None, analyses: bytes | Non
         with np.load(io.BytesIO(content), allow_pickle=False) as held:
             if str(held["layout"]) != layout() or str(held["store"]) != silhouettes.store_digest(manifest, analyses):
                 return None
-            found = Imputation(held["analysis_ids"].tolist(), held["n"], held["mean"], held["percentiles"])
+            found = Imputation(np.atleast_1d(held["analysis_ids"]).tolist(), held["n"], held["mean"], held["percentiles"])
     except (KeyError, TypeError, AttributeError, OSError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
         raise ValueError(f"not an imputation file: {exc}") from exc
     shape = (len(found.analysis_ids), N_BANDS)

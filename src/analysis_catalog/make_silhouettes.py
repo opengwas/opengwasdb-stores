@@ -242,12 +242,13 @@ def score_counts(store: Path, layout: str, imputed: np.ndarray, workers: int) ->
         def count(first: int) -> tuple[int, np.ndarray]:
             code = score[first:first + band_rows]
             scored = np.flatnonzero(code != imputation.R2_NONE)
-            variant = variant_index[first:first + band_rows].astype(np.int64)
-            row = np.searchsorted(offsets, np.arange(first, first + len(code)), side="right") - 1
+            before = min(first, 1)  # the row before, so that the order is checked from one band to the next
+            variant = variant_index[first - before:first + band_rows].astype(np.int64)
+            row = np.searchsorted(offsets, np.arange(first - before, first + len(code)), side="right") - 1
             # A lost part of the array would read as the first variant.
             if variant.min() < 0 or variant.max() >= len(bands) or np.any((np.diff(variant) <= 0) & (np.diff(row) == 0)):
                 raise CatalogError(f"{component}: its variants are out of order, or not on its axis")
-            analysis, band = row[scored], bands[variant[scored]]
+            analysis, band = row[before:][scored], bands[variant[before:][scored]]
             key = (analysis * n_bands + band) * codes + code[scored]
             return 0, np.bincount(key, minlength=found.size).reshape(found.shape)
     else:
@@ -321,7 +322,7 @@ def read_imputation(store: Path, metadata: tuple[bytes, bytes], workers: int) ->
         return None
     rows = analysis_rows(metadata[1])
     imputed = np.array([int(row.get("completion_n_imputed_total") or 0) for row in rows], dtype=np.int64)
-    if not imputed.any() and "r2_pred" not in scored_plane(store, manifest["primary_layout"])[1]:
+    if not imputed.any():
         return None
     counts = score_counts(store, manifest["primary_layout"], imputed, workers)
     if _metadata(store) != metadata:

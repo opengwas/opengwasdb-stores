@@ -2446,7 +2446,9 @@ class ImputationTest(BuiltStoreCase):
         self.imputed(3, 0, 1)
         for variants in ([0, 1, 1, 3, 0], [-1, 1, 2, 3, 0], [0, 1, 2, 4, 0]):
             group["variant_index"][:] = variants
-            self.assertIn("out of order, or not on its axis", self.make("--force")[1])
+            for band in (make_silhouettes.BAND_ROWS, 2):  # the first is out of order within a band of 2, and then across two
+                with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
+                    self.assertIn("out of order, or not on its axis", self.make("--force")[1])
         group["variant_index"][:] = [0, 1, 2, 3, 0]
         for band in (make_silhouettes.BAND_ROWS, 2):
             with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
@@ -2475,10 +2477,8 @@ class ImputationTest(BuiltStoreCase):
         self.assertEqual((query(self.root, self.QUALITY), len(self.rows())), ([], 3))
 
     def test_a_store_with_nothing_imputed_has_no_file(self) -> None:
-        store = self.store()
+        self.store()
         self.imputed(0, 0, 0)
-        self.assertIn("completion_n_imputed_total", self.make()[1])  # it holds a score all the same
-        shutil.rmtree(store / "dense" / "data.zarr" / "r2_pred")
         code, said = self.make()
         self.assertEqual((code, "nothing was imputed" in said), (0, True))
         self.assertFalse(imputation.path_of(self.root, "OGS-00001").exists())
