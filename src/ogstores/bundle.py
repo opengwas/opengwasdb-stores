@@ -1930,6 +1930,36 @@ def z_to_beta_ids(header: Sequence[str], body: Iterable[Sequence[str]]) -> list[
     id_at, repair_at = header.index("analysis_id"), header.index("repair")
     return [row[id_at] for row in body if len(row) > max(id_at, repair_at) and row[repair_at] == "z_to_beta"]
 
+
+def governing_rescales(bundle: Bundle) -> tuple[tuple[str, str], ...]:
+    """Each (Analysis, basis) of the published effect-scale corrections that are of its current row, oldest first.
+
+    A row that an Increment published after a correction is the Increment's: that correction was of the row it replaced
+    (`increment.correction_placements`). ValueError where the Validation Record's history is malformed or cannot be placed.
+    """
+    from ogstores import increment
+
+    record = bundle.validation
+    if not (isinstance(record, Mapping) and record.get(EFFECT_SCALE_HISTORY) is not None):
+        return ()
+    published, placed = increment.correction_placements(bundle, increment.load(bundle))
+    since = increment.row_publications(published)
+    found: list[tuple[str, str]] = []
+    for entry, count in placed:
+        items = entry.get("rescaled")
+        if not isinstance(items, list):
+            raise ValueError(f"validation.yaml's {EFFECT_SCALE_HISTORY} holds a correction whose rescaled Analyses are "
+                             f"not a list: {items!r:.120}")
+        for item in items:
+            if not (isinstance(item, Mapping) and isinstance(item.get("analysis_id"), str)
+                    and isinstance(item.get("basis"), str)):
+                raise ValueError(f"validation.yaml's {EFFECT_SCALE_HISTORY} holds a rescaled Analysis without an "
+                                 f"analysis_id and basis: {item!r:.120}")
+            if since.get(item["analysis_id"], 0) <= count:
+                found.append((item["analysis_id"], item["basis"]))
+    return tuple(found)
+
+
 #: The suffix of the release a release that completes its own Store publishes second (ADR 0037).
 COMPLETED_RELEASE_SUFFIX: str = "-completed"
 

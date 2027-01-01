@@ -2128,10 +2128,13 @@ class CorrectionsTest(TempDirCase):
         self.build()
         self.assertEqual(query(self.root, "SELECT * FROM exclusions ORDER BY reason"),
                          [("OGS-00001", "mis_scaled_z", 2), ("OGS-00001", "orientation_failure", 1)])
-        self.sidecar("exclusions.tsv", "analysis_id\treason", "X1\tmis_scaled_z", "X1\tmis_scaled_z")
-        self.build()
-        self.assertEqual(query(self.root, "SELECT store_id, decision FROM selection ORDER BY store_id"),
-                         [("OGS-00001", "refused"), ("OGS-00002", "listed")])
+        for lines in (("analysis_id\treason", "X1\tmis_scaled_z", "X1\tmis_scaled_z"), ("analysis_id\tcategory",),
+                      ("analysis_id\treason\treason", "X1\ta\tb"), ("analysis_id\treason", "X1\t" + "x" * 200_000)):
+            with self.subTest(lines[0]):
+                self.sidecar("exclusions.tsv", *lines)
+                self.build()
+                self.assertEqual(query(self.root, "SELECT store_id, decision FROM selection ORDER BY store_id"),
+                                 [("OGS-00001", "refused"), ("OGS-00002", "listed")])
 
 
 class HitCountTest(TempDirCase):

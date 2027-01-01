@@ -340,7 +340,7 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   (`analysis_catalog.corrections`): the repair of its source file (`sidecars/source_repairs.tsv`), then the basis
   of each published effect-scale correction, oldest first (the Validation Record's `effect_scale_corrections`). A
   row an Increment published after a correction is its own, so that correction is not listed for it, nor does it
-  give its `effect_scale_note` (`increment.correction_placements`). A
+  give its `effect_scale_note` (`ogstores.bundle.governing_rescales`). A
   reviewed table under `corrections/` is not read, as it may not be published yet. `lifted_from` is `GRCh37` where
   the source gave its positions on that build, by the manifest's `source_assembly`, else its `source_genome_build`, or a row of
   `sidecars/source_lifts.tsv`. `NULL` in either says that none is recorded, not that the source had no fault.
