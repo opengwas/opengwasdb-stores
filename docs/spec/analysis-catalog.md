@@ -334,7 +334,7 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   the bundle's `sidecars/ancestry.tsv`, or, where a bundle has none, from
   `<registry>/../resources/annotations/ancestry/estimates.tsv`. They are `NULL` where no frequencies were
   fitted, where the fit failed a gate that says it is unsound, and where the sidecar's Assigned Ancestry is not
-  the manifest's. A Store in both places, or a table row whose Analysis or Store has gone or whose Assigned Ancestry has changed,
+  the manifest's. For a listed or placeholder Store, rows in both places, or a table row whose Analysis or Store has gone or whose Assigned Ancestry has changed,
   refuses the build. The table is a version input, and uncommitted changes refuse it too.
   Build internals
   (`source_file`, checksums, `inclusion_reason`, `exclude_from_build`,
