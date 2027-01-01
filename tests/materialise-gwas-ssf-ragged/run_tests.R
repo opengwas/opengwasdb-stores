@@ -45,7 +45,7 @@ dir.create(file.path(release_dir, "sidecars"), recursive = TRUE)
 raw_source <- file.path(tmp, "source.h.tsv.gz")
 raw <- data.table(
   chromosome = rep("chr1", 9),
-  base_pair_location = c(100L, 175L, 300L, 300L, 400L, 500L, 600L, 610L, 620L),
+  base_pair_location = c(100L, 175L, 300L, 300L, 400L, 500L, 995L, 1005L, 1020L),
   effect_allele = rep("A", 9),
   other_allele = rep("G", 9),
   beta = c(0.1, 0.2, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7, 0.8),
@@ -65,9 +65,10 @@ analysis_ids <- c(store_id, "fixture-analysis-two")
 region_template <- data.table(
   region_kind = c("significant_trans", "suggestive_trans", "suggestive_trans", "suggestive_trans", "qc_panel"),
   chromosome = "1",
-  # The third suggestive region is a range, kept whole; the others are leads.
-  start = c(90L, 300L, 500L, 595L, 400L),
-  end = c(160L, 300L, 500L, 615L, 400L),
+  # The third suggestive region is a range, kept whole, its ends of
+  # different lengths as text; the others are leads.
+  start = c(90L, 300L, 500L, 990L, 400L),
+  end = c(160L, 300L, 500L, 1010L, 400L),
   lead_variant_id = c("", "v3", "", "", "")
 )
 regions <- rbindlist(lapply(analysis_ids, function(id) {

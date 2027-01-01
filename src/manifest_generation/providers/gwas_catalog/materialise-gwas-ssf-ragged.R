@@ -222,7 +222,7 @@ materialise_one <- function(row, regions, qc_panel) {
   # A suggestive region is a lead's one base, or a range a policy with
   # suggestive_flank_bp kept whole.
   interval_ranges <- merge_intervals(analysis_regions[
-    region_kind != "qc_panel" & (region_kind != "suggestive_trans" | end > start)
+    region_kind != "qc_panel" & (region_kind != "suggestive_trans" | as.numeric(end) > as.numeric(start))
   ])
   keep <- positions_in_intervals(
     source$chromosome,
@@ -230,7 +230,7 @@ materialise_one <- function(row, regions, qc_panel) {
     interval_ranges
   )
 
-  suggestive <- analysis_regions[region_kind == "suggestive_trans" & end == start]
+  suggestive <- analysis_regions[region_kind == "suggestive_trans" & as.numeric(end) == as.numeric(start)]
   if (nrow(suggestive)) {
     source_position_key <- paste(source$chromosome, source$base_pair_location, sep = ":")
     blank_leads <- is.na(suggestive$lead_variant_id) | suggestive$lead_variant_id == ""

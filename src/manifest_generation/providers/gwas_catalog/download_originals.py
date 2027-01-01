@@ -7,6 +7,9 @@ downloads each one's original file with its ``-meta.yaml``, and writes the
 originals' Acquisition Manifest that the region filter reads. EBI's harmonised
 copies are read instead with ``--subdirectory harmonised/``.
 
+EBI's checksum of a ``-meta.yaml`` is not held to: it lists an older file's than the
+one it serves (GCST90032172, 1 January 2027).
+
 Re-running resumes: a finished file is checked against EBI's checksum and kept,
 a part-downloaded one continues. A file that cannot be fetched, or whose bytes
 are not EBI's, is ``data_failed`` in the manifest with the reason, and the run exits 1.
@@ -31,6 +34,7 @@ from pathlib import Path
 
 from manifest_generation.acquisition_manifest import ACQUISITION_MANIFEST
 from manifest_generation.connector_tsv import write_connector
+from manifest_generation.source_inventory import atomic_write
 from manifest_generation.source_metadata_table import load_source_metadata_table
 
 ROOT_URL = "https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/"
@@ -86,7 +90,7 @@ def _checksums(path: Path) -> tuple[str, str]:
     return md5.hexdigest(), sha256.hexdigest()
 
 
-def _fetch(url: str, destination: Path, md5: str, tries: int = 200) -> str:
+def _fetch(url: str, destination: Path, md5: str, min_free_bytes: float, tries: int = 200) -> str:
     """Download ``url`` to ``destination`` unless it is there already; return its sha256."""
     if destination.is_file():
         found, sha256 = _checksums(destination)
@@ -96,18 +100,22 @@ def _fetch(url: str, destination: Path, md5: str, tries: int = 200) -> str:
     partial = destination.with_name(destination.name + ".part")
     wrong = 0
     for attempt in range(tries):
+        if shutil.disk_usage(destination.parent).free < min_free_bytes:
+            raise OSError(f"less than {min_free_bytes / 1e9:.0f} GB free under {destination.parent}")
         result = _curl("-C", "-", "-o", str(partial), url)
-        # 33 and 22: nothing left to resume, so the part may be the whole file.
-        if result.returncode in (0, 22, 33) and partial.is_file():
+        if "error: 404" in result.stderr:
+            raise OSError(f"{url}: {result.stderr.strip()[:200]}")
+        # 416 and curl's 33: nothing left to resume, so the part may be the whole file.
+        complete = result.returncode in (0, 33) or "error: 416" in result.stderr
+        if complete and partial.is_file():
             found, sha256 = _checksums(partial)
             if found == md5:
                 partial.replace(destination)
                 return sha256
-            if result.returncode != 22:
-                partial.unlink()
-                wrong += 1
-                if wrong == 3:
-                    raise OSError(f"{url}: three downloads did not have EBI's md5 {md5}")
+            partial.unlink()
+            wrong += 1
+            if wrong == 3:
+                raise OSError(f"{url}: three downloads did not have EBI's md5 {md5}")
         time.sleep(min(120, 5 * (attempt + 1)))
     raise OSError(f"{url}: {result.stderr.strip()[:200]}")
 
@@ -117,15 +125,13 @@ def download(accession: str, pattern: str, subdirectory: str, out_dir: Path, min
     directory = study_directory(accession) + subdirectory
     row = dict.fromkeys(COLUMNS, "") | {"source_analysis_id": accession, "status": "data_failed"}
     try:
-        if shutil.disk_usage(out_dir).free < min_free_bytes:
-            raise OSError(f"less than {min_free_bytes / 1e9:.0f} GB free under {out_dir}")
         md5, name = listed_file(_text(ROOT_URL + directory + "md5sum.txt"), pattern, accession)
         url, destination = ROOT_URL + directory + name, out_dir / directory / name
         destination.parent.mkdir(parents=True, exist_ok=True)
-        sha256 = _fetch(url, destination, md5)
+        sha256 = _fetch(url, destination, md5, min_free_bytes)
         sidecar = destination.with_name(name + "-meta.yaml")
         if not sidecar.is_file():
-            sidecar.write_text(_text(url + "-meta.yaml"), encoding="utf-8")
+            atomic_write(sidecar, _text(url + "-meta.yaml"))
     except OSError as error:
         return row | {"error": " ".join(str(error).split())}
     return row | {
@@ -146,12 +152,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--connections", type=int, default=3)
     parser.add_argument("--min-free-tb", type=float, default=2.0, help="stop fetching below this much free disk")
     args = parser.parse_args(argv)
-    accessions = [
-        row["source_analysis_id"] for row in load_source_metadata_table(args.source_metadata_table).rows
-        if row["store_key"] in args.store_key
-    ]
-    if not accessions:
-        parser.error(f"no study in {args.source_metadata_table} has store_key {', '.join(args.store_key)}")
+    table = load_source_metadata_table(args.source_metadata_table).rows
+    absent = sorted(set(args.store_key) - {row.get("store_key") for row in table})
+    if absent:
+        parser.error(f"no study in {args.source_metadata_table} has store_key {', '.join(absent)}")
+    accessions = [row["source_analysis_id"] for row in table if row.get("store_key") in args.store_key]
     args.out_dir.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(args.connections) as pool:
         rows = list(pool.map(

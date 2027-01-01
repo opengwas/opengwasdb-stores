@@ -115,6 +115,27 @@ class DownloadOriginalsTest(unittest.TestCase):
         self.assertEqual(self.run_main(), 1)
         self.assertIn("0 files in md5sum.txt", self.rows()["GCST90032172"].error)
 
+    def test_a_file_ebi_lists_and_does_not_serve_fails_at_once(self) -> None:
+        url = download_originals.ROOT_URL + study_directory("GCST90032172") + "GCST90032172_buildGRCh38.tsv.gz"
+        del self.ebi.files[url]
+        self.assertEqual(self.run_main(), 1)
+        self.assertIn("404", self.rows()["GCST90032172"].error)
+
+    def test_the_disk_floor_stops_fetching_and_keeps_what_is_there(self) -> None:
+        self.run_main()
+        whole = Path(self.rows()["GCST90033001"].location)
+        whole.unlink()
+        full = mock.Mock(free=-1)
+        with mock.patch.object(download_originals.shutil, "disk_usage", return_value=full):
+            self.assertEqual(self.run_main(), 1)
+        self.assertTrue(self.rows()["GCST90032172"].ready)
+        self.assertIn("free", self.rows()["GCST90033001"].error)
+
+    def test_a_group_with_no_study_is_refused(self) -> None:
+        with self.assertRaises(SystemExit):
+            main(["--source-metadata-table", str(self.table), "--store-key", "mine", "--store-key", "mien",
+                  "--pattern", PATTERN, "--out-dir", str(self.tmp), "--out", str(self.tmp / "o.tsv")])
+
     def test_ebis_directories(self) -> None:
         self.assertEqual(study_directory("GCST90032172"), "GCST90032001-GCST90033000/GCST90032172/")
         self.assertEqual(study_directory("GCST90033000"), "GCST90032001-GCST90033000/GCST90033000/")

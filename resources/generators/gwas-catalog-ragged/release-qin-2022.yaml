@@ -16,9 +16,9 @@ description: >
   Genome-wide association studies of the abundance of 473 gut microbial taxa in
   5,959 Finnish individuals (Qin et al. 2022, PMID 35115689), as a signals-only
   ragged release. Each source file is filtered at acquisition to 1 Mb either side
-  of every association at P < 5e-8, and of every one at P < 1e-5 whose minor
-  allele frequency is at least 1%; rarer associations at P < 1e-5 keep their lead
-  variant only. The QC panel is kept too.
+  of every association at P <= 5e-8 and, outside those regions, of every one at
+  P <= 1e-5 whose minor allele frequency is at least 1%; rarer associations at
+  P <= 1e-5 keep their lead variant only. The QC panel is kept too.
 notes: >
   The cohort is Finnish. Assigned Ancestry and the LD panel are European, so
   imputation and clumping fit less well where Finnish LD differs.
@@ -102,7 +102,7 @@ reference_resources:
     kind: trait_ontology_mapping
     location: resources/reference-resources/canonical-trait-mapping-efo
     location_kind: tracked_directory
-    version: "3"
+    version: "4"
 
 ancestry_assignment:
   reference_resource_id: ukb-ancestry-mixture-hg38

@@ -43,6 +43,7 @@ import gzip
 import math
 import os
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Iterator
 
@@ -370,11 +371,13 @@ def _is_common(
     if value in _MISSING_FREQUENCY:
         return False
     try:
-        frequency = float(value)
-    except ValueError as exc:
-        raise RegionFilterError(f"{path}: data row {index + 1}: {exc}") from None
-    # Rounded, so 0.9 is a minor allele frequency of 0.1 and not just under it.
-    return round(min(frequency, 1 - frequency), 12) >= policy.suggestive_min_maf
+        frequency = Decimal(value.decode("utf-8"))
+    except (ArithmeticError, ValueError):
+        raise RegionFilterError(
+            f"{path}: data row {index + 1}: {value!r} is not an allele frequency"
+        ) from None
+    # Decimal, so 0.9 is a minor allele frequency of 0.1 and not just under it.
+    return min(frequency, 1 - frequency) >= Decimal(str(policy.suggestive_min_maf))
 
 
 def _rows(path: Path, columns: dict[str, int]) -> Iterator[tuple[int, bytes, str, int, float]]:
