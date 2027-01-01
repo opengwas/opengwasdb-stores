@@ -64,6 +64,9 @@ opengwasdb = { git = "https://github.com/opengwas/opengwasdb", branch = "main", 
 # engine (docs/architecture/engine-imports-baseline.yaml), so it declares ogquery itself,
 # with the constraint and the `genotype` extra opengwasdb's `ld-build` extra carries.
 ogquery = { version = ">=0.24,<0.25", extras = ["genotype"] }
+# GTEx publishes its QTL statistics as Parquet (providers/besd/gtex_values.py). From PyPI,
+# one wheel: conda-forge's brings about fifty packages and moves curl.
+pyarrow = ">=18"
 
 [feature.r.dependencies]
 r-base = ">=4.3"

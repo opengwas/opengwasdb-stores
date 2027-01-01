@@ -898,7 +898,7 @@ config names as a Reference Resource (#292).
 
 ### QTL studies published as per-chromosome BESD files
 
-`src/manifest_generation/providers/besd/` has three modules for a gene-level QTL study
+`src/manifest_generation/providers/besd/` has five modules for a gene-level QTL study
 whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the first user:
 `resources/generators/brainmeta-cis-eqtl/README.md` has its commands).
 
@@ -914,6 +914,13 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   file set is compared with its source first. The published GRCh37 table is lifted here, and
   an association with no published match at its position and alleles is left out and
   counted. It also writes each probe's published sample size.
+- **`gtex_values`** does the same for a GTEx v10 tissue, from GTEx's per-chromosome Parquet
+  files. It writes a new file set from the published rows and checks the given one against
+  them: a beta, allele frequency or variant that differs for any other reason than the two
+  known faults stops it. The faults are SEs worked out from P values, and round positions
+  (`1.6e+07`) read back as one digit, which also lost associations. Both are put right, and
+  a published row with no SE is left out. GTEx's `variant_id` names the reference allele, so
+  the indel table comes from it. The counts are in `<out>.published-values.yaml`.
 - **`source_metadata_adapter`** writes the Source Metadata Table from the `.epi`, one row
   per Ensembl gene. The Analysis id is the probe as the file spells it, with any version;
   the target gene is unversioned; the label is the `.epi`'s gene symbol. The tissue and
