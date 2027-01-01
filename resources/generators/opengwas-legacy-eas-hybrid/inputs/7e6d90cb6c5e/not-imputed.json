@@ -1,0 +1,5 @@
+{
+  "ieu-a-11": "a sparse legacy source: marked not imputed on the splice list; the triage says 'sparse: 154,590 variants; name in --not-imputed' (#647, inputs taken 2027-01-01), so completion leaves it Observed-Only (ADR 0046 §3)",
+  "ieu-a-293": "a sparse legacy source: marked not imputed on the splice list; the triage says 'sparse: 157,116 variants; name in --not-imputed' (#647, inputs taken 2027-01-01), so completion leaves it Observed-Only (ADR 0046 §3)",
+  "ieu-a-969": "a sparse legacy source: marked not imputed on the splice list; the triage says 'sparse: 156,116 variants; name in --not-imputed' (#647, inputs taken 2027-01-01), so completion leaves it Observed-Only (ADR 0046 §3)"
+}

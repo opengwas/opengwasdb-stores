@@ -90,10 +90,15 @@ copy are indels.
   `CC0-1.0`, 6,025 `EMBL-EBI-Terms-of-Use` (all 4,443 of Chen et al. 2023 among
   them), 7 `CORECT-academic`, 2 `CC-BY-NC-ND-4.0`, 1 `not-stated`
   (GCST90255677) and 23 `not-listed` (Venkatesh et al. 2025, GCST90483463 to
-  483502 with gaps).
+  483502 with gaps). Later reads added the studies an Increment takes: on 1
+  January 2027, OGS-00032's 230 East Asian studies, all `CC0-1.0`, and the 339
+  other ready studies of its inventory, 286 `CC0-1.0` and 53
+  `EMBL-EBI-Terms-of-Use` (`ogs00032-splice-20270101/`).
 - **`opengwas-ieu-ab.tsv`**: the 393 legacy studies on the splice list that are
   not out (`/data/opengwasdb/work/legacy-migration/splice-list.tsv`), each on
   the owner's permission.
+- **`opengwas-legacy-eas.tsv`**: the 51 legacy studies of East Asian ancestry for
+  OGS-00032, on the same permission.
 
 The evidence is outside git, in `/data/opengwasdb/work/licences/`: the API
 answers and README texts in `evidence-2026-12-28/`, and the deposits' records,

@@ -1120,7 +1120,11 @@ contract (`PINNED_CONTRACT_KEYS`); for a Shared Hybrid, the `shared_policy_diges
 pins, in its receipt or its `shared_hybrid.policy_digest`; for any other Store, the same Source
 Collection, by the Resolution Area its receipts name; and the same build, or two builds a review
 in `docs/data/reviewed-resolvers.json` names together, which the Increment declares as
-`resolver.build_review`. Generation runs the same comparisons first, before it resolves. A new
+`resolver.build_review`. That review may also move the resolver's variant list, in a
+`variant_reference` block whose `from` and `to` each give a `path` and a `sha256`: the Store's
+receipt must read back with `from`, and the Increment's receipts must then name `to`. It is for a
+Store resolved against a list later engines refuse. No other setting can move. Generation runs
+the same comparisons first, before it resolves. A new
 candidate's `release.yaml` names the kept copy of its receipt.
 
 ### `increment.yaml`
@@ -1648,7 +1652,7 @@ own, answers to the later corrections alone (`increment.row_publications`).
 | Field | Required | Description |
 |---|---:|---|
 | `analysis_id` | Yes | Registry Analysis ID matching `analyses.tsv`. |
-| `repair` | Yes | The repair (`source_repair.REPAIRS`): `se_from_p`, `se_from_p_single_cohort`, `per_genotype_sd`, `per_genotype_sd_standardised`, `per_genotype_sd_lmor`, `linear_0_1`, `neff_z_to_log_or`, `reverse_effects`, `reverse_common_allele`, `reverse_swapped_z`, `beta_in_odds_ratio`, `blank_chromosome_x`, `z_to_beta` or `or_to_log_or`. |
+| `repair` | Yes | The repair (`source_repair.REPAIRS`): `se_from_p`, `se_from_p_single_cohort`, `per_genotype_sd`, `per_genotype_sd_standardised`, `per_genotype_sd_lmor`, `linear_0_1`, `neff_z_to_log_or`, `reverse_effects`, `reverse_common_allele`, `reverse_swapped_z`, `beta_in_odds_ratio`, `blank_chromosome_x`, `z_to_beta`, `or_to_log_or` or `inverse_se`. |
 | `fault` | Yes | The reviewed fault it corrects. For `z_to_beta`, `effect_is_a_z_score`: the Analysis's SD units are estimated from Z-scores by the repair, not given by the source, although its `analyses.tsv` row says `declared_standardised` beside `original_effect_scale` `z_score` (ADR 0046 §9). |
 | `original_sha256` | Yes | The original file's checksum. |
 | `sha256` | Yes | The repaired copy's checksum: the row's `checksum`. |

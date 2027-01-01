@@ -70,15 +70,16 @@ class CommittedTablesTest(unittest.TestCase):
         rows = licences.read_study_table(COMMITTED / f"{collection}.tsv", self.tables.terms)
         return Counter((row.licence, row.commercial_use) for row in rows.values())
 
-    def test_the_gwas_catalog_table_is_the_reads_of_28_and_30_december(self) -> None:
+    def test_the_gwas_catalog_table_is_the_reads_of_december_and_1_january(self) -> None:
         self.assertEqual(self.counts("gwas-catalog-ssf"), Counter({
-            ("CC0-1.0", "yes"): 4168, ("EMBL-EBI-Terms-of-Use", "unclear"): 6132,
+            ("CC0-1.0", "yes"): 4684, ("EMBL-EBI-Terms-of-Use", "unclear"): 6185,
             ("CORECT-academic", "no"): 7, ("CC-BY-NC-ND-4.0", "no"): 2, ("not-stated", "unclear"): 1,
             ("not-listed", "unclear"): 23,
         }))
 
     def test_the_legacy_studies_rest_on_the_owners_permission(self) -> None:
-        self.assertEqual(self.counts("opengwas-ieu-ab"), Counter({("OpenGWAS-owner-permission", "unclear"): 393}))
+        for collection, studies in (("opengwas-ieu-ab", 393), ("opengwas-legacy-eas", 51)):
+            self.assertEqual(self.counts(collection), Counter({("OpenGWAS-owner-permission", "unclear"): studies}))
         permission = self.tables.terms["OpenGWAS-owner-permission"]
         self.assertIn("issuecomment-8130376157", permission.url)
         self.assertIn("may be redistributed", permission.quote)
@@ -102,6 +103,8 @@ class CommittedTablesTest(unittest.TestCase):
         for config, collection in (
             ("gwas-catalog-eur-hybrid/release-eur-hybrid-full.yaml", "gwas-catalog-ssf"),
             ("opengwas-legacy-eur-hybrid/release-legacy-eur-hybrid.yaml", "opengwas-ieu-ab"),
+            ("gwas-catalog-eas-hybrid/release-eas-hybrid-full.yaml", "gwas-catalog-ssf"),
+            ("opengwas-legacy-eas-hybrid/release-legacy-eas-hybrid.yaml", "opengwas-legacy-eas"),
         ):
             with self.subTest(config=config):
                 base = load_release_config(paths.REPO_ROOT / "resources" / "generators" / config, paths.REPO_ROOT)

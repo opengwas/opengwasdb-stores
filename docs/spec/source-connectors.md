@@ -340,6 +340,11 @@ facts come from the legacy site's own JSON (`ieu-ab-legacy-metadata.tsv`), else 
 legacy public catalogue's entry (`ieu-ab-triage.tsv`), and a study in neither is
 refused by name.
 
+The code serves each legacy collection, one per release config: `opengwas-ieu-ab` for
+OGS-00011, and `opengwas-legacy-eas` for OGS-00032, whose Biobank Japan studies (`bbj-a`)
+the splice list marks `bbj`. `opengwas-legacy --config <release config>` says which, and
+the collection's id, its `inputs/` and its connectors folder follow from that config.
+
 | Legacy field | Canonical column |
 |---|---|
 | `id` | `source_analysis_id`; the Store keeps it as the Analysis's id |
@@ -437,6 +442,8 @@ That check compares variants within a study, so it passes a study reversed throu
 `blank_chromosome_x` is for a file whose effects are wrong on chromosome X alone. It blanks the effect, SE and interval there and leaves every other cell, so the engine reads no association on X. It refuses a file with no row on X. GCST005626 needs it: its `odds_ratio` column holds betas on X and odds ratios elsewhere.
 
 Two repairs change a scale by formula (ADR 0046 §9). `z_to_beta` is for a file whose effect is a Z-score: it writes `beta = z/sqrt(2p(1-p)(n + z²))` and `SE = 1/sqrt(2p(1-p)(n + z²))` from the row's `effect_allele_frequency` and its `n` (or `N`), the engine's own z-score formula, so `beta/SE` is the z and P stays. It reads z from `beta` beside an SE of exactly 1 on every row, or, where there is no `beta`, from a `z-score`, `z_score`, `Zscore`, `ZScore` or `z` column beside an SE missing on every row, which it renames `beta`; a duplicate z-score beside `beta` is not read. It refuses any other file, and one whose `|z|` differs from the z of its P by more than 1e-5 in more than 1 row in 10,000; the record gives the form read (`z_form`), the rows compared and disagreeing, and the largest difference. A row with no z, no frequency in (0, 1) or no positive `n` is blanked and counted: a z-less row's SE of 1 is no precision. "Missing" is the engine's missing cells and the Catalog's `#NA`, which the engine's reader takes as it takes any cell that is not a number, as no value (it derives an SE from P for it, as for `NA`); every repair reads `#NA` as no value, without parsing it cell by cell. An infinite SE is a value, and refused. An `effect_scale_decisions` row names it with scale `sd` and no counts, and the Analysis is built `declared_standardised` with `original_effect_scale` `z_score`. `or_to_log_or` is for a harmonised file whose `beta` holds an odds ratio, negated where the alleles were swapped: it writes `beta = sign(beta) ln|beta|` and keeps the SE, which is already on the log scale. A zero `beta` is no odds ratio and is blanked with its SE and counted. It refuses a file with an `odds_ratio` of its own, and one whose median `ln|beta|` is more than 0.05 from 0 (`median_abs_beta` in the record), and one where more than 1% of the converted `|beta|` are under 0.1 (`abs_beta_under_0_1`): an odds ratio is never near 0, and an ordinary beta nearly always is. The share is from real files: GCST002047 has none, 59 of 61 sampled GWAS Catalog `odds_ratio` columns 0.04% or fewer (the other two hold log odds ratios and fail the centring), and 279 of 285 sampled `beta` columns more than 1%, the other 6 failing the centring. Its decision has scale `log_or`.
+
+`inverse_se` is for a file whose `standard_error` column holds 1/SE (GCST90726610: `|beta| x standard_error` is the z of P on every row). It writes the reciprocal, blanks an interval beside it, and keeps and counts a cell that is no positive number. Unlike `se_from_p` it gives a beta of 0 its SE, where `se_from_p` would keep the wrong one. It refuses a file whose repaired `|beta/SE|` is over 0.05 from the P-value's |z| on more than 1% of rows (`beta_z_rows` and `beta_z_share_apart` in the record).
 
 Several files are repaired at once by a process each, with `--jobs` divided among them: reading files in threads of one process serialised them on its GIL (#643). Those readers stage their copies in directories the command made, and only the command publishes them; one file at a time runs in the command's own thread. An interrupt waits while a staging directory is made or a copy published, and otherwise stops the run where it is: SIGTERM or SIGINT to it, or a reader's death, which fails the run at once and names the file, stops every reader and band worker and removes every staging directory. A worker or reader exits when the process that started it does, even one killed outright. A repeat run takes a version 5 receipt as this version's for the eleven repairs version 6 left as they were (`beta_in_odds_ratio` among them), and a reversal's of any version, with every other check kept and the recorded version left as it is. The 24 Z-score files of OGS-00032 and GCST002047, 327 million rows, take 48 s at `--jobs 112` on 128 cores, with at most 26 GB resident across the processes.
 
@@ -717,10 +724,10 @@ checked by checksum:
 
 | Step | Record | Folder |
 |---|---|---|
-| lift GRCh37 → GRCh38 | `<id>.conversion.json` | `gwas-ssf/ieu-ab/` |
+| lift GRCh37 → GRCh38 | `<id>.conversion.json` | `gwas-ssf/ieu-ab/`, or `gwas-ssf/bbj-a/` for Biobank Japan |
 | merge an X-chromosome pair | `<id>.merge.json` (both halves' lifts followed) | `gwas-ssf/ieu-ab-merged/` |
 | drop frequencies | none: the copy is compared with its lifted file, every column but the frequency, which must be `NA` | `gwas-ssf/frequency-dropped/` |
-| fill frequencies from an LD panel | `<id>.frequency.json` | `gwas-ssf/panel-frequency/ieu-ab/` |
+| fill frequencies from an LD panel | `<id>.frequency.json` | `gwas-ssf/panel-frequency/ieu-ab/`, or `gwas-ssf/panel-frequency/bbj-a/` |
 | repair | `<id>.repair.json` | `gwas-ssf/repaired/` |
 
 The records are read first, and each names the files it read and wrote and

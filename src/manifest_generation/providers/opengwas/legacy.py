@@ -1,4 +1,8 @@
-"""The legacy OpenGWAS Source Collection (``opengwas-ieu-ab``) for OGS-00011's splice (#647).
+"""The legacy OpenGWAS Source Collections: ``opengwas-ieu-ab`` for OGS-00011's splice, ``opengwas-legacy-eas`` for OGS-00032's (#647).
+
+Each collection is one release config, and a command works on the one ``--config`` names (the
+European one without it): the collection's id, its inputs (``inputs/`` beside the config) and its
+connectors (``/data/opengwasdb/raw/<collection id>/connectors``) follow from that config.
 
 Three commands, run in order, and the splice's tables:
 
@@ -14,7 +18,7 @@ one step. It copies the data session's tables (``legacy_inputs.take_snapshot``) 
 SSGAC studies, the datasets the owner's ruling of 26 December 2026 named). It writes the Source
 Metadata Table (``source_metadata_adapter``) and the Acquisition Manifest
 (``write_acquisition_manifest``) from that copy, into ``<connectors>/<snapshot id>/``. The
-snapshot id is ``opengwas-ieu-ab-<digest>``, the digest of the inputs and of both connector files,
+snapshot id is ``<collection id>-<digest>``, the digest of the inputs and of both connector files,
 so a changed list or a changed file is always a new snapshot and the same content is always the
 same one. It freezes that inventory from a staged copy of the release config pointed at the new
 set, and only then replaces the release config with it (``os.replace``): an interruption at any
@@ -61,6 +65,7 @@ from manifest_generation.providers.opengwas import legacy_inputs
 from manifest_generation.providers.opengwas.legacy_inputs import (
     DEFAULT_ORIGIN,
     GENERATOR_DIR,
+    LEGACY_SETS,
     LegacyInputError,
     Snapshot,
     load_snapshot,
@@ -72,12 +77,8 @@ from manifest_generation.providers.opengwas.write_acquisition_manifest import (
 )
 from manifest_generation.source_inventory import InventoryError
 
-SOURCE_COLLECTION_ID = "opengwas-ieu-ab"
 CONFIG = GENERATOR_DIR / "release-legacy-eur-hybrid.yaml"
-INPUTS_ROOT = GENERATOR_DIR / "inputs"
-DEFAULT_CONNECTORS = Path("/data/opengwasdb/raw/opengwas-ieu-ab/connectors")
-#: Every file the lineage checks hashes, by path, size and modification time.
-DEFAULT_HASH_CACHE = DEFAULT_CONNECTORS / "sha256-cache.tsv"
+RAW_ROOT = Path("/data/opengwasdb/raw")
 #: Below this many rows ``lacks`` notes a file that no source designates not imputed: a note, not a
 #: hold, since only a targeted array or a published subset is sparse (ADR 0046 §3).
 SPARSE_ROWS = 1_000_000
@@ -90,7 +91,7 @@ TARGETED_ARRAY = re.compile(r"\b(?:cardio-?)?metabo-?chip\b|\bimmuno-?chip\b|\be
 
 
 def splice_ids(snapshot: Snapshot) -> list[str]:
-    return [r["analysis_id"] for r in snapshot.tables["splice-list.tsv"] if r["set"] == "ieu" and r["status"] == "in"]
+    return [r["analysis_id"] for r in snapshot.tables["splice-list.tsv"] if r["set"] in LEGACY_SETS and r["status"] == "in"]
 
 
 def not_imputed_table(snapshot: Snapshot) -> dict[str, str]:
@@ -142,6 +143,12 @@ def write_derived_tables(snapshot: Snapshot) -> None:
         writer.writerows(consortium_terms_table(snapshot))
 
 
+def source_collection_id(config: Path = CONFIG) -> str:
+    """The Source Collection a release config is for."""
+    document = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
+    return str(document["source_collection"]["source_collection_id"])
+
+
 def current_inputs(config: Path = CONFIG) -> Path:
     """The inputs copy the release config reads: the directory of its effect-scale screen."""
     document = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
@@ -170,14 +177,22 @@ def _digest(*parts: str) -> str:
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
 
-def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path = INPUTS_ROOT,
-            connectors_root: Path = DEFAULT_CONNECTORS, hash_cache: Path | None = DEFAULT_HASH_CACHE,
+def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path | None = None,
+            connectors_root: Path | None = None, hash_cache: Path | None = None,
             workers: int = 32, repo_root: Path = REPO_ROOT, screen: Path | None = None) -> dict[str, Any]:
-    """Refresh the inputs copy, the connectors and the frozen inventory together (module docstring)."""
+    """Refresh the inputs copy, the connectors and the frozen inventory together (module docstring).
+
+    The hash cache, every file the lineage checks hash by path, size and modification time, is
+    ``sha256-cache.tsv`` among the connectors unless `hash_cache` names another.
+    """
     from manifest_generation.inventory import freeze_release
     from manifest_generation.release_config import load_release_config
 
     config = Path(config)
+    collection = source_collection_id(config)
+    inputs_root = inputs_root or config.parent / "inputs"
+    connectors_root = connectors_root or RAW_ROOT / collection / "connectors"
+    hash_cache = hash_cache or connectors_root / "sha256-cache.tsv"
     inputs_root.mkdir(parents=True, exist_ok=True)
     connectors_root.mkdir(parents=True, exist_ok=True)
     stage = inputs_root / f".staging-{os.getpid()}"
@@ -199,12 +214,12 @@ def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path = INPUTS_R
 
         shutil.rmtree(connectors_stage, ignore_errors=True)
         connectors_stage.mkdir()
-        table = connectors_stage / f"{SOURCE_COLLECTION_ID}.source-metadata.tsv"
-        manifest = connectors_stage / f"{SOURCE_COLLECTION_ID}.acquisition-manifest.tsv"
+        table = connectors_stage / f"{collection}.source-metadata.tsv"
+        manifest = connectors_stage / f"{collection}.acquisition-manifest.tsv"
         derived = write_source_metadata_table(snapshot, table)
         ids = [row["source_analysis_id"] for row in derived.rows]
         acquired, _ = write_acquisition_manifest(snapshot, ids, manifest, workers=workers, hash_cache=hash_cache)
-        snapshot_id = (f"{SOURCE_COLLECTION_ID}-"
+        snapshot_id = (f"{collection}-"
                        f"{_digest(inputs_key, legacy_inputs.sha256_file(table), legacy_inputs.sha256_file(manifest))[:12]}")
         connectors = connectors_root / snapshot_id
         if connectors.is_dir():
@@ -223,7 +238,7 @@ def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path = INPUTS_R
         shutil.rmtree(stage, ignore_errors=True)
         shutil.rmtree(connectors_stage, ignore_errors=True)
         staged_config.unlink(missing_ok=True)
-    removed = _remove_unnamed(inputs_root, inputs, outcome.inventory_path.parent, snapshot_id)
+    removed = _remove_unnamed(inputs_root, inputs, outcome.inventory_path.parent, collection, snapshot_id)
     not_ready = {a.analysis_id: a.row["error"] for a in acquired if a.row["status"] != "ok"}
     return {"snapshot_id": snapshot_id, "changed": changed, "inputs": inputs, "table": table,
             "manifest": manifest, "inventory": outcome.inventory_path, "rows": len(ids),
@@ -231,14 +246,14 @@ def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path = INPUTS_R
             "removed": removed}
 
 
-def _remove_unnamed(inputs_root: Path, inputs: Path, inventories: Path, snapshot_id: str) -> list[str]:
+def _remove_unnamed(inputs_root: Path, inputs: Path, inventories: Path, collection: str, snapshot_id: str) -> list[str]:
     """The inputs copies and frozen inventories of this collection the release config no longer names."""
     removed: list[str] = []
     for directory in inputs_root.iterdir():
         if directory.is_dir() and directory != inputs and not directory.name.startswith("."):
             shutil.rmtree(directory)
             removed.append(str(directory))
-    for path in inventories.glob(f"{SOURCE_COLLECTION_ID}-*"):
+    for path in inventories.glob(f"{collection}-*"):
         if not path.name.startswith(f"{snapshot_id}."):
             path.unlink()
             removed.append(str(path))
@@ -430,8 +445,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     fresh = commands.add_parser("refresh", help="refresh the inputs copy, connectors and inventory together")
     fresh.add_argument("--from", dest="origin", type=Path, default=DEFAULT_ORIGIN)
     fresh.add_argument("--config", type=Path, default=CONFIG)
-    fresh.add_argument("--connectors", type=Path, default=DEFAULT_CONNECTORS)
-    fresh.add_argument("--hash-cache", type=Path, default=DEFAULT_HASH_CACHE)
+    fresh.add_argument("--connectors", type=Path, help="default: /data/opengwasdb/raw/<collection id>/connectors")
+    fresh.add_argument("--hash-cache", type=Path, help="default: sha256-cache.tsv among the connectors")
     fresh.add_argument("--workers", type=int, default=default_workers())
     fresh.add_argument("--screen", type=Path,
                        help="the effect-scale screen to take, in place of the one under --from "

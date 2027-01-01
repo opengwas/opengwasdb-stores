@@ -1,0 +1,38 @@
+placed_on: '2027-01-01'
+placed_by: manifest_generation.providers.opengwas.legacy place-reviewed
+origins:
+- /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/reviewed-rows/legacy
+tables:
+  direction-checks.tsv:
+    sha256: 3e429fa5786ec1528c695bcfb09ba8ed1a6f42f488ce658e61fd471e585b36cf
+    rows: 3
+    from:
+    - origin: /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/reviewed-rows/legacy/direction-checks.tsv
+      sha256: 3e429fa5786ec1528c695bcfb09ba8ed1a6f42f488ce658e61fd471e585b36cf
+      rows: 3
+  effect-scale-decisions.tsv:
+    sha256: 9bbbca18b841097fdc5e7496f0ad14512ddc9bd251d9a6fc22a9f00300a67bc3
+    rows: 7
+    from:
+    - origin: /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/reviewed-rows/legacy/effect-scale-decisions.tsv
+      sha256: 9bbbca18b841097fdc5e7496f0ad14512ddc9bd251d9a6fc22a9f00300a67bc3
+      rows: 7
+  sample-size-column-exclusions.tsv:
+    sha256: 26bc6085fcbe2397f0e014da5d065c66218bcf3944b36916af9b07cee8877099
+    rows: 1
+    from:
+    - origin: /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/reviewed-rows/legacy/sample-size-column-exclusions.tsv
+      sha256: 26bc6085fcbe2397f0e014da5d065c66218bcf3944b36916af9b07cee8877099
+      rows: 1
+checked_not_placed:
+  /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/reviewed-rows/legacy/effect-scale-screen.tsv:
+    sha256: a816c117bd8bd91991662b28732ba1f8cc35d491c7aa49485b936e4f6b3b4eca
+    rows: 51
+    placed: false
+    why: equal to the snapshot's screen, which is read
+  /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/reviewed-rows/legacy/pmids.tsv:
+    sha256: b7d6ac469f1e28eb97775079473bc21e418f9bb767e4daa881a5294607b4cc97
+    rows: 0
+    placed: false
+    why: 'reviewed PubMed IDs: read through the snapshot (legacy_inputs.INPUTS), never
+      placed'

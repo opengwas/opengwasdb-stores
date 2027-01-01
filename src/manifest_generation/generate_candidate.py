@@ -631,6 +631,10 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
                 f"{pipeline.config.base.source_collection_id!r}, and the bundle's rows were resolved for {own!r}; "
                 "a Store that is not a shared Hybrid takes rows only from its own collection (ADR 0046 §1)"
             )
+    try:
+        bundle_receipt = agreement.under_reviewed_reference(bundle_receipt, resolver_tool_identity(pipeline.config))
+    except agreement.AgreementError as exc:
+        raise CandidateError(f"{pipeline.store_id}: the bundle's resolver receipt {exc}") from exc
     difference = receipt_settings_difference(bundle_receipt, pipeline.config)
     if difference is not None:
         raise CandidateError(

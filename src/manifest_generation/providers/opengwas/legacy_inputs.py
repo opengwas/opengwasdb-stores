@@ -62,6 +62,8 @@ from manifest_generation.source_inventory import InventoryError
 
 #: The legacy collection's generator directory: its release config, inputs and reviewed tables.
 GENERATOR_DIR: Path = REPO_ROOT / "resources" / "generators" / "opengwas-legacy-eur-hybrid"
+#: The splice list's ``set`` names whose studies are legacy OpenGWAS's own; ``ebi`` is the GWAS Catalog's.
+LEGACY_SETS: tuple[str, ...] = ("ieu", "bbj")
 #: Where the data session keeps the curation.
 DEFAULT_ORIGIN: Path = Path("/data/opengwasdb/work/legacy-migration")
 #: Snapshot name -> path under the origin. The effect-scale screen is the data session's run

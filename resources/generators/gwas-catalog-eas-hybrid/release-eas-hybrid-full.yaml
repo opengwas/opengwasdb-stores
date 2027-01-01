@@ -12,6 +12,10 @@ release_config_version: 1
 label: eas-hybrid-full
 association_coverage: gwas
 access_posture: public
+# OGS-00032 is a shared Hybrid (ADR 0046, amended 29 December 2026): its
+# Increments may take Analyses from other Source Collections that declare its
+# shared policy word for word.
+shared_hybrid: true
 description: >
   Every ready Analysis in the hybrid__East-Asian candidate pool of the EBI GWAS
   Catalog harmonised GWAS-SSF Source Collection, resolved through AF-based
@@ -26,14 +30,35 @@ notes: >
   Store takes harmonised files only, as OGS-00011 does. Only the subset the
   frozen Source Inventory records as ready becomes release membership.
 
+  The 2027-01-01 snapshot (#647) adds 230 to those: the 220 East Asian studies
+  of Sakaue 2021 (PMID 34594039), which the candidate table had put in a Dense
+  Store of their own and ADR 0046 (29 December 2026) gives this one, and 10 the
+  Catalog has added since.
+
 source_collection:
   source_collection_id: gwas-catalog-ssf
+  # Each study's licence (#647). resources/annotations/licences/README.md.
+  licences: resources/annotations/licences/gwas-catalog-ssf.tsv
   connectors:
-    source_metadata_table: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-11-05/gwas-catalog-ssf-eas-hybrid.source-metadata.tsv
-    acquisition_manifest: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-11-05/gwas-catalog-ssf-eas-hybrid.acquisition-manifest.tsv
+    source_metadata_table: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2027-01-01/gwas-catalog-ssf-eas-hybrid.source-metadata.tsv
+    acquisition_manifest: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2027-01-01/gwas-catalog-ssf-eas-hybrid.acquisition-manifest.tsv
   inventory:
-    snapshot_id: gwas-catalog-ssf-eas-hybrid-2026-11-05
+    snapshot_id: gwas-catalog-ssf-eas-hybrid-2027-01-01
     directory: resources/inventories
+  # ADR 0046 §6. Only `permitted` enters a public Store. The owner ruled these
+  # terms permitted on 27 December 2026 (the url below).
+  redistribution:
+    terms: >-
+      NHGRI-EBI GWAS Catalog summary statistics: CC0 1.0 unless the study page
+      or a readme.txt beside the file states otherwise (GWAS Catalog About,
+      FAQ A6 and H7, https://www.ebi.ac.uk/gwas/docs/faq#faqH7CC0License);
+      files submitted before March 2021 are under the EMBL-EBI Terms of Use,
+      which place no restriction on redistribution beyond the data owner's
+      (Terms of Use, Data 3). Per-study licence fields not read. The owner
+      ruled these terms permitted on 27 December 2026.
+    url: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8131260403
+    read_on: "2026-12-27"
+    status: permitted
 
 selection:
   where:
@@ -54,6 +79,9 @@ build:
     checkpoint: true
     source-reader-capability: opengwasdb.gwas-ssf
     source-assembly: hg38
+    # The 0.4.0 Build Recipe, as the bundle's build.yaml has it (#566, #572).
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
   post:
     top_hits: false
     overview: true
@@ -98,6 +126,10 @@ release_policy:
   # #441), whether the row's source effect was unestimated or a zero that EBI's
   # harmonisation wrote as +-DBL_MIN; each reason says which.
   effect_placeholder_exclusions: resources/generators/gwas-catalog-eas-hybrid/effect-placeholder-exclusions.tsv
+  # The scale screen of every study an Increment adds or replaces, at the file it
+  # is built from, and the reviewed scales and repairs (ADR 0046 §9, #643, #647).
+  effect_scale_screen: resources/generators/gwas-catalog-eas-hybrid/effect-scale-screen.tsv
+  effect_scale_decisions: resources/generators/gwas-catalog-eas-hybrid/effect-scale-decisions.tsv
 
 reference_resources:
   - resource_id: ukb-ancestry-mixture-hg38

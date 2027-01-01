@@ -1449,7 +1449,7 @@ class LegacyCollectionConfigTests(unittest.TestCase):
 class LegacyRefreshTests(unittest.TestCase):
     """`opengwas-legacy refresh`: a snapshot named by its content, swapped in whole (#647 review)."""
 
-    CONFIG = ("source_collection:\n  inventory:\n    snapshot_id: old\n  connectors:\n"
+    CONFIG = ("source_collection:\n  source_collection_id: opengwas-ieu-ab\n  inventory:\n    snapshot_id: old\n  connectors:\n"
               "    source_metadata_table: /old/table.tsv\n    acquisition_manifest: /old/manifest.tsv\n"
               "release_policy:\n  effect_scale_screen: /old/inputs/effect-scale-screen.tsv\n"
               "  not_imputed: /old/inputs/not-imputed.json\n")
@@ -1533,6 +1533,20 @@ class LegacyRefreshTests(unittest.TestCase):
         record = yaml.safe_load((third["inputs"] / "inputs.meta.yaml").read_text(encoding="utf-8"))
         self.assertEqual(record["files"]["effect-scale-screen.tsv"]["origin"], str(screen))
         self.assertTrue((self.connectors / first["snapshot_id"]).is_dir())
+
+    def test_a_second_collection_is_named_by_its_own_config_and_leaves_the_firsts_inventory(self) -> None:
+        # OGS-00032's legacy studies: the same command, another config (#647).
+        first = self.refresh()
+        self.config = self.config.with_name("release-eas.yaml")
+        self.config.write_text(self.CONFIG.replace("opengwas-ieu-ab", "opengwas-legacy-eas"), encoding="utf-8")
+        self.inputs = self.inputs.with_name("inputs-eas")
+        (self.origin / "splice-list.tsv").write_text(
+            "analysis_id\tset\tstatus\tnot_imputed\nbbj-a-1\tbbj\tin\t\nGCST1\tebi\tin\t\n", encoding="utf-8")
+        second = self.refresh()
+        self.assertRegex(second["snapshot_id"], r"\Aopengwas-legacy-eas-[0-9a-f]{12}\Z")
+        self.assertEqual((second["rows"], second["table"].name), (1, "opengwas-legacy-eas.source-metadata.tsv"))
+        self.assertTrue(first["inventory"].is_file())
+        self.assertTrue(second["inventory"].is_file())
 
     def test_an_interrupted_refresh_leaves_the_old_set_intact(self) -> None:
         first = self.refresh()

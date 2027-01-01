@@ -15,7 +15,8 @@ the receipt behind the Store:
   collection only, named by the Resolution Area its receipts were resolved in;
 - **build**: the same engine build, or two builds a reviewed comparison in
   ``docs/data/reviewed-resolvers.json`` names as agreeing, which the Increment declares as
-  ``resolver.build_review``.
+  ``resolver.build_review``. That review may also move the resolver's variant list
+  (:func:`under_reviewed_reference`), the one setting that can.
 
 Manifest Generation's rules (``generation_rules.check_with_contract``) call it on every
 open Increment, so ``emit --increment`` (from generation or ``--from``) holds what it stages
@@ -42,6 +43,8 @@ from ogstores.engine import CONFIRMED, confirmation_problem
 REVIEWED_RESOLVERS: Path = REPO_ROOT / "docs" / "data" / "reviewed-resolvers.json"
 REVIEWED_RESOLVERS_SCHEMA: str = "ogstores-reviewed-resolvers-v1"
 _REVIEW_KEYS = frozenset({"builds", "reviewed", "evidence", "not_covered", "recorded", CONFIRMED})
+#: What a review may also state (owner's ruling needed, ADR 0045): the resolver's variant list moved too.
+VARIANT_REFERENCE: str = "variant_reference"
 _BUILD_KEYS = frozenset({"opengwasdb_version", "opengwasdb_resolver_sha256", "opengwasdb_commit"})
 
 #: The receipt contract's settings that admit an Analysis, which every Increment keeps from
@@ -259,7 +262,7 @@ def reviewed_agreements(path: Path | None = None) -> list[dict[str, Any]]:
             raise AgreementError(f"the reviewed resolvers file {path} has a review {index} that {problem}; a review "
                                  "not confirmed by the owner may not move a build, so none does")
         builds = review.get("builds") if isinstance(review, dict) else None
-        if not (isinstance(review, dict) and set(review) == _REVIEW_KEYS
+        if not (isinstance(review, dict) and set(review) - {VARIANT_REFERENCE} == _REVIEW_KEYS
                 and _stated(review["reviewed"]) and _stated(review["recorded"])
                 and all(isinstance(review[key], list) and review[key] and all(_stated(item) for item in review[key])
                         for key in ("evidence", "not_covered"))
@@ -271,7 +274,58 @@ def reviewed_agreements(path: Path | None = None) -> list[dict[str, Any]]:
                 f"{sorted(_REVIEW_KEYS)}, at least two builds of {sorted(_BUILD_KEYS)}, and at least one item "
                 "of evidence and one of what it does not cover"
             )
+        if VARIANT_REFERENCE in review and not _variant_reference_stated(review):
+            raise AgreementError(
+                f"the reviewed resolvers file {path} has a review {index} whose {VARIANT_REFERENCE} does not state "
+                "exactly 'from' and 'to', each a path and its sha256, for exactly two builds: the Store's, then the new one"
+            )
     return document["reviews"]
+
+
+def _variant_reference_stated(review: Mapping[str, Any]) -> bool:
+    moved = review[VARIANT_REFERENCE]
+    return (len(review["builds"]) == 2 and isinstance(moved, dict) and set(moved) == {"from", "to"}
+            and all(isinstance(end, dict) and set(end) == {"path", "sha256"} and _stated(end["path"])
+                    and isinstance(end["sha256"], str) and len(end["sha256"]) == 64 for end in moved.values()))
+
+
+def under_reviewed_reference(
+    receipt: Mapping[str, Any], current: tuple[str, str | None] | None, *, path: Path | None = None
+) -> Mapping[str, Any]:
+    """A Store's receipt as it reads under the variant list a review moved it to; else the receipt itself.
+
+    The engine refuses, before it reads a row, a variant list without the format marker, which the
+    lists before 17 November 2026 lack. So a Store resolved against one can take no Increment
+    unless the review that moves its build moves the list too. Such a review states both lists by
+    path and checksum, and its evidence is the same Analyses resolved under both. The receipt must
+    first read back with the list the review says it had: a receipt older than
+    ``resolver_variant_reference_sha256`` is proven by the digest it stored, which binds that
+    checksum. Every other setting, and the admission policy, is compared as before.
+    """
+    own = receipt_build(receipt)
+    if own is None or current is None or tuple(own) == tuple(current):
+        return receipt
+    for review in reviewed_agreements(path):
+        moved = review.get(VARIANT_REFERENCE)
+        pair = [(b["opengwasdb_version"], b["opengwasdb_resolver_sha256"]) for b in review["builds"]]
+        if moved is None or pair != [tuple(own), tuple(current)]:
+            continue
+        before, after = moved["from"], moved["to"]
+        contract = dict(receipt["contract"])
+        if contract.setdefault("resolver_variant_reference", before["path"]) != before["path"] or contract.setdefault(
+                "resolver_variant_reference_sha256", before["sha256"]) != before["sha256"]:
+            raise AgreementError(f"was resolved against another variant list than the one the review moves ({before['path']})")
+        read_back({**receipt, "contract": contract})
+        contract |= {"resolver_variant_reference": after["path"], "resolver_variant_reference_sha256": after["sha256"]}
+        resolver = dict(receipt["resolver"])
+        argv = list(resolver["argv"])
+        argv[argv.index("--variant-reference") + 1] = after["path"]
+        changed = {**receipt, "contract": contract, "resolver": resolver}
+        resolver |= {"argv": argv, "settings_formula": SETTINGS_FORMULA}
+        settings = receipt_settings(changed)
+        resolver["settings_digest"] = settings_digest(settings, receipt_setting_files(changed, settings))
+        return changed
+    return receipt
 
 
 def build_label(build: tuple[str, str | None]) -> str:
@@ -383,7 +437,10 @@ def agreement_errors(
     must be the review that names both builds.
     """
     shared = isinstance(release.get("shared_hybrid"), Mapping)
+    builds = {receipt_build(receipt) for _label, receipt in receipts} - {None}
     try:
+        if len(builds) == 1:
+            destination = under_reviewed_reference(destination, next(iter(builds)), path=reviews_path)
         own_settings, own_files = read_back(destination)
     except AgreementError as exc:
         return [f"the Store's receipt {exc}"], None
@@ -518,4 +575,5 @@ __all__ = [
     "reviewed_agreements",
     "settings_changes",
     "settings_digest",
+    "under_reviewed_reference",
 ]

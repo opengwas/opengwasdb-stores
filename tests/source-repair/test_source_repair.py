@@ -386,6 +386,31 @@ class SourceRepair(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn(message, error)
 
+    def test_inverse_se_writes_the_reciprocal_and_keeps_a_cell_that_has_none(self) -> None:
+        # GCST90726610's first rows: |beta| x "SE" is the z of P.
+        source = self.write_source([
+            self.reversal_row(beta="0.02202", standard_error="19.7683923705722", p_value="0.6633",
+                              ci_lower="-38.7", ci_upper="38.8"),
+            self.reversal_row(beta="-0.03183", standard_error="19.6826892868363", p_value="0.531"),
+            self.reversal_row(beta="0", standard_error="20", p_value="1"),
+            self.reversal_row(beta="0.1", standard_error="0", p_value="0.5"),
+            self.reversal_row(beta="0.1", standard_error="NA", p_value="0.5"),
+        ])
+        record, rows = self.repair(source, "inverse_se")
+        self.assertAlmostEqual(float(rows[0]["standard_error"]), 0.0505858, places=6)
+        self.assertEqual((rows[0]["beta"], rows[0]["ci_lower"], rows[0]["ci_upper"]), ("0.02202", "", ""))
+        # se_from_p would keep the wrong SE of a beta of 0.
+        self.assertEqual([row["standard_error"] for row in rows[2:]], ["0.050000000000000003", "0", "NA"])
+        self.assertEqual((record["repair"], record["fault"]), ("inverse_se", "one_over_se_written_as_se"))
+        self.assertEqual((record["rows_scaled"], record["rows_kept_unusable"], record["beta_z_rows"]), (3, 2, 2))
+
+    def test_inverse_se_refuses_a_file_whose_column_holds_the_se(self) -> None:
+        source = self.write_source([self.reversal_row(beta="0.02202", standard_error="0.0506", p_value="0.6633")])
+        code, error = self.invoke(self.write_review([("A1", source, "inverse_se", "", "", "PMID 1", "reviewed")]),
+                                  self.dir / "out")
+        self.assertEqual(code, 2)
+        self.assertIn("the column does not hold 1/SE", error)
+
     def test_only_an_interval_that_encloses_beta_on_its_own_scale_is_scaled(self) -> None:
         common = dict(chromosome="1", base_pair_location="611317", effect_allele="A", other_allele="G",
                       rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="")
