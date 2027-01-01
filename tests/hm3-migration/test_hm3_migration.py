@@ -439,7 +439,7 @@ class TestRegistryMigration(unittest.TestCase):
         # 14/16 and 2 until #602: ten priority Stores now defer hm3 to #601.
         self.assertIn("14/16 Dense-component bundles declare hm3; 2 explicitly opted out", rendered)
         record_check()
-        self.assertIn("10/10 Ragged-only bundles declare none", rendered)
+        self.assertIn("11/11 Ragged-only bundles declare none", rendered)
         record_check()
         self.assertIn("every registered Release Bundle", rendered)
 

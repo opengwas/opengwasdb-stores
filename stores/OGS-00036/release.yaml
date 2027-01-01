@@ -2,7 +2,8 @@ store_id: OGS-00036
 label: 2022-qin-gut-microbiome
 association_coverage: signals_only
 access_posture: public
-status: candidate
+status: accepted
+accepted_at: '2027-01-01T22:28:03Z'
 derived_from: null
 created_at: '2027-01-01T19:26:48Z'
 source_snapshot_id: gwas-catalog-ssf-qin-2022-2027-01-01
