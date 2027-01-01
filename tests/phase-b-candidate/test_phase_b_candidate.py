@@ -375,6 +375,9 @@ class FixtureBuilder:
             encoding="utf-8",
         )
         (trait_table_dir / "mapping.tsv").write_text(TRAIT_TABLE_TEXT, encoding="utf-8")
+        (trait_table_dir / "assessed.tsv").write_text(
+            "trait_label\toutcome\nTrait GCST90000003\treview\n", encoding="utf-8"
+        )
 
         config = {
             "release_config_version": RELEASE_CONFIG_VERSION,
@@ -2611,6 +2614,32 @@ class CandidateWorkflowTests(unittest.TestCase):
                 for analysis_id, (label, uri, term_label) in traits.items()
             },
         )
+
+    def test_a_label_nobody_assessed_is_refused_before_anything_is_resolved(self) -> None:
+        self._rewrite_candidate_traits({"GCST90000003": ("A new trait", "", "")})
+        result = _run_cli(self.fixture)
+        self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+        self.assertIn("1 trait label(s) have no source ontology term and were never assessed", result.stderr)
+        self.assertIn("'A new trait'", result.stderr)
+        self.assertIn("map-traits --config", result.stderr)
+        self.assertNotIn("Resolver manifest:", result.stdout)
+
+        # A source term in an unknown form on one Analysis does not let another's label through.
+        self._rewrite_candidate_traits({"GCST90000002": ("Weight", "https://example.org/trait/7", "x")})
+        result = _run_cli(self.fixture)
+        self.assertIn("'A new trait'", result.stderr)
+        self.assertFalse((self.fixture.registry_root / STORE_ID).exists())
+
+    def test_an_analysis_the_store_already_publishes_is_not_refused(self) -> None:
+        self.assertEqual(_run_cli(self.fixture).returncode, 0)
+        self._rewrite_candidate_traits({"GCST90000001": ("A new trait", "", "")})
+        self.assertEqual(_run_cli(self.fixture, "--stage", "prepare").returncode, 1)  # a candidate publishes nothing
+        release = self.fixture.registry_root / STORE_ID / "release.yaml"
+        text = release.read_text(encoding="utf-8")
+        self.assertIn("status: candidate", text)
+        release.write_text(text.replace("status: candidate", "status: built", 1), encoding="utf-8")
+        result = _run_cli(self.fixture, "--stage", "prepare")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_emitted_trait_columns_come_from_the_trait_ontology_mapping_step(self) -> None:
         self._rewrite_candidate_traits(

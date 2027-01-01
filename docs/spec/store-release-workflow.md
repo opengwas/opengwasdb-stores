@@ -2025,11 +2025,19 @@ run alone repeats the in-memory steps it needs, never `freeze`, `preflight` or
 |---|---|---|---|
 | `freeze` | the release config's connector files and Selection | the frozen inventory, its frozen connectors and provenance, when absent; `<work-root>/<id>/freeze/<snapshot>.json` | overwrite a frozen snapshot, or accept one frozen for another Selection |
 | `preflight` | frozen inventory, provenance, config, filesystem metadata | `<work-root>/<id>/preflight/<snapshot>.json` | open an association body; checksum the corpus |
-| `prepare` | frozen inventory, frozen Source Metadata Table | `<work-root>/<id>/resolver/analyses.tsv` | reconstruct a source path or re-select membership |
+| `prepare` | frozen inventory, frozen Source Metadata Table, the Canonical Trait Mapping Table and its `assessed.tsv` | `<work-root>/<id>/resolver/analyses.tsv` | reconstruct a source path or re-select membership; accept an Analysis new to the Store whose phenotype label has no term and was never assessed for one; look for a term itself |
 | `resolve` | the resolver manifest, and the declared liftover chain's bytes (checksummed against its declaration) | records in the Source Collection's Resolution Area; `<work-root>/<id>/resolver/{index.json,resolve.log,resolution_receipt.json}` | load a reference, fork a worker, or compute ancestry/SD here |
 | `verify` | the records the receipt names | nothing | accept a missing, stale, edited or duplicate record, or one outside the Selection |
 | `render` | records, frozen Source Metadata Table, the Canonical Trait Mapping Table, config | Trait Ontology Mapping, then the release policy, then `<work-root>/<id>/bundle/` | compute a statistic; write into `stores/`; carry files filtered to another region policy; declare a completion phase the config has not qualified and activated |
 | `emit` | the rendered bundle | a staged bundle, then `stores/<id>/` | build, validate or accept a Store; write a non-`candidate` status |
+
+**Ontology terms are looked for by default (#161, ADR 0021).** Between `freeze` and
+`prepare`, run `pixi run -e curation map-traits --config <release config>` and commit
+what it changes. It is the only step that calls a model. Each phenotype label it
+assesses ends in the Canonical Trait Mapping Table or in `assessed.tsv` beside it
+(`trait_label`, `outcome`, the best term found and the round that looked), and
+`prepare` refuses a label in neither. See the
+[resource's README](../../resources/reference-resources/canonical-trait-mapping-efo/README.md#assessed-by-default).
 
 **Reference completion (#340, ADR 0037).** A release whose `build` block says
 `completion_state: reference_completed` declares a `completion` recipe in its

@@ -2,8 +2,8 @@
 
 A curated fallback for Trait Ontology Mapping (see `CONTEXT.md`) when a
 Source Collection doesn't supply its own `trait_ontology_id`/
-`trait_ontology_label` — currently only ukb-b is in this position; `gwas-ssf-ragged`'s GWAS Catalog source already supplies
-`MAPPED_TRAIT`/`MAPPED_TRAIT_URI` for every currently-built bundle.
+`trait_ontology_label`: UK Biobank, FinnGen and the legacy OpenGWAS studies, for
+example. The GWAS Catalog supplies `MAPPED_TRAIT`/`MAPPED_TRAIT_URI`.
 
 ## Lookup contract
 
@@ -31,6 +31,66 @@ unmapped` with `trait_ontology_id`/`trait_ontology_label` left blank, per this
 registry's "never silently default" convention for resolvers (see
 `src/manifest_generation/providers/gwas_catalog/contract.R` for the precedent this
 follows).
+
+## Assessed by default
+
+Every new Store's phenotype labels are looked for before the Store is generated.
+Once the Source Inventory is frozen, run, on the build host:
+
+```sh
+pixi run -e curation map-traits --config <release config>   # --dry-run counts the labels only
+```
+
+It takes the labels whose source gives no ontology term, that `mapping.tsv` does
+not answer and that no earlier run assessed, and runs one curation round over
+them. A label whose term clears the gates is added to `mapping.tsv`; every other
+one is added to `assessed.tsv`, and the uncertain ones also to
+`review-queue-<round_id>.tsv`, which keeps each label's ten most probable
+candidates. Review the diff and commit it. `generate-candidate` then refuses, at
+`prepare` and before it resolves anything, a phenotype label that is in neither
+file. Generation itself still calls no model and no network.
+
+- A term the source supplies always wins: that Analysis is never looked for, and
+  its method is `source_provided`, not `canonical_table_lookup`. Its label is
+  still sent if another Analysis has the same one without a term.
+- A molecular Analysis is exempt: one whose Source Metadata Table row names a
+  target or its position.
+- The rule is for what is new to a Store: rebuilding an Analysis the Store already
+  publishes is not refused.
+- The check is `generate-candidate`'s. `emit --from`, which emits a bundle already
+  rendered, and the UK Biobank increment provider do not repeat it.
+- Every row of the frozen inventory is looked at, so an Increment's snapshot is
+  assessed whole, not only its roster.
+- The chooser is a hosted model: each label and its shortlist of ontology terms
+  leave the host. It needs the TypeSafe key. The cap is `--max-cost-usd` (5 USD);
+  177 labels cost 0.04 USD and took 30 seconds.
+- A label in `assessed.tsv` stays unmapped until a curator decides its queue row
+  or adds a row to `mapping.tsv`. Its `outcome` is `review`, `no_suitable_term`
+  or `no_candidate`. The row stays once the label is mapped; `mapping.tsv` is read
+  first. To have a label assessed again, delete its row.
+
+Accuracy, January 2027, on 1,185 labels sampled from FinnGen R12, MVP and the
+GWAS Catalog, whose terms are known (Open Targets, GWAS Catalog): 40% were
+accepted. Of those the accepted term was the known one for 87–89%, and a
+narrower or broader term on the same branch for most of the rest; 3–7% were
+neither. The known term was in the shortlist for 91–95%. An accepted row is
+marked `auto_accepted`, and has not been read by a person.
+The chooser is not exactly repeatable: on a second run over the same 177 labels, 7
+labels near the 0.85 gate changed sides, and no accepted term changed.
+
+### Moving to a new EFO release
+
+`resource.yaml` pins the release's index, its vectors, the embedding model and
+the chooser under `assessment`. `model_sha256` is
+`curation.map_traits.model_sha256` of the model directory. For a new release, build the first two in a new
+directory beside the old one, then change the pins:
+
+```sh
+D=/data/opengwasdb/reference/trait-ontology/efo-v<release>
+pixi run -e curation ontology-index --obo efo.obo --release efo/v<release> --output $D/index.json
+pixi run -e curation embed-ontology --ontology-index $D/index.json \
+    --model-dir <assessment.model> --output $D/embeddings   # build_id is in embeddings/meta.yaml
+```
 
 ## Provenance columns
 
@@ -86,7 +146,8 @@ Rows reach this table by two routes:
 
 1. **Hand curation.** A curator adds a row directly, leaving the provenance
    columns empty or filling them in by hand (`review_status = human_reviewed`).
-2. **The curation pipeline** (issue #161): `curation.gap_scan` derives the
+2. **The curation pipeline** (issue #161), which `map-traits` runs whole for a
+   new release: `curation.gap_scan` derives the
    unmapped-Trait work queue, `curation.candidates` builds a lexical shortlist,
    `curation.choice` records a proposal, and `curation.promotion` gates that
    proposal on confidence and runner-up margin. A proposal that clears both

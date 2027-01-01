@@ -119,6 +119,9 @@ def build(root: Path) -> Path:
     (trait_table / "mapping.tsv").write_text(
         "trait_label\ttrait_ontology_id\ttrait_ontology_label\n", encoding="utf-8"
     )
+    (trait_table / "assessed.tsv").write_text(
+        "trait_label\toutcome\nhemoglobin A1c (minimum)\treview\nRheumatic disease of the heart valves\treview\n", encoding="utf-8"
+    )
 
     config = {
         "release_config_version": 1,

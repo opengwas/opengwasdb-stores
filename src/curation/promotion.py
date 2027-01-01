@@ -90,6 +90,7 @@ from datetime import date
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
+from curation import gap_scan
 from curation.choice import PROPOSAL_COLUMNS, read_shortlists
 from curation.chooser import NONE_SUITABLE, Candidate, ChoiceError
 from curation.ontology import (
@@ -426,7 +427,7 @@ def read_proposals(path: Path | str) -> list[ProposalRecord]:
         raise ProposalFormatError(f"proposals table does not exist: {proposals_path}")
 
     with open(proposals_path, "r", encoding="utf-8", newline="") as f:
-        reader = csv.reader(f, delimiter="\t")
+        reader = csv.reader(f, delimiter="\t", quoting=gap_scan.tsv_quoting(f, "probabilities", "candidates"))
         header = next(reader, None)
         columns = list(header) if header is not None else []
         missing = [column for column in PROPOSAL_COLUMNS if column not in columns]
@@ -665,7 +666,7 @@ def read_reviewed_queue(path: Path | str | None) -> list[ReviewDecision]:
         raise ReviewQueueFormatError(f"reviewed queue does not exist: {reviewed_path}")
 
     with open(reviewed_path, "r", encoding="utf-8", newline="") as f:
-        reader = csv.reader(f, delimiter="\t")
+        reader = csv.reader(f, delimiter="\t", quoting=gap_scan.tsv_quoting(f, "probabilities", "candidates"))
         header = next(reader, None)
         columns = list(header) if header is not None else []
         missing = [column for column in PROPOSAL_COLUMNS if column not in columns]
@@ -1278,11 +1279,12 @@ def run_promotion(
                 f"cannot bump version: {resource_yaml_path} does not exist"
             )
         new_mapping = render_mapping(table, [row.to_row() for row in plan.promoted])
-        _write_text_atomically(new_mapping, mapping_path)
-
+        # The version first: a stop between the two skips a number, and never
+        # leaves new rows under the old one.
         yaml_text = resource_yaml_path.read_text(encoding="utf-8")
         bumped_text, version = bump_resource_version(yaml_text)
         _write_text_atomically(bumped_text, resource_yaml_path)
+        _write_text_atomically(new_mapping, mapping_path)
         mapping_written = True
 
     _write_text_atomically(

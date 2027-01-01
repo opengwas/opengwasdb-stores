@@ -58,7 +58,7 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Iterable, Sequence, TextIO
 
 import yaml
 
@@ -129,6 +129,24 @@ class QueueEntry:
             str(self.occurrence_count),
             ",".join(self.store_families),
         ]
+
+
+def tsv_quoting(handle: TextIO, *columns: str) -> int:
+    """How an open curation table was saved, read from cells that never open with a quotation mark themselves.
+
+    The pipeline writes its tables unquoted, so a trait label may open with one.
+    A spreadsheet or another writer may have quoted every cell, or the JSON ones.
+    """
+    rows = csv.reader(handle, delimiter="\t", quoting=csv.QUOTE_NONE)
+    header = next(rows, [])
+    at = [i for i, column in enumerate(header) if column.strip('"') in columns]
+    quoted = any(column.startswith('"') for column in header) or any(
+        any(row[i].startswith('"') for i in at if i < len(row))
+        # A quoted cell doubles the quotation marks inside it.
+        or any(re.fullmatch(r'"[^"]*(""[^"]*)+"', cell) for cell in row)
+        for row in rows)
+    handle.seek(0)
+    return csv.QUOTE_MINIMAL if quoted else csv.QUOTE_NONE
 
 
 def resolve_manifest_path(path: Path | str) -> Path:

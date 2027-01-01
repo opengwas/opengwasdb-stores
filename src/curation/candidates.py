@@ -787,7 +787,7 @@ def read_work_queue(path: Path | str) -> list[dict[str, str]]:
         raise WorkQueueError(f"work queue does not exist: {queue_path}")
 
     with open(queue_path, "r", encoding="utf-8", newline="") as f:
-        reader = csv.reader(f, delimiter="\t")
+        reader = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
         header = next(reader, None)
         columns = list(header) if header is not None else []
         if "trait_label" not in columns:

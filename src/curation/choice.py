@@ -195,7 +195,7 @@ def read_shortlists(path: Path | str) -> "OrderedDict[str, list[Candidate]]":
         raise ShortlistFormatError(f"shortlist does not exist: {shortlist_path}")
 
     with open(shortlist_path, "r", encoding="utf-8", newline="") as f:
-        reader = csv.reader(f, delimiter="\t")
+        reader = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
         header = next(reader, None)
         columns = list(header) if header is not None else []
         missing = [column for column in REQUIRED_SHORTLIST_COLUMNS if column not in columns]

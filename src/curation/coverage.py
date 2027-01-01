@@ -389,7 +389,7 @@ def _read_tsv(path: Path | str) -> tuple[list[str], list[dict[str, str]]]:
     if not tsv_path.is_file():
         raise CoverageFormatError(f"file does not exist: {tsv_path}")
     with open(tsv_path, "r", encoding="utf-8", newline="") as f:
-        reader = csv.reader(f, delimiter="\t")
+        reader = csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
         header = next(reader, None)
         columns = list(header) if header is not None else []
         rows: list[dict[str, str]] = []

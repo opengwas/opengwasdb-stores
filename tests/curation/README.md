@@ -37,6 +37,8 @@ curation pipeline (issue #161):
   retry, interrupt safety, `--max-cost-usd`, bucket reconciliation including
   stale results, `none_suitable` routing, coverage from the full table, and
   `round.yaml` pin-mismatch refusal (issue #161).
+- `test_map_traits.py` — `map-traits`, the default step for a new release: which
+  labels are sent, where each ends, and that none is sent twice (ADR 0021).
 
 ## Gap-scan suite (`curation.gap_scan`, issue #163)
 

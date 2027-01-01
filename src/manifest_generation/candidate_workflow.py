@@ -145,6 +145,7 @@ from manifest_generation.freeze import (
 )
 from manifest_generation.region_filtered_acquisition import frozen_evidence, region_lineage_problems
 from manifest_generation.trait_ontology_mapping import (
+    MOLECULAR_COLUMNS,
     CanonicalTraitMappingTable,
     SourceTrait,
     TraitOntologyMapping,
@@ -1387,6 +1388,7 @@ def trait_sources(metadata: Mapping[str, AnalysisMetadata]) -> list[SourceTrait]
             label=resolved.source_label,
             ontology_id=resolved.source_trait_ontology_id,
             ontology_label=resolved.source_trait_ontology_label,
+            molecular=any(getattr(resolved, column) for column in MOLECULAR_COLUMNS),
         )
         for analysis_id, resolved in sorted(metadata.items())
     ]
