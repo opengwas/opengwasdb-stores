@@ -47,7 +47,8 @@ gpmap's copy names 19,064 genes: 27 have no association in it and 16 lose theirs
 ## What was built
 
 `pixi run release OGS-00035` on ieu-p1, 1 January 2027, opengwasdb 0.59.2: 17 minutes, 43 GB of
-memory at most, a 1.3 GB Store. It holds 7,464,548 variants and 96,324,965 associations, of the
+memory at most, a 1.3 GB Store. `pixi.lock` on `main` can name an older engine without
+`--indel-references`; to build this again, take the lock of commit `cd3ca87c`. It holds 7,464,548 variants and 96,324,965 associations, of the
 96,579,985 in its input. The rest were left out by the build:
 
 | Associations | Reason |
