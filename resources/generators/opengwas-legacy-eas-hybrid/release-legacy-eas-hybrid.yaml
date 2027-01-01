@@ -28,11 +28,11 @@ source_collection:
   source_collection_id: opengwas-legacy-eas
   licences: resources/annotations/licences/opengwas-legacy-eas.tsv
   inventory:
-    snapshot_id: opengwas-legacy-eas-8329c0cb81b8
+    snapshot_id: opengwas-legacy-eas-7a1ea9637958
     directory: resources/inventories
   connectors:
-    source_metadata_table: /data/opengwasdb/raw/opengwas-legacy-eas/connectors/opengwas-legacy-eas-8329c0cb81b8/opengwas-legacy-eas.source-metadata.tsv
-    acquisition_manifest: /data/opengwasdb/raw/opengwas-legacy-eas/connectors/opengwas-legacy-eas-8329c0cb81b8/opengwas-legacy-eas.acquisition-manifest.tsv
+    source_metadata_table: /data/opengwasdb/raw/opengwas-legacy-eas/connectors/opengwas-legacy-eas-7a1ea9637958/opengwas-legacy-eas.source-metadata.tsv
+    acquisition_manifest: /data/opengwasdb/raw/opengwas-legacy-eas/connectors/opengwas-legacy-eas-7a1ea9637958/opengwas-legacy-eas.acquisition-manifest.tsv
   # ADR 0046 §6. Only `permitted` enters a public Store.
   redistribution:
     terms: >-
@@ -103,13 +103,15 @@ release_policy:
     - Whole genome sequencing
     - Exome-wide sequencing
   # This collection's own tables. The GWAS Catalog's name none of its studies.
-  effect_scale_screen: resources/generators/opengwas-legacy-eas-hybrid/inputs/50481a08202f/effect-scale-screen.tsv
+  effect_scale_screen: resources/generators/opengwas-legacy-eas-hybrid/inputs/0d92df5aa8b5/effect-scale-screen.tsv
   # The sparse studies (ADR 0046 §3), written by `opengwas-legacy refresh`.
-  not_imputed: resources/generators/opengwas-legacy-eas-hybrid/inputs/50481a08202f/not-imputed.json
+  not_imputed: resources/generators/opengwas-legacy-eas-hybrid/inputs/0d92df5aa8b5/not-imputed.json
   # The reviewed rows are named here once `opengwas-legacy place-reviewed`
   # has placed them.
   direction_checks: resources/generators/opengwas-legacy-eas-hybrid/direction-checks.tsv
   effect_scale_decisions: resources/generators/opengwas-legacy-eas-hybrid/effect-scale-decisions.tsv
+  # The two files with an `info` column: without a declaration the 0.6 floor reads none.
+  imputation_score_declarations: resources/generators/opengwas-legacy-eas-hybrid/score-declarations.tsv
   sample_size_column_exclusions: resources/generators/opengwas-legacy-eas-hybrid/sample-size-column-exclusions.tsv
 
 reference_resources:

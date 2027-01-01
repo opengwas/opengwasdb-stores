@@ -2617,7 +2617,7 @@ def parent_policy_differences(
 
 def require_build_agreement(
     recorded: tuple[str, str | None], current: tuple[str, str | None], *, what: str, path: Path | None = None,
-    moves_list: bool = False,
+    lists: tuple[str | None, str | None] | None = None,
 ) -> dict[str, Any] | None:
     """``None`` when the build is unchanged; else the reviewed comparison naming both builds as agreeing.
 
@@ -2625,7 +2625,7 @@ def require_build_agreement(
     together (``manifest_generation.resolution_agreement.build_review``).
     """
     try:
-        return agreement.build_review(recorded, current, what=what, path=path, moves_list=moves_list)
+        return agreement.build_review(recorded, current, what=what, path=path, lists=lists)
     except agreement.AgreementError as exc:
         raise CandidateError(str(exc)) from exc
 

@@ -12,7 +12,8 @@ genome).
 
 The files, tables and commands are those of
 [`../opengwas-legacy-eur-hybrid/README.md`](../opengwas-legacy-eur-hybrid/README.md),
-with `--config` naming this collection's config:
+with `--config` naming this collection's config. `refresh` takes only an origin whose
+`source-collection` file names this collection:
 
 ```sh
 W=/data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin
@@ -31,4 +32,6 @@ pixi run opengwas-legacy place-reviewed --from $W/reviewed-rows/legacy --config 
 | `bbj-a-62`, `bbj-a-63` | the frequency column fits no ancestry (correlation with the EAS panel -0.08, 0.98 for the other 38) | set to `NA`, then filled from the EAS LD panel; direction checked against European studies of the same traits |
 | `ieu-a-1021` | `n` is 2,469 on every row, and the study has 702 people | `sample-size-column-exclusions.tsv` |
 | `ieu-b-5101` | the legacy counts (12,305 and 15,058) are not the file's | 14,004 cases and 16,757 controls, from the file and the paper |
+| `ieu-b-5071` | the legacy record names Matoba 2019 and 72,655 people; the rows are Kanai 2021's (medRxiv, 10.1101/2021.09.03.21262975; `hum0197.v5`): pheweb.jp's `Smoking_CPD` gives the same effect, SE and P at five variants, one of them under the 1% frequency Matoba stopped at | recorded as Kanai 2021, 74,893 people, per SD |
+| `ieu-b-5071`, `ieu-b-5101` | the only two files with an `info` column | `score-declarations.tsv`, so the 0.6 floor applies |
 | `ieu-a-11`, `293`, `969` | Immunochip only | `not-imputed.json`, so completion leaves them as observed |

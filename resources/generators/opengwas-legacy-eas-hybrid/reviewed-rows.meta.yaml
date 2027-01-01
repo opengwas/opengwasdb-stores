@@ -26,7 +26,7 @@ tables:
       rows: 1
 checked_not_placed:
   /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/reviewed-rows/legacy/effect-scale-screen.tsv:
-    sha256: 92006b137192b73bc8fb60e8c91b30ec020018cd58b133e242d4fc5bfdb300ee
+    sha256: ccecd9e7d293de9384fecc76da16093d213d34365d01855f192782564dfb192a
     rows: 51
     placed: false
     why: equal to the snapshot's screen, which is read

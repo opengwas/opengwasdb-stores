@@ -4,43 +4,43 @@ origin: /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin
 files:
   splice-list.tsv:
     origin: /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/splice-list.tsv
-    sha256: ce4657048a339e4ba7166aabc8cc21fa904a7d091aab8cd8d87ca87cb1ddd5b6
-    bytes: 6635
+    sha256: 8cc38c15fa439eadccc7a7009055e0dd78d208629df56563d3da7a76602dbc99
+    bytes: 6618
     rows: 53
-    modified: '2027-01-01T22:04:08Z'
+    modified: '2027-01-01T22:22:32Z'
   pilot-20.tsv:
     origin: /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/pilot-20.tsv
     sha256: 36446c0103f147632a1311853e4ac1e4be95f2cddb87fb47634c650eab9a5ea4
     bytes: 94
     rows: 0
-    modified: '2027-01-01T22:04:08Z'
+    modified: '2027-01-01T22:22:32Z'
   ieu-ab-triage.tsv:
     origin: /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/ieu-ab-triage.tsv
-    sha256: 61f469559eab09aae4fd3787e51781a7b91d9f29abfe0921fa163350fe45b1cc
-    bytes: 2472
+    sha256: 705b03390bfe551608dd00d34a28647f2d9fd44443ee18b3ab1396ae154cf5da
+    bytes: 2463
     rows: 13
-    modified: '2027-01-01T22:04:08Z'
+    modified: '2027-01-01T22:22:32Z'
   ieu-ab-legacy-metadata.tsv:
     origin: /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/ieu-ab-legacy-metadata.tsv
-    sha256: c7724cbb3e5b0dd0f761711b41fc72cf5417e59d0deaf2f3c82b0bad40543b3f
-    bytes: 7415
+    sha256: bf4de8691e0aabb9ee45461eb96f0cabf44f07bf8faca686f01af4b67c72ec22
+    bytes: 7433
     rows: 53
-    modified: '2027-01-01T22:04:08Z'
+    modified: '2027-01-01T22:22:32Z'
   ieu-b-papers.tsv:
     origin: /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/ieu-b-papers.tsv
     sha256: 619c7dbd9794b2e82ea5106557184e26bc89a63d61ea8bb474832887f80c2688
     bytes: 43
     rows: 0
-    modified: '2027-01-01T22:04:08Z'
+    modified: '2027-01-01T22:22:32Z'
   effect-scale-screen.tsv:
     origin: /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/reviewed-rows/legacy/effect-scale-screen.tsv
-    sha256: 92006b137192b73bc8fb60e8c91b30ec020018cd58b133e242d4fc5bfdb300ee
+    sha256: ccecd9e7d293de9384fecc76da16093d213d34365d01855f192782564dfb192a
     bytes: 12351
     rows: 51
-    modified: '2027-01-01T22:04:33Z'
+    modified: '2027-01-01T22:24:53Z'
   pmids.tsv:
     origin: /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/origin/reviewed-rows/legacy/pmids.tsv
     sha256: b7d6ac469f1e28eb97775079473bc21e418f9bb767e4daa881a5294607b4cc97
     bytes: 34
     rows: 0
-    modified: '2027-01-01T22:04:08Z'
+    modified: '2027-01-01T22:22:32Z'

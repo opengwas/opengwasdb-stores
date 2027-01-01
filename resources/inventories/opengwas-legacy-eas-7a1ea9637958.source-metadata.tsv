@@ -48,5 +48,5 @@ ieu-a-1015	C-reactive protein		Japanese	EAS	quantitative	sd	sd	10112			21196492	
 ieu-a-1021	Percent emphysema		Chinese	EAS	quantitative	sd	log (% emphysema + 1)	702			24383474		Manichaikul A	MESA
 ieu-b-70	Breast cancer	MONDO:0007254	East Asian	EAS	case-control	log_or	log_or	95283	5552	89731	32514122			
 ieu-b-5070	Schizophrenia		East Asian	EAS	case-control	log_or	log_or	58140	22778	35362	31740837		Lam et al.	
-ieu-b-5071	Cigarettes per day	EFO:0006525	East Asian	EAS	quantitative	sd	cigarettes per day	72655			31089300		Matoba N	Biobank Japan
+ieu-b-5071	Cigarettes per day	EFO:0006525	East Asian	EAS	quantitative	sd	sd	74893				10.1101/2021.09.03.21262975	Kanai M	Biobank Japan
 ieu-b-5101	Schizophrenia	MONDO:0005090	East Asian	EAS	case-control	log_or	log_or	30761	14004	16757	35396580		Trubetskoy V	PGC

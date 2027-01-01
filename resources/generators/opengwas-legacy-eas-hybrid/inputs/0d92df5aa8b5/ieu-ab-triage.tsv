@@ -10,5 +10,5 @@ ieu-a-1284	port VCF	no matching full statistics at EBI	OGS-00032	Estimated glome
 ieu-b-70	port VCF	no matching full statistics at EBI	OGS-00032	Breast cancer	NA	2020	NA	32514122	East Asian	Females			NA	other				
 ieu-b-71	port VCF	no matching full statistics at EBI	OGS-00032	Breast cancer	NA	2020	NA	32514122	East Asian	Females			NA	other				
 ieu-b-5070	port VCF	no matching full statistics at EBI	OGS-00032	Schizophrenia	Lam et al.	2019	NA	31740837	East Asian	Males and Females	58140	10663823	NA	other				
-ieu-b-5071	port VCF	GCST009405 at EBI is not usable: OGS-00032:not ready	OGS-00032	Cigarettes per day	Matoba N	2019	Biobank Japan	31089300	East Asian	Males and Females	72655		NA	other	GCST009405			
+ieu-b-5071	port VCF	GCST009405 at EBI is not usable: OGS-00032:not ready	OGS-00032	Cigarettes per day	Kanai M	2021	Biobank Japan		East Asian	Males and Females	74893		NA	other	GCST009405			
 ieu-b-5101	port VCF	no matching full statistics at EBI	OGS-00032	Schizophrenia	Trubetskoy V	2022	PGC	35396580	East Asian	Males and Females	27363		logOR	PGC				

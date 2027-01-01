@@ -50,5 +50,5 @@ ieu-a-1284	yes	Estimated glomerular filtration rate (eGFR)	Kanai	2018	29403010		
 ieu-b-70	yes	Breast cancer		2020	32514122			East Asian	Females	95283	5552	89731				Disease	Cancer	MONDO:0007254				
 ieu-b-71	yes	Breast cancer		2020	32514122			East Asian	Females							Disease	Cancer	MONDO:0007254				
 ieu-b-5070	yes	Schizophrenia	Lam et al.	2019	31740837			East Asian	Males and Females	58140	22778	35362	log odds			Disease	Psychiatric / neurological					
-ieu-b-5071	yes	Cigarettes per day	Matoba N	2019	31089300		Biobank Japan	East Asian	Males and Females	72655			Cigarettes per day			Risk factor		EFO:0006525				
+ieu-b-5071	yes	Cigarettes per day	Kanai M	2021		10.1101/2021.09.03.21262975	Biobank Japan	East Asian	Males and Females	74893			Cigarettes per day			Risk factor		EFO:0006525				
 ieu-b-5101	yes	Schizophrenia	Trubetskoy V	2022	35396580		PGC	East Asian	Males and Females	30761	14004	16757	logOR			Disease		MONDO:0005090				

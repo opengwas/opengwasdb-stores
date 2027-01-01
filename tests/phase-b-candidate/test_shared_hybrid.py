@@ -1536,24 +1536,42 @@ class LegacyRefreshTests(unittest.TestCase):
 
     def test_a_second_collection_is_named_by_its_own_config_and_leaves_the_firsts_inventory(self) -> None:
         # OGS-00032's legacy studies: the same command, another config (#647).
+        from manifest_generation.providers.opengwas.legacy_inputs import LegacyInputError
+
         first = self.refresh()
-        self.config = self.config.with_name("release-eas.yaml")
+        self.config = self.config.parent / "eas" / "release-eas.yaml"
+        self.config.parent.mkdir()
         self.config.write_text(self.CONFIG.replace("opengwas-ieu-ab", "opengwas-ieu-ab-eas"), encoding="utf-8")
         own = self.config, self.inputs
         self.inputs = self.inputs.with_name("inputs-eas")
         (self.origin / "splice-list.tsv").write_text(
             "analysis_id\tset\tstatus\tnot_imputed\nbbj-a-1\tbbj\tin\t\nGCST1\tebi\tin\t\n", encoding="utf-8")
+        # Any `ieu` or `bbj` study would be taken, so the origin must say whose it is.
+        with self.assertRaisesRegex(LegacyInputError, "names no Source Collection"):
+            self.refresh()
+        (self.origin / "source-collection").write_text("opengwas-ieu-ab-eas\n", encoding="utf-8")
         second = self.refresh()
         self.assertRegex(second["snapshot_id"], r"\Aopengwas-ieu-ab-eas-[0-9a-f]{12}\Z")
         self.assertEqual((second["rows"], second["table"].name), (1, "opengwas-ieu-ab-eas.source-metadata.tsv"))
         self.assertTrue(first["inventory"].is_file())
         self.assertTrue(second["inventory"].is_file())
         # The first id begins the second's, and a changed first prunes only its own.
-        self.config, self.inputs = own[0].with_name("release.yaml"), own[1].with_name("inputs")
+        self.config, self.inputs = own[0].parents[1] / "release.yaml", own[1].with_name("inputs")
+        with self.assertRaisesRegex(LegacyInputError, "names opengwas-ieu-ab-eas in source-collection"):
+            self.refresh()
+        (self.origin / "source-collection").unlink()
+        # A collection's id may be another's with its digest and more: only whole file names are its own.
+        longer = first["inventory"].with_name(f"{first['snapshot_id']}.eas-abcdef123456.tsv")
+        longer.write_text("", encoding="utf-8")
         third = self.refresh()
         self.assertNotEqual(third["snapshot_id"], first["snapshot_id"])
         self.assertFalse(first["inventory"].is_file())
         self.assertTrue(second["inventory"].is_file())
+        self.assertTrue(longer.is_file())
+        # Two collections' configs in one folder would share, and prune, one `inputs/`.
+        self.config.with_name("release-other.yaml").write_text(self.CONFIG, encoding="utf-8")
+        with self.assertRaisesRegex(LegacyInputError, "two release configs in one folder"):
+            self.refresh()
 
     def test_an_interrupted_refresh_leaves_the_old_set_intact(self) -> None:
         first = self.refresh()

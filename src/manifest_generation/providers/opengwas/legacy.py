@@ -32,7 +32,8 @@ reviewed tables beside the release config.
 ``lacks`` names every study that lacks something the registry needs before it can be resolved,
 and by what, using the pipeline's own checks: the resolver manifest's refusals (a scale
 verdict for its file, a decided repair, a panel-filled study's ancestry, a MAF override), a
-panel-filled file with no direction check for its bytes (``orientation_unreviewed``), a source
+panel-filled file with no direction check for its bytes (``orientation_unreviewed``), a file whose
+`info` column no score declaration names, a source
 ancestry label ADR 0046 §5 excludes without a reviewed admission, Top Hits the screen holds, a
 log-odds study with no counts, and an acquisition that is not ready. It also lists what is
 missing but stops nothing: an unmapped trait, an original effect unit it cannot read, absent
@@ -49,6 +50,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gzip
 import hashlib
 import json
 import os
@@ -82,6 +84,11 @@ RAW_ROOT = Path("/data/opengwasdb/raw")
 #: Below this many rows ``lacks`` notes a file that no source designates not imputed: a note, not a
 #: hold, since only a targeted array or a published subset is sparse (ADR 0046 §3).
 SPARSE_ROWS = 1_000_000
+#: The file in an origin that names the Source Collection it was prepared for.
+ORIGIN_COLLECTION = "source-collection"
+DEFAULT_COLLECTION = "opengwas-ieu-ab"
+#: A frozen inventory's files (``inventory.freeze_release``), after its snapshot id.
+INVENTORY_SUFFIXES = (".tsv", ".meta.yaml", ".acquisition-manifest.tsv", ".source-metadata.tsv")
 #: The triage's terms groups the owner's ruling of 26 December 2026 named (ADR 0046 §6).
 CONSORTIUM_TERMS = ("PGC", "SSGAC")
 #: What the data session's triage writes for a study completion must leave alone.
@@ -173,6 +180,12 @@ def pointed(text: str, *, snapshot: str, table: Path, manifest: Path, inputs: Pa
     return text
 
 
+def _superpopulation(config: Path) -> str | None:
+    """The ancestry a release config selects."""
+    policy = (yaml.safe_load(Path(config).read_text(encoding="utf-8")) or {}).get("release_policy") or {}
+    return policy.get("selection_superpopulation")
+
+
 def _digest(*parts: str) -> str:
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
@@ -190,7 +203,9 @@ def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path | None = N
 
     config = Path(config)
     collection = source_collection_id(config)
+    _require_own_origin(Path(origin), config, collection)
     inputs_root = inputs_root or config.parent / "inputs"
+    _require_own_folder(config)
     connectors_root = connectors_root or RAW_ROOT / collection / "connectors"
     hash_cache = hash_cache or connectors_root / "sha256-cache.tsv"
     inputs_root.mkdir(parents=True, exist_ok=True)
@@ -246,6 +261,30 @@ def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path | None = N
             "removed": removed}
 
 
+def _require_own_origin(origin: Path, config: Path, collection: str) -> None:
+    """Refuse an origin prepared for another collection: every one accepts any ``ieu`` or ``bbj`` study.
+
+    An origin names its collection in ``source-collection`` (one line). The European one, older
+    than that file, need not: it is the only collection whose origin may leave it out.
+    """
+    path = origin / ORIGIN_COLLECTION
+    named = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+    if named != collection and (named or collection != DEFAULT_COLLECTION):
+        raise LegacyInputError(f"{origin} names {named or 'no Source Collection'} in {ORIGIN_COLLECTION}, and {config} is "
+                               f"{collection}'s")
+
+
+def _require_own_folder(config: Path) -> None:
+    """Refuse a config that shares its folder, and so its ``inputs/`` and reviewed tables, with another."""
+    for other in sorted(config.parent.glob("*.yaml")):
+        if other.resolve() == config.resolve() or other.name.startswith("."):
+            continue
+        document = yaml.safe_load(other.read_text(encoding="utf-8"))
+        if isinstance(document, dict) and "source_collection" in document:
+            raise LegacyInputError(f"{config} and {other} are two release configs in one folder, and each refresh removes "
+                                   "the inputs its own no longer names: give each a folder")
+
+
 def _remove_unnamed(inputs_root: Path, inputs: Path, inventories: Path, collection: str, snapshot_id: str) -> list[str]:
     """The inputs copies and frozen inventories of this collection the release config no longer names."""
     removed: list[str] = []
@@ -254,9 +293,9 @@ def _remove_unnamed(inputs_root: Path, inputs: Path, inventories: Path, collecti
             shutil.rmtree(directory)
             removed.append(str(directory))
     # The digest is matched whole: one collection's id can begin another's.
-    own = re.compile(rf"{re.escape(collection)}-[0-9a-f]{{12}}\.")
+    own = re.compile(rf"{re.escape(collection)}-[0-9a-f]{{12}}(?:{'|'.join(map(re.escape, INVENTORY_SUFFIXES))})")
     for path in inventories.glob(f"{collection}-*"):
-        if own.match(path.name) and not path.name.startswith(f"{snapshot_id}."):
+        if own.fullmatch(path.name) and not path.name.startswith(f"{snapshot_id}."):
             path.unlink()
             removed.append(str(path))
     return removed
@@ -279,6 +318,7 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
         derive_resolver_manifest,
         load_candidate_configuration,
         read_analysis_metadata,
+        read_imputation_score_declarations,
         source_keyed_policy,
         source_label_rule,
         trait_sources,
@@ -326,6 +366,7 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
             continue
         refusals.update({entry.analysis_id: _short(entry.refusal, entry.analysis_id) for entry in manifest if entry.refusal})
         break
+    scored = read_imputation_score_declarations(config.imputation_score_declarations, [row.analysis_id for row in rows])
     report: list[dict[str, str]] = []
     for row in rows:
         holds: list[str] = []
@@ -334,6 +375,9 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
         if not row.ready:
             holds.append(f"a usable file ({row.readiness_status}: {row.error})")
         else:
+            if row.analysis_id not in scored and "info" in _header(Path(row.data_file)):
+                holds.append("an imputation score declaration (release_policy.imputation_score_declarations): its file "
+                             "has an `info` column, and without one the INFO floor reads none")
             if row.analysis_id in refusals:
                 holds.append(refusals[row.analysis_id])
             fill = analysis_panel_fill(row, resolved)
@@ -392,6 +436,14 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
             report.append({"analysis_id": row.analysis_id, "trait": row.trait, "holds": "; ".join(holds),
                            "notes": "; ".join(notes)})
     return report
+
+
+def _header(path: Path) -> list[str]:
+    """The column names of a GWAS-SSF file, or none where it is not on this host."""
+    if not path.is_file():
+        return []
+    with (gzip.open if path.suffix == ".gz" else open)(path, "rt", encoding="utf-8") as handle:
+        return handle.readline().rstrip("\r\n").split("\t")
 
 
 def _whole(cell: str | None) -> int | None:
@@ -488,8 +540,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "refresh":
         args.origin = args.origin or DEFAULT_ORIGIN
     if args.command in ("lacks", "splice-tables"):
-        if args.command == "splice-tables" and args.store_id not in (None, "OGS-00011") and args.splice_list is None:
-            parser.error("splice-tables reads OGS-00011's snapshot by default: name --splice-list for another Store")
+        if args.command == "splice-tables" and (
+                args.store_id not in (None, "OGS-00011") or _superpopulation(args.config) != _superpopulation(CONFIG)
+        ) and None in (args.store_id, args.splice_list):
+            parser.error("splice-tables is OGS-00011's, with its snapshot, by default: name --store-id and --splice-list "
+                         "for another Store")
         args.store_id = args.store_id or "OGS-00011"
     if args.command == "splice-tables":
         from manifest_generation.providers.opengwas import splice_tables

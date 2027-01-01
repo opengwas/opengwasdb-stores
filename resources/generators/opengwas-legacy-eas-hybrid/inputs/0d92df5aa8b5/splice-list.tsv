@@ -50,5 +50,5 @@ ieu-a-1284	ieu	out	the same data as bbj-a-60	Estimated glomerular filtration rat
 ieu-b-70	ieu	in		Breast cancer		study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-70.h.tsv.gz
 ieu-b-71	ieu	out	the same data as ieu-b-70	Breast cancer		study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-71.h.tsv.gz
 ieu-b-5070	ieu	in		Schizophrenia	Lam et al.	study	yes	or_to_log_or		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-5070.h.tsv.gz
-ieu-b-5071	ieu	in		Cigarettes per day	Matoba N	study				cigarettes per day	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5071.h.tsv.gz
+ieu-b-5071	ieu	in		Cigarettes per day	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5071.h.tsv.gz
 ieu-b-5101	ieu	in		Schizophrenia	Trubetskoy V	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5101.h.tsv.gz
