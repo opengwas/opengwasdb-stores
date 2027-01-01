@@ -1,0 +1,299 @@
+"""`pixi run silhouettes`: read each built Store's Manhattan silhouettes for the Analysis Catalog (#424).
+
+    pixi run silhouettes [--registry stores] [--artifact-root PATH] [--store OGS-00011 ...]
+
+Writes `<artifact-root>/catalog/silhouettes/<store_id>.npz` (`analysis_catalog.silhouettes`) for every
+registered Store that has none for the release on disk, and leaves the others alone. Run it before
+`pixi run catalog`. It reads two arrays of the loosest Top-Hit tier and the clumps of the strictest, never
+an association plane but one, the Z that counts the observed associations, which is most of the time it takes.
+It writes nothing else. A Store that covers only cis regions gets the counts and no silhouette: it would be one bar.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import os
+import sys
+import time
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import zarr
+from ogquery.hybrid import dense_component_path, dense_to_shared_path
+from ogquery.stats import log10_p_two_sided, z_critical
+from ogquery.top_hits import index_group, threshold_key
+
+from analysis_catalog import publish, silhouettes
+from analysis_catalog.build import registered_store_ids
+from analysis_catalog.errors import CatalogError
+from ogstores import paths
+
+BAND_ROWS = 1 << 23
+#: The first format read here. Registered Stores before it are trials, which no Catalog lists.
+OLDEST = "0.4.0"
+#: The Z code of an association the Store does not hold (store-format §6).
+MISSING_Z = -32768
+#: Variants the silhouette does not draw (Y, MT) fall in this slice, which is dropped.
+OFF = silhouettes.N_BINS
+
+
+def _older(format_version: str) -> bool:
+    return [int(n) for n in format_version.split(".")] < [int(n) for n in OLDEST.split(".")]
+
+
+def variant_bins(store: Path) -> np.ndarray:
+    """Each variant's slice, from the Store's position sidecar."""
+    positions = np.load(store / "variant_position.npy", mmap_mode="r")
+    names = [name.decode() for name in np.load(store / "variant_position_chromosomes.npy").tolist()]
+    offsets = np.load(store / "variant_position_chromosome_offsets.npy").astype(np.int64)
+    starts = dict(zip(silhouettes.BINS_OF, np.cumsum([0, *silhouettes.BINS_OF.values()]).tolist()))
+    bins = np.full(len(positions), OFF, dtype=np.uint16)
+    for name, first, last in zip(names, offsets[:-1], offsets[1:]):
+        if name in starts and last > first:
+            within = (np.asarray(positions[first:last], dtype=np.int64) - 1) // silhouettes.BIN_BP
+            if within.min() < 0 or within.max() >= silhouettes.BINS_OF[name]:
+                raise CatalogError(f"{store}: a variant lies outside {silhouettes.ASSEMBLY} chromosome {name}")
+            bins[first:last] = starts[name] + within
+    return bins
+
+
+def _components(store: Path, layout: str) -> Iterator[tuple[Path, np.ndarray | None]]:
+    """Each component with a Top-Hit Index, and its rows' places on the Store's axis where they differ."""
+    yield store, None
+    if layout == "hybrid":
+        yield dense_component_path(store), np.load(dense_to_shared_path(store))
+
+
+def strongest(store: Path, layout: str, hits: np.ndarray, workers: int) -> np.ndarray:
+    """The largest |z| of each Analysis's Top Hits in each slice, 0 with none. `hits` is how many each has."""
+    n_analyses, unread = len(hits), hits.copy()
+    bins = variant_bins(store)
+    cut = z_critical(silhouettes.THRESHOLD) - 1e-4  # the tier holds z as float32
+    found = np.zeros((n_analyses, OFF + 1), dtype=np.float32)
+    for component, to_shared in _components(store, layout):
+        tier = index_group(zarr.open_group(component / "data.zarr", mode="r"))[
+            threshold_key(silhouettes.THRESHOLD)]
+        offsets = tier["analysis_offsets"][:].astype(np.int64)
+        if len(offsets) != n_analyses + 1:
+            raise CatalogError(f"{component}: its Top-Hit tier holds {len(offsets) - 1} Analyses, not {n_analyses}")
+        if not offsets[-1] == tier["variant_index"].shape[0] == tier["z"].shape[0]:
+            raise CatalogError(f"{component}: its Top-Hit tier holds rows that its offsets do not count")
+        unread -= np.diff(offsets)
+        # Bands of whole Analyses, so no two workers write one row.
+        cuts = np.unique(np.searchsorted(offsets, np.arange(0, offsets[-1] + BAND_ROWS, BAND_ROWS)).clip(0, n_analyses))
+
+        def band(first: int, last: int) -> None:
+            rows = slice(int(offsets[first]), int(offsets[last]))
+            if rows.start == rows.stop:
+                return
+            variant = tier["variant_index"][rows]
+            if to_shared is not None:
+                variant = to_shared[variant]
+            analysis = np.repeat(np.arange(first, last), np.diff(offsets[first:last + 1]))
+            key = analysis * (OFF + 1) + bins[variant]
+            # Rows are in genomic order, so a slice's rows are one run.
+            runs = np.flatnonzero(np.r_[True, key[1:] != key[:-1]])
+            z = np.abs(tier["z"][rows])
+            # Zarr reads a lost chunk as zeros, which would pass for a slice with no hits or a hit in the first.
+            if not z.min() >= cut or np.any((np.diff(variant.astype(np.int64)) <= 0) & (np.diff(analysis) == 0)):
+                raise CatalogError(f"{component}: its Top-Hit tier holds rows that are no Top Hits, or out of order")
+            np.maximum.at(found.reshape(-1), key[runs], np.maximum.reduceat(z, runs))
+
+        with ThreadPoolExecutor(workers) as pool:
+            list(pool.map(band, cuts[:-1].tolist(), cuts[1:].tolist()))
+    if unread.any():
+        raise CatalogError(f"{store}: its Top-Hit tiers do not hold the n_hits_5e4 of its analyses.tsv")
+    return found[:, :OFF]
+
+
+def clump_leads(store: Path, layout: str, loci: np.ndarray, found: np.ndarray) -> np.ndarray:
+    """How many Clump Leads each Analysis has in each slice. `loci` is how many each has, -1 where not clumped.
+
+    `found` is what `strongest` gave: a lead is a Top Hit, so its slice is at least that high.
+    """
+    n_analyses, bins = len(loci), variant_bins(store)
+    leads = np.zeros((n_analyses, OFF + 1), dtype=np.int64)
+    # A lead is the row that names itself, by its place among its Analysis's rows: those of a Hybrid's Dense
+    # Component, then those of its overflow (store-format §18.1).
+    before = np.zeros(n_analyses, dtype=np.int64)
+    for component, to_shared in reversed(list(_components(store, layout))):
+        tier = index_group(zarr.open_group(component / "data.zarr", mode="r"))[
+            threshold_key(silhouettes.LEAD_THRESHOLD)]
+        offsets = tier["analysis_offsets"][:].astype(np.int64)
+        lead = tier["clumps/default/lead"][:]
+        if len(offsets) != n_analyses + 1 or offsets[-1] != len(lead):
+            raise CatalogError(f"{component}: its clumps are not of its Top-Hit tier")
+        analysis = np.repeat(np.arange(n_analyses), np.diff(offsets))
+        rows = np.flatnonzero(lead == np.arange(len(lead)) - offsets[analysis] + before[analysis])
+        before += np.diff(offsets)
+        variant = tier["variant_index"][:][rows]
+        if to_shared is not None:
+            variant = to_shared[variant]
+        np.add.at(leads, (analysis[rows], bins[variant]), 1)
+    clumped = loci >= 0
+    leads[~clumped] = 0
+    if np.any(leads.sum(axis=1)[clumped] != loci[clumped]):
+        raise CatalogError(f"{store}: its Clump Leads are not the n_loci_5e8 of its analyses.tsv")
+    drawn = leads[:, :OFF]
+    if np.any(found[drawn > 0] < z_critical(silhouettes.LEAD_THRESHOLD) - 1e-4):
+        raise CatalogError(f"{store}: a Clump Lead lies where no Top Hit does")
+    return drawn
+
+
+def observed_counts(store: Path, layout: str, imputed: np.ndarray, workers: int) -> np.ndarray:
+    """How many associations each Analysis's source reported: those the Store holds, less the `imputed`."""
+    held = np.zeros(len(imputed), dtype=np.int64)
+    for component, _ in _components(store, layout):
+        group = zarr.open_group(component / "data.zarr", mode="r")
+        ragged = "ragged" in group
+        z = group["ragged/z"] if ragged else group["z"]
+        if z.dtype != np.int16:
+            raise CatalogError(f"{component}: its Z is {z.dtype}, whose missing code is not known here")
+        if z.fill_value != MISSING_Z and z.nchunks_initialized < z.nchunks:
+            raise CatalogError(f"{component}: part of its Z is lost, and would read as associations")
+        # A whole shard at a time: a part of one costs nearly as much to read.
+        if ragged:
+            offsets = group["ragged/offsets"][:].astype(np.int64)
+            if (len(offsets) != len(held) + 1 or offsets[0] != 0 or offsets[-1] != z.shape[0]
+                    or np.any(np.diff(offsets) < 0)):
+                raise CatalogError(f"{component}: its offsets do not fit its associations")
+
+            band = max(1, BAND_ROWS // z.chunks[0]) * z.chunks[0]  # never half a chunk
+
+            def count(first: int) -> np.ndarray:
+                last = min(first + band, z.shape[0])
+                before = np.concatenate([[0], np.cumsum(z[first:last] != MISSING_Z)])
+                return np.diff(before[np.clip(offsets, first, last) - first])
+
+            parts = [(first,) for first in range(0, z.shape[0], band)]
+        else:
+            if z.shape[1] != len(held):
+                raise CatalogError(f"{component}: its Z holds {z.shape[1]} Analyses, not {len(held)}")
+            rows, columns = z.shards or z.chunks
+
+            def count(row: int, column: int) -> np.ndarray:
+                found = np.zeros(len(held), dtype=np.int64)
+                found[column:column + columns] = np.count_nonzero(
+                    z[row:row + rows, column:column + columns] != MISSING_Z, axis=0)
+                return found
+
+            parts = [(row, column) for row in range(0, z.shape[0], rows) for column in range(0, z.shape[1], columns)]
+        with ThreadPoolExecutor(workers) as pool:
+            for found in pool.map(lambda part: count(*part), parts):
+                held += found
+    if np.any(held < imputed):
+        raise CatalogError(f"{store}: an Analysis holds fewer associations than its completion_n_imputed_total")
+    return held - imputed
+
+
+def _metadata(store: Path) -> tuple[bytes, bytes]:
+    return (store / "manifest.json").read_bytes(), (store / "analyses.tsv").read_bytes()
+
+
+def analysis_rows(analyses: bytes) -> list[dict[str, str]]:
+    """The Store's Analyses by `analysis_index`, which its arrays are addressed by, whatever the file's order."""
+    rows = csv.DictReader(io.StringIO(analyses.decode("utf-8"), newline=""), delimiter="\t")
+    by_index = {int(row["analysis_index"] or ""): row for row in rows}
+    if sorted(by_index) != list(range(len(by_index))):
+        raise CatalogError("its analyses.tsv does not number its Analyses 0, 1, 2 and so on")
+    return [by_index[i] for i in range(len(by_index))]
+
+
+def read_store(store: Path, metadata: tuple[bytes, bytes], workers: int) -> silhouettes.Silhouettes | None:
+    """A Store's silhouettes and counts, or None where its format is too old. A cis Store's slices are blank."""
+    manifest = json.loads(metadata[0])
+    if _older(manifest["format_version"]):
+        return None
+    if manifest.get("reference_assembly") != silhouettes.ASSEMBLY:
+        raise CatalogError(f"{store}: its assembly is {manifest.get('reference_assembly')}, not {silhouettes.ASSEMBLY}")
+    rows = analysis_rows(metadata[1])
+    layout, cis = manifest["primary_layout"], manifest.get("association_coverage") == "cis"
+    hits = np.array([0 if cis else int(row["n_hits_5e4"] or "") for row in rows], dtype=np.int64)
+    z = np.zeros((len(rows), OFF), dtype=np.float32) if cis else strongest(store, layout, hits, workers)
+    loci = np.array([int(row.get("n_loci_5e8") or -1) for row in rows], dtype=np.int64)
+    # A release whose clumping was interrupted holds arrays that it does not declare (store-format §2).
+    leads = (clump_leads(store, layout, loci, z) if manifest.get("clumps") and not cis
+             else np.zeros(z.shape, dtype=np.int64))
+    imputed = np.array([int(row.get("completion_n_imputed_total") or 0) for row in rows], dtype=np.int64)
+    observed = observed_counts(store, layout, imputed, workers)
+    log10_p = np.zeros(z.shape)
+    log10_p[z > 0] = np.abs(log10_p_two_sided(z[z > 0]))
+    if _metadata(store) != metadata:
+        raise CatalogError(f"{store} was replaced while it was read; run this again")
+    return silhouettes.Silhouettes([row["analysis_id"] for row in rows], silhouettes.encode(log10_p),
+                                   np.minimum(leads, 255).astype(np.uint8), observed, drawn=not cis)
+
+
+def _held(output: Path, store_id: str, metadata: tuple[bytes, bytes]) -> bool:
+    """Whether the file there is up to date. A damaged one is not, and is written again."""
+    try:
+        return silhouettes.current(silhouettes.read(output, store_id), *metadata) is not None
+    except ValueError:
+        return False
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="make_silhouettes", description=__doc__.split("\n")[0])
+    parser.add_argument("--registry", type=Path, default=paths.REPO_ROOT / "stores")
+    parser.add_argument("--artifact-root", type=Path, default=None)
+    parser.add_argument("--output-root", type=Path, default=None, help="write under this root instead")
+    parser.add_argument("--store", action="append", help="only this Store (repeatable)")
+    parser.add_argument("--force", action="store_true", help="read again what is up to date: after a repair that changed a hit's z, or a Clump Lead, and no count")
+    parser.add_argument("--stage", action="store_true", help="read and write a staged Artifact Root only")
+    parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
+    args = parser.parse_args(argv)
+    try:
+        if args.stage:
+            if args.artifact_root is None or args.output_root is not None:
+                raise paths.StageIsolationError("--stage requires --artifact-root and takes no --output-root")
+            root, _ = paths.staged_roots(args.artifact_root, args.registry)
+            publish.require_staged_catalog(root)
+            paths.require_no_serving_aliases([root / "catalog" / silhouettes.DIRNAME])
+        elif paths.serving_paths_configured():
+            raise paths.StageIsolationError("serving paths are set; pass --stage with explicit staged paths")
+        else:
+            root = paths.artifact_root(args.artifact_root)
+    except paths.StageIsolationError as exc:
+        print(f"silhouettes: refused: {exc}", file=sys.stderr)
+        return 1
+    output = args.output_root or root
+    failed = 0
+    for store_id in args.store or registered_store_ids(args.registry):
+        if not paths.is_valid_store_id(store_id):
+            print(f"{store_id!r} is not a Store id", file=sys.stderr)
+            failed += 1
+            continue
+        store = paths.store_path(store_id, root=root)
+        target = silhouettes.path_of(output, store_id)
+        began = time.monotonic()
+        try:
+            if not (store / "manifest.json").is_file():
+                print(f"{store_id}: not built here")
+                continue
+            metadata = _metadata(store)
+            if not args.force and _held(output, store_id, metadata):
+                print(f"{store_id}: up to date")
+                continue
+            found = read_store(store, metadata, args.workers)
+            if found is None:
+                print(f"{store_id}: a format before {OLDEST}, so nothing to read")
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            partial = target.with_suffix(f".{os.getpid()}.partial")
+            partial.write_bytes(silhouettes.to_bytes(found, *metadata))
+            os.replace(partial, target)
+        except (CatalogError, OSError, ValueError, KeyError) as exc:
+            print(f"{store_id}: failed: {exc}", file=sys.stderr)
+            failed += 1
+            continue
+        print(f"{store_id}: {len(found.analysis_ids)} Analyses in {time.monotonic() - began:.1f} s", flush=True)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

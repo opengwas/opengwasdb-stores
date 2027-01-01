@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -185,7 +186,7 @@ def _admit(
                 f"tolerated by bundle.check() under {gap.citation}",
             )
     try:
-        store = _store_row(bundle, observed)
+        store = _store_row(bundle, observed, completion_panel(snapshot, _registered_release_id(bundle)))
         store_analyses = _parse_store_analyses(snapshot, _registered_release_id(bundle))
         notes = effect_scale_notes(bundle)
     except RefusedRow as exc:
@@ -287,7 +288,20 @@ def _published_completion_state(bundle: release_bundle.Bundle) -> str:
         raise RefusedRow(f"Validation Record: {exc}") from exc
 
 
-def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tuple:
+def completion_panel(snapshot: StoreSnapshot, release_id: str | None) -> str | None:
+    """The `ld_id` of the LD Panel the Store on disk was completed against, when it is this release."""
+    try:
+        manifest = _mapping(json.loads(snapshot.manifest or b"{}"))
+    except json.JSONDecodeError as exc:
+        raise RefusedRow("Store manifest.json is not JSON") from exc
+    if release_id is not None and manifest.get("release_id") != release_id:
+        return None
+    panel = _mapping(_mapping(manifest.get("provenance")).get("completion")).get("ld_panel_id")
+    # A completion not told its panel's id records the panel's digest instead, which names no row.
+    return panel if isinstance(panel, str) and re.fullmatch(r"OGL-\d{5}", panel) else None
+
+
+def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any], panel: str | None) -> tuple:
     release, validation = bundle.release, bundle.validation or {}
     environment = _mapping(validation.get("build_environment"))
     facts: dict[str, Any] = {
@@ -321,6 +335,7 @@ def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any]) -> tu
         "validated_at": validation.get("validated_at"),
         "notes": release.get("notes"),
         "release_id": release_bundle.registered_release_id(bundle),
+        "completion_panel": panel,
     }
     row = []
     for column, kind in STORE_COLUMNS.items():
@@ -453,6 +468,8 @@ def _analysis_row(
         effect_scale_note=notes.get(analysis_id),
         year=year,
         year_kind=year_kind,
+        # Filled in from the Store's silhouettes file, when there is one (`database._write_silhouettes`).
+        n_observed=None,
     )
     # The study is the source's id, which the tables are keyed by; a row without one is its own.
     shown = tables.resolve(values["license"], values["source_analysis_id"] or analysis_id)

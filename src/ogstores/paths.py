@@ -246,7 +246,7 @@ def _serving_aliases(artifact: Path, registry: Path, checkout: Path) -> Iterable
     shared = (
         entry_point_tmp_dir(artifact), artifact / RELEASE_LOCKS_DIRNAME,
         by_label_dir(artifact), by_label_dir(registry), checkout / ".snakemake",
-        registry.parent / ".snakemake", catalog, catalog / "versions", catalog / "current",
+        registry.parent / ".snakemake", catalog, catalog / "versions", catalog / "current", catalog / "silhouettes",
     )
     for directory in dict.fromkeys(shared):
         if directory.is_symlink():

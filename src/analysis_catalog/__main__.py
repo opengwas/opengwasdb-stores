@@ -14,6 +14,8 @@ isolated from the serving paths (see the specification).
 from __future__ import annotations
 
 import argparse
+import contextlib
+import sqlite3
 import sys
 from collections import Counter
 from pathlib import Path
@@ -21,6 +23,7 @@ from pathlib import Path
 from ogstores import paths
 
 from analysis_catalog.build import CatalogError, build_catalog
+from analysis_catalog.database import DATABASE
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -63,6 +66,12 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("unchanged: no-op, nothing written")
     print(f"current: {result.path.parent.parent / 'current'}")
+    with contextlib.closing(sqlite3.connect(f"file:{result.path / DATABASE}?mode=ro", uri=True)) as catalog:
+        lacking = [row[0] for row in catalog.execute(
+            "SELECT store_id FROM stores s WHERE NOT EXISTS (SELECT 1 FROM analyses "
+            "WHERE store_id = s.store_id AND n_observed IS NOT NULL) ORDER BY 1")]
+    if lacking:
+        print(f"no silhouettes or observed counts for {', '.join(lacking)}: run `pixi run silhouettes`, then this again")
     return 0
 
 
