@@ -1,4 +1,28 @@
 {
   "schema": "ogstores-reviewed-kept-steps-v1",
-  "reviews": []
+  "reviews": [
+    {
+      "store_id": "OGS-00009",
+      "increment": 1,
+      "accepted_content_sha256": "93177b4317d5bcab6b0d66947e8cf053c957742772ec368b831addb3afefef8d",
+      "records": {
+        "build": "baa969494127dbf88f4dfe39941c0e494ae0fc1f83347c733c7422180c12f072",
+        "complete": "760946d4fdd9de24487f09b24ecaf3cadb96a242756447c0ee4fd29c6f3920f2"
+      },
+      "kept_commit": "c883a11439d4ac02c61d2a64c87a5cc66fa50b64",
+      "splice_commit": "07926361a33934d32e83e148d229c85fa6414f5e",
+      "reviewed": "Whether OGS-00009's Increment 0001, built and completed by opengwasdb v0.57.1 on 31 December 2026, can be spliced by v0.58.0 as it stands.",
+      "evidence": [
+        "By reading the difference: from v0.57.1 to v0.57.2, opengwasdb/ changes the GWAS-SSF strand reader with its two tables, the Hybrid build's checkpoint format (a Dense build keeps none) and the palindrome validation rule (it changes no output). From v0.57.2 to v0.58.0 it changes opengwasdb/splice/ only, which neither kept step runs. Dense completion is unchanged.",
+        "By measuring the one change that could alter a build: the strand reader was run over all 1,126 source files under v0.57.1 and v0.57.2. In 877 it changes no byte under either. In 249 it changes one variant's two allele cells, at the same offsets and to the same values under both. https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8268723972",
+        "Both Step Records are of this Store and step, succeeded, and ran exactly the command planned.",
+        "The owner agreed that the splice resume from the kept results if they could safely be reused with the changed engine. That they can is this review's finding, on the evidence above."
+      ],
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2026-12-31",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8268638185"
+      }
+    }
+  ]
 }
