@@ -32,6 +32,7 @@ pixi run catalog [--registry stores] [--artifact-root PATH] [--stage]
   Tables beside it (`resources/annotations/licences/`, #647), have uncommitted
   or untracked changes, because the commit it records would then be false. A registry that is not a git repository (a test
   fixture) records a `NULL` commit.
+- Run `pixi run silhouettes` first: it reads only Stores that changed since.
 - Run it on the host after a merge to `main`, from a dedicated clean checkout of
   `origin/main`, not a shared working checkout. It prints each registered Store
   Release's decision, the version, and whether it published, moved `current`, or
@@ -245,6 +246,10 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   opengwasdb ADR 0128). NULL is not known, never `additive` or `direct`, and no listing or
   count leaves an Analysis out for them. `outcome_type` is NULL for `source_units`, which may
   be a yes/no trait analysed as 0/1.
+  `n_hits_5e8`, `n_hits_5e6` and `n_hits_5e4` (`INTEGER`) are every association at
+  or below each threshold, imputed ones included and unclumped, beside `n_loci_5e8`,
+  which clumps observed associations alone. `completion_n_imputed_total` (`INTEGER`)
+  is the associations Reference Completion filled in, NULL in an Observed-Only Store.
   Stores built before any of these leave it NULL. An Observed-Only Store has no completion
   measurements, and older Stores may lack `observed_maf_floor` or either clump
   count column. A missing Store table, column, row or empty cell is `NULL`,
@@ -324,6 +329,19 @@ The columns and their types are `src/analysis_catalog/columns.py`.
   Build internals
   (`source_file`, checksums, `inclusion_reason`, `exclude_from_build`,
   `analysis_index`) are not carried.
+- **`silhouettes`** (#424): `id`, `bins`: an Analysis's Manhattan silhouette, one
+  byte for each 6 Mb slice of chromosomes 1 to 22 and X (GRCh38), zlib-compressed.
+  `catalog_meta`'s `silhouette_layout` (JSON) gives the slices of each chromosome
+  and how a byte maps to a height (`analysis_catalog.silhouettes`). A byte is the
+  strongest association in its slice, observed or imputed; 0 is none at
+  P ≤ 5e-4, or none held there. A table of its own, as the Data API returns each
+  `listed_analyses` row whole. The builder opens no Store: `pixi run silhouettes`
+  reads each built Store's loosest Top-Hit tier into
+  `<artifact-root>/catalog/silhouettes/<store_id>.npz`, and a file is used only
+  while the Store's `manifest.json` is the one it was read from and its
+  `release_id` the registered one. Without one the Store's Analyses have no row,
+  and the command says which Stores lack them; a file that cannot be read refuses
+  the build. A cis-only Store has none.
 - **`selection`**: `store_id`, `decision`, `reason`, for every registered Store
   Release.
 - **`catalog_meta`**: `key`, `value`: `version`, `built_at`, `registry_commit`
@@ -478,6 +496,7 @@ the file is laid out to need few of them:
     version and, when the install records one (`direct_url.json`), its commit;
   - every file of the Licence Tables, the Description Tables and the Year Tables
     beside the registry (#647, #696, #698, #424);
+  - each Store's silhouettes file, when it is of the Store on disk (#424);
   - the summary template (`docs/reports/analysis-catalog-summary.qmd`);
   - every file of every registered Release Bundle directory, read in fixed-size
     chunks, and the bytes of every registered Store's pinned metadata snapshot

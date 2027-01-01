@@ -14,6 +14,10 @@ from __future__ import annotations
 import csv
 import gzip
 import json
+import zlib
+import math
+import io
+import contextlib
 import os
 import random
 import re
@@ -28,9 +32,11 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+import numpy as np
+import zarr
 
 from analysis_catalog import build as catalog_build
-from analysis_catalog import descriptions, years
+from analysis_catalog import descriptions, make_silhouettes, silhouettes, years
 from analysis_catalog import policy as catalog_policy
 from analysis_catalog import publish as catalog_publish
 from analysis_catalog.columns import DDL
@@ -825,7 +831,8 @@ class ServingPolicyTest(unittest.TestCase):
 
     def test_catalog_meta_records_the_build(self) -> None:
         meta = dict(query(self.root, "SELECT key, value FROM catalog_meta"))
-        self.assertEqual(sorted(meta), ["builder_version", "built_at", "registry_commit", "serving_policy", "version"])
+        self.assertEqual(sorted(meta), ["builder_version", "built_at", "registry_commit", "serving_policy",
+                                        "silhouette_layout", "version"])
         self.assertEqual(meta["version"], os.path.basename(os.readlink(self.root / "catalog" / "current")))
         self.assertIsNone(meta["registry_commit"])
         self.assertEqual(json.loads(meta["serving_policy"]), list(POLICY))
@@ -1904,6 +1911,126 @@ class YearTest(TempDirCase):
             table = opengwasdb_analyses.read_analyses(paths.REPO_ROOT / "stores" / store_id / "analyses.tsv")
             admitted, _ = release_bundle.partition_membership(table)
             committed.check(store_id, {r["analysis_id"] for r in admitted})
+
+
+class HitCountTest(TempDirCase):
+    def test_the_hit_and_imputed_counts_are_the_built_stores(self) -> None:
+        columns = ("n_hits_5e8", "n_hits_5e6", "n_hits_5e4", "completion_n_imputed_total")
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2")])
+        write_store_analyses(self.root, "OGS-00001", [
+            {"analysis_id": "A1", "n_hits_5e8": "0", "n_hits_5e6": "3", "n_hits_5e4": "40",
+             "completion_n_imputed_total": "9"},
+            {"analysis_id": "A2", "n_hits_5e8": "1", "n_hits_5e6": "2", "n_hits_5e4": "3",
+             "completion_n_imputed_total": ""}], columns=columns)
+        self.build()
+        self.assertEqual(query(self.root, f"SELECT {', '.join(columns)} FROM analyses ORDER BY id"),
+                         [(0, 3, 40, 9), (1, 2, 3, None)])
+
+
+class SilhouetteTest(TempDirCase):
+    """Manhattan silhouettes, read from a built Store's Top Hits and carried by the Catalog (#424)."""
+
+    ROWS = "SELECT id, bins FROM silhouettes ORDER BY id"
+
+    def store(self, **manifest: Any) -> Path:
+        """A built Hybrid with a Dense component: its overflow and its panel rows interleave on one axis."""
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
+        store = write_store_analyses(
+            self.root, "OGS-00001", [{"analysis_id": a} for a in ("A1", "A2", "A3")]).parent
+        (store / "manifest.json").write_text(json.dumps({
+            "release_id": "OGS-00001", "primary_layout": "hybrid", "association_coverage": "gwas",
+            "reference_assembly": "GRCh38", **manifest}), encoding="utf-8")
+        # Chromosome 1 at 1, 6,000,000 and 6,000,001; 2 at 5; X at 7; Y at 9, which is not drawn.
+        np.save(store / "variant_position.npy", np.array([1, 6_000_000, 6_000_001, 5, 7, 9], dtype=np.uint32))
+        np.save(store / "variant_position_chromosomes.npy", np.array([b"1", b"2", b"X", b"Y"]))
+        np.save(store / "variant_position_chromosome_offsets.npy", np.array([0, 3, 4, 5, 6]))
+        self.tier(store, [0, 2, 2, 3], [0, 1, 5], [-4.0, 5.0, 30.0])
+        (store / "dense").mkdir()
+        np.save(store / "dense" / "dense_to_shared.npy", np.array([2, 3, 4]))
+        self.tier(store / "dense", [0, 2, 2, 3], [0, 2, 1], [6.0, 60.0, -3.6])
+        return store
+
+    @staticmethod
+    def tier(component: Path, offsets: list[int], variants: list[int], z: list[float]) -> None:
+        group = zarr.open_group(component / "data.zarr", mode="w").create_group("top_hits/p_5e_04")
+        for name, values in (("analysis_offsets", np.array(offsets, dtype=np.uint64)),
+                             ("variant_index", np.array(variants, dtype=np.uint32)),
+                             ("z", np.array(z, dtype=np.float32))):
+            group.create_array(name, data=values)
+
+    def make(self, *args: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = make_silhouettes.main(
+                ["--registry", str(self.registry), "--artifact-root", str(self.root), *args])
+        return code, out.getvalue()
+
+    def rows(self) -> dict[str, dict[int, int]]:
+        found = {}
+        for analysis, blob in query(self.root, self.ROWS):
+            held = zlib.decompress(blob)
+            self.assertEqual(len(held), silhouettes.N_BINS)
+            found[analysis] = {i: v for i, v in enumerate(held) if v}
+        return found
+
+    def test_each_slice_holds_its_strongest_association_from_both_components(self) -> None:
+        self.store()
+        self.assertEqual(self.make()[0], 0)
+        self.build()
+        x = silhouettes.N_BINS - silhouettes.BINS_OF["X"]
+        two = silhouettes.BINS_OF["1"]
+        # -log10 P of |z| 5, 6, 60 and 3.6: 6.242, 8.704, 783.8 and 3.498.
+        self.assertEqual(self.rows(), {
+            "OGS-00001:A1": {0: round(6.242 * 6), 1: round(8.704 * 6), x: round((10 + 10 * math.log10(78.38)) * 6)},
+            "OGS-00001:A2": {},
+            "OGS-00001:A3": {two: round(3.498 * 6)},
+        })
+
+    def test_the_layout_says_how_to_draw_the_rows(self) -> None:
+        self.build()
+        told = json.loads(query(self.root, "SELECT value FROM catalog_meta WHERE key = 'silhouette_layout'")[0][0])
+        self.assertEqual(sum(n for _, n in told["chromosomes"]), silhouettes.N_BINS)
+
+    def test_a_store_written_since_has_none_until_they_are_made_again(self) -> None:
+        store = self.store()
+        self.make()
+        first = self.build().version
+        self.assertIn("up to date", self.make()[1])
+        manifest = json.loads((store / "manifest.json").read_text())
+        (store / "manifest.json").write_text(json.dumps({**manifest, "created_at": "later"}), encoding="utf-8")
+        self.assertNotEqual(self.build().version, first)
+        self.assertEqual(self.rows(), {})
+        self.make()
+        self.build()
+        self.assertEqual(len(self.rows()), 3)
+
+    def test_a_later_release_on_disk_gives_the_registered_one_none(self) -> None:
+        self.store(release_id="OGS-00001-later")
+        self.make()
+        self.build()
+        self.assertEqual(self.rows(), {})
+
+    def test_cis_unbuilt_and_older_stores_are_left_out(self) -> None:
+        store = self.store(association_coverage="cis")
+        write_bundle(self.registry, "OGS-00002")
+        code, said = self.make()
+        self.assertEqual((code, "cis only" in said, "OGS-00002: not built here" in said), (0, True, True))
+        (store / "variant_position.npy").unlink()
+        self.assertIn("older", self.make()[1])
+        self.assertFalse(silhouettes.path_of(self.root, "OGS-00001").exists())
+
+    def test_what_cannot_be_read_fails_and_writes_nothing(self) -> None:
+        self.store(reference_assembly="GRCh37")
+        self.assertEqual(self.make()[0], 1)
+        self.assertFalse(silhouettes.path_of(self.root, "OGS-00001").exists())
+
+    def test_a_damaged_file_refuses_the_build(self) -> None:
+        self.store()
+        self.make()
+        path = silhouettes.path_of(self.root, "OGS-00001")
+        path.write_bytes(path.read_bytes()[:200])
+        with self.assertRaisesRegex(CatalogError, "not a silhouettes file"):
+            self.build()
 
 
 class ToleratedLegacyIdTest(TempDirCase):
