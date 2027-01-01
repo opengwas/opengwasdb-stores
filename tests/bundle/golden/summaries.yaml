@@ -298,3 +298,15 @@ OGS-00034:
   assigned_ancestry: EUR
   sample_size: '2443'
   source_url: https://yanglab.westlake.edu.cn/data/brainmeta
+OGS-00035:
+  n_manifest: 19021
+  n_admitted: 19021
+  n_excluded: 0
+  n_analyses: 19021
+  first_author: Broadaway
+  publication_pmid: '39173627'
+  tissue: liver
+  context: NA
+  assigned_ancestry: EUR
+  sample_size: 145-1183
+  source_url: https://zenodo.org/records/20433104
