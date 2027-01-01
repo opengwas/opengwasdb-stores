@@ -78,7 +78,7 @@ from ogstores.store_size import store_size_on_disk
 # committed records and the `register` output against these tuples and against
 # `VALIDATOR_NAME`, so the format documented in `docs/release-metadata-schema.md`
 # and the format produced here cannot drift apart.
-VALIDATOR_NAME = "opengwasdb validate"
+VALIDATOR_NAME = bundle.STORE_VALIDATOR_NAME
 OBSERVED_FIELDS: tuple[str, ...] = (
     "format_version",
     "n_analyses",
