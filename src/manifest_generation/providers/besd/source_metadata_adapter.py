@@ -10,6 +10,13 @@ file set records none of them. So is the sample size (``--sample-size``), unless
 publishes one for each probe (``--sample-size-table``: ``source_probe_id``,
 ``sample_size``, as ``published_values`` writes it), which must then name every probe. Ancestry is never declared (it is measured).
 
+LeafCutter names an intron ``15:74590003:74591151:clu_111723_+``. An Analysis id holds no
+``:`` or ``+``, so its probe is ``15_74590003_74591151_clu_111723_plus`` (``intron_probe``) and
+the study's name is its ``target_assay_id``. With ``--introns``, the study's own table of them (``phenotype_id``,
+``gene_id``, ``gene_name``, the genes comma-separated), each Analysis is an intron: the target
+span is the intron's, the symbols are its genes', the label says both, and the target gene is
+given only where there is one.
+
 Any probe the table cannot describe fails the adapter, by line: one that is no Ensembl
 gene, a chromosome outside the vocabulary, a position that is not a whole number from 1,
 a repeat. An existing table is not rewritten.
@@ -23,6 +30,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import re
 import sys
 from pathlib import Path
@@ -41,8 +49,17 @@ OUTPUT_COLUMNS: tuple[str, ...] = (
     "first_author", "publication_pmid", "tissue", "target_ensembl_gene_id", "target_chromosome",
     "target_start", "target_end",
 )
+#: The columns an intron's row adds.
+INTRON_COLUMNS: tuple[str, ...] = ("target_assay_id", "target_symbol")
 EPI_COLUMNS = 6
 _GENE = re.compile(r"\A(ENSG\d{11})(?:\.\d+)?\Z")
+_INTRON = re.compile(r"\A([^:]+):([1-9]\d*):([1-9]\d*):(clu_\d+)_([+-])\Z")
+
+
+def intron_probe(name: str) -> str:
+    """The probe of an intron LeafCutter names ``name``; any other name is its own probe."""
+    intron = _INTRON.match(name)
+    return name if intron is None else "_".join([*intron.groups()[:4], {"+": "plus", "-": "minus"}[intron[5]]])
 
 
 class AdapterError(InventoryError):
@@ -50,7 +67,8 @@ class AdapterError(InventoryError):
 
 
 def convert(
-    prefix: Path, out: Path, *, sample_size: int | Mapping[str, int], tissue: str, first_author: str, publication_pmid: str
+    prefix: Path, out: Path, *, sample_size: int | Mapping[str, int], tissue: str, first_author: str, publication_pmid: str,
+    introns: Mapping[str, tuple[str, str, str]] | None = None,
 ) -> int:
     """Write the Source Metadata Table for the file set at ``prefix``, load it back, and return its rows."""
     epi, out = Path(f"{prefix}.epi"), Path(out)
@@ -75,7 +93,7 @@ def convert(
     seen: set[str] = set()
     for number, line in enumerate(epi.read_text(encoding="utf-8").splitlines(), start=1):
         fields = [field.strip() for field in line.split("\t")]
-        found = _problems(fields, seen)
+        found = _problems(fields, seen, introns)
         if not found and not isinstance(sample_size, int) and fields[1] not in sample_size:
             found = [f"probe {fields[1]} has no sample size"]
         problems += [f"line {number}: {problem}" for problem in found]
@@ -86,19 +104,52 @@ def convert(
         rows.append({
             **study, "source_analysis_id": probe,
             "sample_size": str(sample_size if isinstance(sample_size, int) else sample_size[probe]), "source_probe_id": probe,
-            "source_trait_label": probe if symbol in ("", "NA") else symbol,
-            "target_ensembl_gene_id": probe.partition(".")[0], "target_chromosome": chromosome,
-            "target_start": position, "target_end": position,
+            "target_chromosome": chromosome,
+            **(_gene(probe, symbol, position) if introns is None else _intron(*introns[probe])),
         })
     if problems or not rows:
         raise_problems(AdapterError, f".epi {epi}", problems or ["no probes"])
-    write_connector(out, SOURCE_METADATA_TABLE, OUTPUT_COLUMNS, rows)
+    write_connector(out, SOURCE_METADATA_TABLE, OUTPUT_COLUMNS + (() if introns is None else INTRON_COLUMNS), rows)
     try:
         load_source_metadata_table(out)
     except InventoryError:
         out.unlink()
         raise
     return len(rows)
+
+
+def _gene(probe: str, symbol: str, position: str) -> dict[str, str]:
+    return {
+        "source_trait_label": probe if symbol in ("", "NA") else symbol,
+        "target_ensembl_gene_id": probe.partition(".")[0], "target_start": position, "target_end": position,
+    }
+
+
+def _intron(name: str, genes: str, symbols: str) -> dict[str, str]:
+    chromosome, start, end = _INTRON.match(name).groups()[:3]
+    return {
+        "target_assay_id": name,
+        "source_trait_label": f"{symbols} intron {chromosome}:{start}-{end}", "target_symbol": symbols,
+        "target_ensembl_gene_id": "" if "," in genes else genes, "target_start": start, "target_end": end,
+    }
+
+
+def read_introns(path: Path) -> dict[str, tuple[str, str, str]]:
+    """By probe, each intron's name in the study, its genes and their symbols, both comma-separated."""
+    with open(path, encoding="utf-8", newline="") as lines:
+        table = csv.DictReader(lines, delimiter="\t", quoting=csv.QUOTE_NONE)
+        missing = {"phenotype_id", "gene_id", "gene_name"} - set(table.fieldnames or ())
+        if missing:
+            raise AdapterError(f"{path} has no column {', '.join(sorted(missing))}")
+        rows = list(table)
+    introns = {intron_probe(row["phenotype_id"]): (row["phenotype_id"], row["gene_id"], row["gene_name"]) for row in rows}
+    if len(introns) != len(rows):
+        raise AdapterError(f"{path} names an intron twice")
+    for name, genes, symbols in introns.values():
+        split = genes.split(",")
+        if not all(_GENE.match(gene) and "." not in gene for gene in split) or len(symbols.split(",")) != len(split) or not all(symbols.split(",")):
+            raise AdapterError(f"{path}: {name} has genes {genes!r} and symbols {symbols!r}")
+    return introns
 
 
 def read_sample_sizes(path: Path) -> dict[str, int]:
@@ -113,13 +164,19 @@ def read_sample_sizes(path: Path) -> dict[str, int]:
     return sizes
 
 
-def _problems(fields: Sequence[str], seen: set[str]) -> list[str]:
+def _problems(fields: Sequence[str], seen: set[str], introns: Mapping[str, tuple[str, str, str]] | None) -> list[str]:
     """Why an ``.epi`` line cannot be a row."""
     if len(fields) != EPI_COLUMNS:
         return [f"{len(fields)} column(s), not {EPI_COLUMNS}"]
     chromosome, probe, _distance, position = fields[:4]
+    if introns is None:
+        named = (_GENE.match(probe) is None, f"probe {probe!r} is no Ensembl gene")
+    else:
+        intron = _INTRON.match(introns[probe][0]) if probe in introns else None
+        fits = intron and intron[1] == chromosome and int(intron[2]) <= int(intron[3])
+        named = (not fits, f"probe {probe!r} is no intron of {chromosome!r} that the study's table names")
     checks = (
-        (_GENE.match(probe) is None, f"probe {probe!r} is no Ensembl gene"),
+        named,
         (probe in seen, f"probe {probe} repeated"),
         (chromosome not in TARGET_CHROMOSOMES, f"chromosome {chromosome!r} is not in the vocabulary"),
         (not (position.isascii() and position.isdigit() and int(position) > 0),
@@ -138,12 +195,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--first-author", required=True)
     parser.add_argument("--publication-pmid", required=True)
     parser.add_argument("--out", required=True, type=Path, help="the Source Metadata Table to write")
+    parser.add_argument("--introns", type=Path, help="the probes are introns, and this is the study's table of them")
     args = parser.parse_args(argv)
     try:
         sizes = args.sample_size if args.sample_size_table is None else read_sample_sizes(args.sample_size_table)
         rows = convert(
             args.prefix, args.out, sample_size=sizes, tissue=args.tissue,
             first_author=args.first_author, publication_pmid=args.publication_pmid,
+            introns=None if args.introns is None else read_introns(args.introns),
         )
     except InventoryError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

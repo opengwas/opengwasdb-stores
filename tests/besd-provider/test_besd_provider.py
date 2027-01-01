@@ -36,7 +36,7 @@ from manifest_generation.providers.besd.indel_references import (
     read_indels,
     settle_chromosome,
 )
-from manifest_generation.providers.besd.source_metadata_adapter import AdapterError, convert, read_sample_sizes
+from manifest_generation.providers.besd.source_metadata_adapter import AdapterError, convert, intron_probe, read_introns, read_sample_sizes
 from manifest_generation.source_metadata_table import load_source_metadata_table
 
 
@@ -203,6 +203,34 @@ class BesdProviderTest(unittest.TestCase):
             table.write_text(table.read_text() + "ENSG00000000002\t9\n")
             with self.assertRaisesRegex(AdapterError, "twice"):
                 read_sample_sizes(table)
+
+    def test_an_intron_is_described_by_the_studys_table(self) -> None:
+        one, two = "1:5:9:clu_1_+", "1:20:30:clu_2_-"
+        self.assertEqual([intron_probe(name) for name in (one, two, "ENSG00000000001")],
+                         ["1_5_9_clu_1_plus", "1_20_30_clu_2_minus", "ENSG00000000001"])
+        epi, table = Path(f"{self.parts[0]}.epi"), self.tmp / "introns.tsv"
+        epi.write_text(f"1\t{intron_probe(one)}\t0\t7\tA\tNA\n1\t{intron_probe(two)}\t0\t25\tA,B\tNA\n")
+        lines = ["phenotype_id\tgene_id\tgene_name", f"{one}\tENSG00000000001\tA",
+                 f"{two}\tENSG00000000001,ENSG00000000002\tA,B"]
+        table.write_text("\n".join(lines) + "\n")
+        self.assertEqual(self.convert(introns=read_introns(table)), 2)
+        columns = ("source_probe_id", "target_assay_id", "source_trait_label", "target_symbol", "target_ensembl_gene_id",
+                   "target_start", "target_end")
+        self.assertEqual(
+            [[row[c] for c in columns] for row in load_source_metadata_table(self.tmp / "table.tsv").rows],
+            [["1_5_9_clu_1_plus", one, "A intron 1:5-9", "A", "ENSG00000000001", "5", "9"],
+             ["1_20_30_clu_2_minus", two, "A,B intron 1:20-30", "A,B", "", "20", "30"]])
+        (self.tmp / "table.tsv").unlink()
+        for name in ("1:9:5:clu_1_+", "2:5:9:clu_1_+", "ENSG00000000001", "1:5:9:clu_7_+"):
+            epi.write_text(f"1\t{intron_probe(name)}\t0\t7\tA\tNA\n")
+            known = {} if "clu_7" in name else {intron_probe(name): (name, "ENSG00000000001", "A")}
+            with self.assertRaisesRegex(AdapterError, "is no intron of"):
+                self.convert(introns=known)
+        for bad in (lines + [lines[1]], [lines[0], f"{one}\tENSG1\tA"], [lines[0], f"{one}\tENSG00000000001\tA,B"],
+                    [lines[0], f"{one}\tENSG00000000001\t"], ["phenotype_id\tgene_id", f"{one}\tENSG00000000001"]):
+            table.write_text("\n".join(bad) + "\n")
+            with self.assertRaises(AdapterError):
+                read_introns(table)
 
     def test_a_recorded_table_is_not_rewritten(self) -> None:
         self.convert()

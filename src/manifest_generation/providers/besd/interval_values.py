@@ -13,7 +13,8 @@ which ``opengwasdb build-ragged-besd --indel-references`` reads, names it as eac
 the build checks that against GRCh38 and drops the indel where it is not so. Two published
 variants with the same place and alleles, one the other's reverse, are an insertion and a
 deletion that the table cannot tell apart: both are left out and counted, as is a row with
-no usable SE. A phenotype's position is its variants' less their published distance from it.
+no usable SE. A phenotype's position is its variants' less their published distance from it. An intron's
+probe is its name as an Analysis id can spell it (``source_metadata_adapter.intron_probe``).
 
 ``<out>.published-values.yaml`` holds the inputs' sha256 and the counts. Nothing is
 overwritten. Chromosomes are read in parallel, one process each.
@@ -43,6 +44,7 @@ import pyarrow.csv as csv
 import yaml
 
 from manifest_generation.providers.besd.acquire import HEADER_WORDS, SPARSE_3, AcquisitionError, chromosome_names
+from manifest_generation.providers.besd.source_metadata_adapter import intron_probe
 from manifest_generation.source_inventory import InventoryError, atomic_write, sha256_file
 
 #: ``af`` was worked out again for each phenotype, so its last float32 digits vary.
@@ -202,7 +204,7 @@ def write(published: str, summary: Path, chromosomes: Sequence[str], sample_size
                     with open(held / f"{chromosome}.{suffix}", "rb") as part:
                         shutil.copyfileobj(part, handle, 1 << 24)
         Path(f"{staged}.epi").write_text("".join(
-            f"{chromosome}\t{probe}\t0\t{position}\t{labels[probe] or 'NA'}\tNA\n" for chromosome, probe, position in probes), encoding="utf-8")
+            f"{chromosome}\t{intron_probe(probe)}\t0\t{position}\t{labels[probe] or 'NA'}\tNA\n" for chromosome, probe, position in probes), encoding="utf-8")
         indels = pd.concat([part["indels"] for part in parts]).set_axis(["chromosome", "position", "ref", "alt"], axis=1)
         with gzip.open(f"{staged}.indel-references.tsv.gz", "wt", compresslevel=6) as handle:
             indels.to_csv(handle, sep="\t", index=False)

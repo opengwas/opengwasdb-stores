@@ -930,7 +930,8 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   per Ensembl gene. The Analysis id is the probe as the file spells it, with any version;
   the target gene is unversioned; the label is the `.epi`'s gene symbol. The tissue and
   publication are the operator's statements, the same on every row. So is the sample size,
-  unless `--sample-size-table` gives each probe its published one.
+  unless `--sample-size-table` gives each probe its published one. With `--introns`, the
+  study's table of its LeafCutter introns, each Analysis is an intron and not a gene.
 - **`indel_references`** writes the table `build-ragged-besd --indel-references` reads
   (opengwasdb ADR 0129). A BESD file does not say which allele of an indel is the
   reference, so each indel is read both ways on GRCh38. The reading kept is the one that is

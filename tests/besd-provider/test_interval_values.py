@@ -81,6 +81,13 @@ class IntervalValues(unittest.TestCase):
         record = yaml.safe_load(Path(f"{self.out}.published-values.yaml").read_text())
         self.assertEqual((record["sample_size"], [c["associations"] for c in record["chromosomes"]]), (4732, [3, 1]))
 
+    def test_an_introns_probe_is_an_analysis_id(self) -> None:
+        name = "2:50:70:clu_9_-"
+        self.rows["2"][0][0] = name
+        self.labels[name] = self.labels.pop("G3")
+        self.run_it()
+        self.assertEqual(Path(f"{self.out}.epi").read_text().splitlines()[-1], "2\t2_50_70_clu_9_minus\t0\t60\tTHREE\tNA")
+
     def test_an_indel_and_its_reverse_are_both_left_out(self) -> None:
         self.rows["1"] += [row("G1", 900, "A", "AC", 0.5, 0.25, af="0.6"), row("G1", 999, "C", "T", 1, 1)]
         totals = self.run_it()

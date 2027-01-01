@@ -1,0 +1,40 @@
+acquisition_manifest: resources/generators/interval-blood-cis-sqtl/connectors/interval-blood-cis-sqtl.acquisition-manifest.tsv
+sha256: 91656367f538df662d2aa7158c4ac37822ea1cc1c0d3ef091acfab8fd15760bb
+rows: 111890
+readiness_counts:
+  ok: 111890
+written_by: manifest_generation.providers.besd.acquire sha256:36076a37919bf0ab0e553918ef8bf2a6ab9335900809b131d5df88b497441306
+joined_from:
+- prefix: /data/opengwasdb/raw/interval-rnaseq/published-values/cis-sqtl
+  members:
+    .besd:
+      bytes: 5506615920
+      sha256: de1da53678d61a385dec159011a301766ff76fe8584711b034e7087fb8da34a6
+    .epi:
+      bytes: 6787110
+      sha256: 982651c6f6f10bb404d109c25551dc205326a1ba3f6d85c0c4c33809e7ec0dd0
+    .esi:
+      bytes: 275351706
+      sha256: d266f64e09e327b2cb1647cf3d0d2602ad99c1afccfe77ccb344b2791439492e
+  counts:
+    probes: 111890
+    snps: 6299798
+    associations: 344051600
+joined:
+  prefix: /data/opengwasdb/raw/interval-rnaseq/cis-sqtl
+  members:
+    .besd:
+      bytes: 5506615920
+      sha256: de1da53678d61a385dec159011a301766ff76fe8584711b034e7087fb8da34a6
+    .epi:
+      bytes: 6787110
+      sha256: 982651c6f6f10bb404d109c25551dc205326a1ba3f6d85c0c4c33809e7ec0dd0
+    .esi:
+      bytes: 275351706
+      sha256: d266f64e09e327b2cb1647cf3d0d2602ad99c1afccfe77ccb344b2791439492e
+  counts:
+    probes: 111890
+    snps: 6299798
+    associations: 344051600
+probes_without_associations: []
+source_url: https://zenodo.org/records/10354433
