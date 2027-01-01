@@ -82,12 +82,14 @@ class Silhouettes:
     bins: np.ndarray
     leads: np.ndarray
     observed: np.ndarray
+    #: False for a cis-only Store, which has counts and no silhouettes.
+    drawn: bool = True
 
     def counts(self) -> Iterator[tuple[str, int]]:
         yield from zip(self.analysis_ids, self.observed.tolist())
 
     def rows(self) -> Iterator[tuple[str, bytes, bytes]]:
-        if not self.bins.any():
+        if not self.drawn:
             return
         for analysis_id, bins, leads in zip(self.analysis_ids, self.bins, self.leads):
             yield analysis_id, zlib.compress(bins.tobytes(), 9), zlib.compress(leads.tobytes(), 9)
@@ -101,7 +103,8 @@ def to_bytes(silhouettes: Silhouettes, manifest: bytes, analyses: bytes) -> byte
     buffer = io.BytesIO()
     np.savez_compressed(buffer, layout=np.array(layout()), store=np.array(store_digest(manifest, analyses)),
                         analysis_ids=np.array(silhouettes.analysis_ids, dtype=str), bins=silhouettes.bins,
-                        leads=silhouettes.leads, observed=silhouettes.observed)
+                        leads=silhouettes.leads, observed=silhouettes.observed,
+                        drawn=np.array(silhouettes.drawn))
     return buffer.getvalue()
 
 
@@ -116,7 +119,8 @@ def current(content: bytes | None, manifest: bytes | None, analyses: bytes | Non
         with np.load(io.BytesIO(content), allow_pickle=False) as held:
             if str(held["layout"]) != layout() or str(held["store"]) != store_digest(manifest, analyses):
                 return None
-            found = Silhouettes(held["analysis_ids"].tolist(), held["bins"], held["leads"], held["observed"])
+            found = Silhouettes(held["analysis_ids"].tolist(), held["bins"], held["leads"], held["observed"],
+                                bool(held["drawn"]))
     except (OSError, KeyError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
         raise ValueError(f"not a silhouettes file: {exc}") from exc
     for name, held in (("bins", found.bins), ("leads", found.leads)):

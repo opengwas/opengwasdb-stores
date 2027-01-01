@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -295,7 +296,9 @@ def completion_panel(snapshot: StoreSnapshot, release_id: str | None) -> str | N
         raise RefusedRow("Store manifest.json is not JSON") from exc
     if release_id is not None and manifest.get("release_id") != release_id:
         return None
-    return _mapping(_mapping(manifest.get("provenance")).get("completion")).get("ld_panel_id") or None
+    panel = _mapping(_mapping(manifest.get("provenance")).get("completion")).get("ld_panel_id")
+    # A completion not told its panel's id records the panel's digest instead, which names no row.
+    return panel if isinstance(panel, str) and re.fullmatch(r"OGL-\d{5}", panel) else None
 
 
 def _store_row(bundle: release_bundle.Bundle, observed: Mapping[str, Any], panel: str | None) -> tuple:

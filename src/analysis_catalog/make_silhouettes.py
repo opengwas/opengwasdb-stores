@@ -154,18 +154,23 @@ def observed_counts(store: Path, layout: str, imputed: np.ndarray, workers: int)
         z = group["ragged/z"] if ragged else group["z"]
         if z.dtype != np.int16:
             raise CatalogError(f"{component}: its Z is {z.dtype}, whose missing code is not known here")
+        if z.fill_value != MISSING_Z and z.nchunks_initialized < z.nchunks:
+            raise CatalogError(f"{component}: part of its Z is lost, and would read as associations")
         # A whole shard at a time: a part of one costs nearly as much to read.
         if ragged:
             offsets = group["ragged/offsets"][:].astype(np.int64)
-            if len(offsets) != len(held) + 1 or offsets[-1] != z.shape[0]:
+            if (len(offsets) != len(held) + 1 or offsets[0] != 0 or offsets[-1] != z.shape[0]
+                    or np.any(np.diff(offsets) < 0)):
                 raise CatalogError(f"{component}: its offsets do not fit its associations")
 
+            band = max(1, BAND_ROWS // z.chunks[0]) * z.chunks[0]  # never half a chunk
+
             def count(first: int) -> np.ndarray:
-                last = min(first + BAND_ROWS, z.shape[0])
+                last = min(first + band, z.shape[0])
                 before = np.concatenate([[0], np.cumsum(z[first:last] != MISSING_Z)])
                 return np.diff(before[np.clip(offsets, first, last) - first])
 
-            parts = [(first,) for first in range(0, z.shape[0], BAND_ROWS)]
+            parts = [(first,) for first in range(0, z.shape[0], band)]
         else:
             if z.shape[1] != len(held):
                 raise CatalogError(f"{component}: its Z holds {z.shape[1]} Analyses, not {len(held)}")
@@ -221,7 +226,7 @@ def read_store(store: Path, metadata: tuple[bytes, bytes], workers: int) -> silh
     if _metadata(store) != metadata:
         raise CatalogError(f"{store} was replaced while it was read; run this again")
     return silhouettes.Silhouettes([row["analysis_id"] for row in rows], silhouettes.encode(log10_p),
-                                   np.minimum(leads, 255).astype(np.uint8), observed)
+                                   np.minimum(leads, 255).astype(np.uint8), observed, drawn=not cis)
 
 
 def _held(output: Path, store_id: str, metadata: tuple[bytes, bytes]) -> bool:

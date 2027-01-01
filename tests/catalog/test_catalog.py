@@ -1964,7 +1964,7 @@ class SilhouetteTest(TempDirCase):
         np.save(store / "variant_position_chromosomes.npy", np.array([b"1", b"2", b"X", b"Y"]))
         np.save(store / "variant_position_chromosome_offsets.npy", np.array([0, 3, 4, 5, 6]))
         self.tier(store, [0, 2, 2, 3], [0, 1, 5], [-4.0, 5.6, 30.0])
-        (store / "dense").mkdir()
+        (store / "dense").mkdir(exist_ok=True)
         np.save(store / "dense" / "dense_to_shared.npy", np.array([2, 3, 4]))
         self.tier(store / "dense", [0, 2, 2, 3], [0, 2, 1], [6.0, 60.0, -3.6])
         # The strict tier: A1's rows are X's and chromosome 1's second slice in the Dense Component, then one
@@ -1974,10 +1974,10 @@ class SilhouetteTest(TempDirCase):
         # Z itself: A1 holds two of the panel's three variants and three of four overflow rows, one of them imputed.
         gone = make_silhouettes.MISSING_Z
         zarr.open_group(store / "dense" / "data.zarr", mode="a").create_array(
-            "z", data=np.array([[60, 0, gone], [600, gone, -36], [gone, gone, 1]], dtype=np.int16), chunks=(2, 2))
+            "z", data=np.array([[60, 0, gone], [600, gone, -36], [gone, gone, 1]], dtype=np.int16), chunks=(2, 2), overwrite=True)
         ragged = zarr.open_group(store / "data.zarr", mode="a").create_group("ragged", overwrite=True)
         ragged.create_array("offsets", data=np.array([0, 4, 4, 5], dtype=np.int64))
-        ragged.create_array("z", data=np.array([-40, 56, gone, 2, 300], dtype=np.int16))
+        ragged.create_array("z", data=np.array([-40, 56, gone, 2, 300], dtype=np.int16), chunks=(2,))
         return store
 
     @staticmethod
@@ -2042,6 +2042,20 @@ class SilhouetteTest(TempDirCase):
         zarr.open_group(store / "data.zarr", mode="a")["ragged/z"][:] = make_silhouettes.MISSING_Z
         zarr.open_group(store / "dense" / "data.zarr", mode="a")["z"][:] = make_silhouettes.MISSING_Z
         self.assertIn("completion_n_imputed_total", self.make()[1])
+
+    def test_a_z_that_lost_a_part_or_does_not_fit_its_offsets_is_refused(self) -> None:
+        store = self.store()
+        shutil.rmtree(store / "data.zarr" / "ragged" / "z" / "c" / "1", ignore_errors=True)
+        (store / "data.zarr" / "ragged" / "z" / "c" / "1").unlink(missing_ok=True)
+        self.assertIn("part of its Z is lost", self.make()[1])
+        store = self.store()
+        zarr.open_group(store / "data.zarr", mode="a")["ragged/offsets"][:] = [1, 4, 4, 5]
+        self.assertIn("offsets do not fit", self.make()[1])
+
+    def test_a_panel_recorded_by_its_digest_alone_names_no_row(self) -> None:
+        self.store(provenance={"completion": {"ld_panel_id": "sha256:0123"}})
+        self.build()
+        self.assertEqual(query(self.root, "SELECT completion_panel FROM stores"), [(None,)])
 
     def test_clumps_the_store_does_not_declare_are_not_read(self) -> None:
         self.store(clumps=None)
