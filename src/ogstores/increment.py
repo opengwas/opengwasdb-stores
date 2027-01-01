@@ -116,7 +116,8 @@ EXCLUSION_COLUMNS: tuple[str, ...] = ("exclude_from_build", "inclusion_reason")
 FIRST_USE_ROW_COLUMNS: Mapping[str, str] = {
     "source_reader_capability": "", "source_assembly": "", "source_url": "", "downloaded_file": "",
     "info_score_threshold": "NaN", "imputation_score_column": "", "imputation_score_kind": "",
-    "imputation_score_provenance": "", "maf_threshold": "NaN", "p_value_test": "", EAF_SOURCE_COLUMN: "",
+    "imputation_score_provenance": "", "maf_threshold": "NaN", "p_value_test": "",
+    "sample_size_column_exclusion_reason": "", EAF_SOURCE_COLUMN: "",
 }
 #: Every column a fold may bring to a bundle without it: those, and the exclusion columns with the
 #: first drop, blank for every other row.

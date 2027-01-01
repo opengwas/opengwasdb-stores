@@ -146,7 +146,6 @@ from manifest_generation.candidate_workflow import (
     release_checkpoint_digest,
     require_build_agreement,
     resolver_tool_identity,
-    EAF_SOURCE_COLUMN,
     collection_policy_digest,
     shared_policy_differences,
     shared_hybrid_declaration,
@@ -198,6 +197,7 @@ from manifest_generation.source_inventory import (
 from ogstores import bundle as bundle_module
 from ogstores import engine
 from ogstores import increment as increment_module
+from ogstores.increment import FIRST_USE_ROW_COLUMNS
 from ogstores.paths import require_valid_store_id
 
 #: The module this entry point runs as, recorded in the bundle's command log.
@@ -1522,10 +1522,10 @@ def split_roster(pipeline: Pipeline, sources: Sequence[Pipeline]) -> dict[str, t
 def merge_tables(texts: Sequence[str], what: str, *, renumber: bool = False) -> str:
     """One TSV from several Source Collections' renders of it, in order.
 
-    Each is one header and its rows. The headers are one, except that one may add
-    ``eaf_source`` last where another collection's rows need none (its rows are then
-    blank there, as an increment's are for a parent without it). ``renumber`` gives
-    ``analysis_index`` the merged order.
+    Each is one header and its rows. The headers are one, except that each may end with the
+    columns its own rows brought at their first use (``FIRST_USE_ROW_COLUMNS``): the table has
+    them all, in that order, and another collection's rows hold each one's default.
+    ``renumber`` gives ``analysis_index`` the merged order.
     """
     parsed = []
     for text in texts:
@@ -1535,15 +1535,18 @@ def merge_tables(texts: Sequence[str], what: str, *, renumber: bool = False) -> 
         parsed.append((lines[0].split("\t"), [line.split("\t") for line in lines[1:]]))
     if not parsed:
         return ""
-    header = max((h for h, _ in parsed), key=len)
-    for found, _ in parsed:
-        if found != header and found + [EAF_SOURCE_COLUMN] != header:
+    headers = [found for found, _ in parsed]
+    shared = len(os.path.commonprefix(headers))
+    brought = [column for column in FIRST_USE_ROW_COLUMNS if any(column in found[shared:] for found in headers)]
+    header = [*headers[0][:shared], *brought]
+    for found in headers:
+        if found[shared:] != [column for column in brought if column in found[shared:]]:
             raise CandidateError(
                 f"{what}: two Source Collections render it with different columns ({found} and {header}), "
                 "so their rows cannot be one table"
             )
     rows = [
-        [dict(zip(found, row)).get(column, "") for column in header]
+        [dict(zip(found, row)).get(column, FIRST_USE_ROW_COLUMNS.get(column, "")) for column in header]
         for found, body in parsed for row in body
     ]
     if renumber and "analysis_index" in header:

@@ -1161,6 +1161,12 @@ class MergeTablesTests(unittest.TestCase):
         merged = merge_tables(["analysis_id\nA\n", "analysis_id\teaf_source\nB\treference_panel\n"], "analyses.tsv")
         self.assertEqual(merged, "analysis_id\teaf_source\nA\t\nB\treference_panel\n")
 
+    def test_each_collection_may_bring_its_own_first_use_columns(self) -> None:
+        merged = merge_tables(["analysis_id\tmaf_threshold\teaf_source\nA\t0.005\treference_panel\n",
+                               "analysis_id\tsample_size_column_exclusion_reason\nB\twrong n\n"], "analyses.tsv")
+        self.assertEqual(merged, "analysis_id\tmaf_threshold\tsample_size_column_exclusion_reason\teaf_source\n"
+                                 "A\t0.005\t\treference_panel\nB\tNaN\twrong n\t\n")
+
     def test_other_columns_are_refused(self) -> None:
         with self.assertRaisesRegex(candidate_workflow.CandidateError, "different columns"):
             merge_tables(["analysis_id\tx\nA\t1\n", "analysis_id\ty\nB\t2\n"], "ancestry.tsv")

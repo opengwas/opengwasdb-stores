@@ -1231,7 +1231,7 @@ new rows need. The increment then adds it after the bundle's own columns, in thi
 order: `source_reader_capability`, `source_assembly`, `source_url`,
 `downloaded_file`, `info_score_threshold`, `imputation_score_column`,
 `imputation_score_kind`, `imputation_score_provenance`, `maf_threshold`,
-`p_value_test`, `eaf_source`. The fold gives every older row what the engine reads
+`p_value_test`, `sample_size_column_exclusion_reason`, `eaf_source`. The fold gives every older row what the engine reads
 an absent column as: the literal `NaN` for the two filters, blank for the rest
 (`increment.FIRST_USE_ROW_COLUMNS`). So a bundle built from one kind of file, as
 OGS-00009 was from GRCh37 GWAS-VCF, takes rows in another format or on another
