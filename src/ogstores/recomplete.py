@@ -50,6 +50,7 @@ import csv
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping
@@ -103,11 +104,15 @@ REBUILT_BLOCKS: tuple[str, ...] = ("increments", "correction")
 BUILT_IN_CORRECTION: str = "corrections/built-in.json"
 #: Where `build-hybrid` keeps the release it was writing, inside its checkpoint (opengwasdb #227).
 ENGINE_STAGED: str = "staged"
-#: Its marker that the Dense bands are all written, there too.
-BANDS_WRITTEN: str = "dense_bands.done"
-#: How soon a restart after that marker leaves the bands in doubt: far beyond the kernel's own write-back.
+#: Its markers, there too, of the phases that leave files it does not check when it resumes.
+UNCHECKED_PHASES: tuple[str, ...] = ("fold.done", "dense_bands.done")
+#: How soon a crash after such a marker leaves those files in doubt: far beyond the kernel's own write-back.
 UNWRITTEN_SECONDS: int = 600
 PROC_STAT: Path = Path("/proc/stat")
+#: The host's login records (utmp(5)): each one's type, user and time, and the two types read here.
+WTMP: Path = Path("/var/log/wtmp")
+WTMP_RECORD: struct.Struct = struct.Struct("<h42x8s288xi40x")
+RUN_LEVEL, BOOTED = 1, 2
 #: The completed Store as an in-place step received it, kept beside it until the step succeeds.
 RECEIVED_PREFIX: str = ".received-by-"
 COPYING_SUFFIX: str = ".copying"
@@ -397,18 +402,19 @@ def _saved_build(w: _Work) -> Path | None:
     if not checkpoint.is_dir():
         return None
     _refuse_changed_study_files(w, checkpoint)
-    _refuse_unwritten_bands(checkpoint)
+    _refuse_unwritten_phases(checkpoint)
     return checkpoint
 
 
 def _refuse_changed_study_files(w: _Work, checkpoint: Path) -> None:
-    """Refuse a checkpoint whose study files changed since the attempt began.
+    """Refuse a checkpoint whose study files changed since its build began, which wrote its manifest first.
 
     The engine holds a checkpoint to its build manifest and references, never to the files the manifest
     names, which a resumed build may not read again. The change time shows a file replaced by an older one too.
     """
-    began = (w.private / STATE).stat().st_mtime_ns
-    with open(paths.build_manifest_path(w.store_id, root=w.private), encoding="utf-8", newline="") as handle:
+    built = paths.build_manifest_path(w.store_id, root=w.private)
+    began = built.stat().st_mtime_ns
+    with open(built, encoding="utf-8", newline="") as handle:
         files = sorted({Path(row["source_file"]) for row in csv.DictReader(handle, delimiter="\t")})
     changed = [str(path) for path in files if not path.exists() or path.stat().st_ctime_ns > began]
     if changed:
@@ -417,20 +423,39 @@ def _refuse_changed_study_files(w: _Work, checkpoint: Path) -> None:
             f"began, {changed[0]} the first. Nothing was run or deleted; `--start-afresh` builds from them as they are")
 
 
-def _refuse_unwritten_bands(checkpoint: Path) -> None:
-    """Refuse finished Dense bands that a lost host may not have written to its disk.
+def _crashes() -> list[float]:
+    """When this host started after going down with no orderly shutdown, oldest first.
 
-    The engine checks the size of every other saved file, but not these, and a missing chunk reads as no
-    association. An orderly shutdown writes everything; a crash can lose what was written moments before.
+    From the login records `last -x` reads, and the kernel's own start time where they lack it.
     """
-    finished = checkpoint / BANDS_WRITTEN
-    if not finished.exists():
-        return
-    booted = next(int(line.split()[1]) for line in PROC_STAT.read_text().splitlines() if line.startswith("btime "))
-    if 0 <= booted - finished.stat().st_mtime < UNWRITTEN_SECONDS:
-        raise RecompletionRefused(
-            f"the host restarted within {UNWRITTEN_SECONDS // 60} minutes of {checkpoint} recording its Dense bands, "
-            "so some may not have reached the disk. Nothing was run or deleted; `--start-afresh` builds again")
+    down, crashes, starts = False, [], []
+    for path in sorted(WTMP.parent.glob(f"{WTMP.name}*"), key=lambda path: path.stat().st_mtime):
+        content = path.read_bytes()
+        for kind, user, when in WTMP_RECORD.iter_unpack(content[:len(content) // WTMP_RECORD.size * WTMP_RECORD.size]):
+            if kind == RUN_LEVEL and user == b"shutdown":
+                down = True
+            elif kind == BOOTED:
+                starts.append(when)
+                if not down:
+                    crashes.append(float(when))
+                down = False
+    last = next(int(line.split()[1]) for line in PROC_STAT.read_text().splitlines() if line.startswith("btime "))
+    return crashes if any(abs(last - when) < UNWRITTEN_SECONDS for when in starts) else [*crashes, float(last)]
+
+
+def _refuse_unwritten_phases(checkpoint: Path) -> None:
+    """Refuse a phase whose files a crashed host may not have written to its disk.
+
+    The engine reads back the files of `UNCHECKED_PHASES` as they are: a lost band chunk would read as no
+    association, a lost name as no rsid. An orderly shutdown writes everything first; a crash can lose
+    what was written moments before.
+    """
+    for marker in (checkpoint / name for name in UNCHECKED_PHASES):
+        if marker.exists() and any(0 <= start - marker.stat().st_mtime < UNWRITTEN_SECONDS for start in _crashes()):
+            raise RecompletionRefused(
+                f"the host crashed and restarted within {UNWRITTEN_SECONDS // 60} minutes of {marker} being written, "
+                "so what it records may not have reached the disk. Nothing was run or deleted; `--start-afresh` "
+                "builds again")
 
 
 def _keep_staged_release(checkpoint: Path, partial: Path) -> None:

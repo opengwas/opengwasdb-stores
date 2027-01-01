@@ -38,6 +38,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -831,7 +832,9 @@ class StoppedBuildTest(RecompleteCase):
         (second / "dense").rmdir()
         self.assertEqual(tree(self.private), killed)
         # A file the checkpoint was made from changed: the engine refuses it, and it is kept.
-        os.utime(paths.build_manifest_path(STORE_ID, root=self.private), ns=(1, 1))
+        manifest_p = paths.build_manifest_path(STORE_ID, root=self.private)
+        later = manifest_p.stat().st_mtime_ns + 10**9
+        os.utime(manifest_p, ns=(later, later))
         with self.assertRaises(run.StepExecutionError) as raised:
             self.go()
         self.assertIn("is kept", str(raised.exception))
@@ -842,20 +845,48 @@ class StoppedBuildTest(RecompleteCase):
         self.assertEqual(self.info(self.live)["release_id"], NEW)
         self.assertNotIn("--resume", self.record("build")["argv"])
 
-    def test_a_saved_build_is_not_continued_over_changed_study_files_or_unwritten_bands(self) -> None:
+    @contextlib.contextmanager
+    def host(self, logged: list[tuple[int, bytes, int]], booted: int) -> Iterator[None]:
+        """A host whose login records hold `logged`, started last at `booted`."""
+        (self.td / "stat").write_text(f"cpu 1\nbtime {booted}\n")
+        (self.td / "wtmp").write_bytes(b"".join(recomplete.WTMP_RECORD.pack(*entry) for entry in logged))
+        with mock.patch.object(recomplete, "PROC_STAT", self.td / "stat"), \
+                mock.patch.object(recomplete, "WTMP", self.td / "wtmp"):
+            yield
+
+    def test_a_study_file_repaired_before_the_build_began_does_not_stop_it_continuing(self) -> None:
+        self.b = self.recipe("new-panel", revision=2, checkpoint=True)
+        with self.assertRaises(run.StepExecutionError):
+            self.go(env={"FAKE_FAIL": "build-hybrid"})
+        self.source.write_bytes(b"repaired")
+        self.stop_build("killed")
+        self.go()
+        self.assertEqual(self.record("build")["argv"][-1], "--resume")
+
+    def test_a_saved_build_is_not_continued_over_changed_study_files_or_a_crash(self) -> None:
         self.b = self.recipe("new-panel", revision=2, checkpoint=True)
         killed = self.stop_build("killed")
         manifest_p = paths.build_manifest_path(STORE_ID, root=self.private)
         with open(manifest_p, encoding="utf-8", newline="") as handle:
             (source,) = [Path(row["source_file"]) for row in csv.DictReader(handle, delimiter="\t")]
         self.assertEqual(source, self.source)
-        marker = paths.completion_checkpoint_path(STORE_ID, root=self.private) / recomplete.BANDS_WRITTEN
-        marker.write_text("dense_bands")
-        stat = self.td / "stat"
-        stat.write_text(f"cpu 1\nbtime {int(marker.stat().st_mtime) + 60}\n")
-        with mock.patch.object(recomplete, "PROC_STAT", stat):
-            self.assert_refused("restarted within", written=True)
-        marker.unlink()
+        for name in ("fold.done", "dense_bands.done"):
+            marker = paths.completion_checkpoint_path(STORE_ID, root=self.private) / name
+            marker.write_text(name)
+            wrote = int(marker.stat().st_mtime)
+            crash, restart = (2, b"reboot", wrote + 60), (2, b"reboot", wrote + 9000)
+            shutdown = (1, b"shutdown", wrote + 30)
+            for logged, booted, refused in (
+                ([crash], wrote + 60, True), ([crash, (1, b"shutdown", wrote + 8000), restart], wrote + 9000, True),
+                ([], wrote + 60, True), ([shutdown, crash], wrote + 60, False), ([restart], wrote + 9000, False),
+            ):
+                with self.subTest(name=name, logged=logged), self.host(logged, booted):
+                    if refused:
+                        self.assert_refused("crashed and restarted", written=True)
+                    else:
+                        self.go(dry_run=True)
+                        self.assertIn("continues from", self.out)
+            marker.unlink()
         # Another file under the same name, older than the one the build read.
         other = self.td / "other"
         other.write_bytes(b"other")
