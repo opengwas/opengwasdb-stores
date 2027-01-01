@@ -56,10 +56,14 @@ memory at most, a 1.3 GB Store. It holds 7,464,548 variants and 96,324,965 assoc
 | 81 | neither allele is the reference base |
 | 64 | `off_axis` |
 
-Every association was then read back through the engine and compared with the authors' file,
-lifted separately. All 85,302,754 single-letter variants matched by position and alleles have the
-right sign, an SE within 0.05% of the published one, a z within 0.0005 and the same frequency.
-The other 36,331 single-letter associations are 36,328 published as longer alleles, which the
-build trims, and 3 at sites where the two genome builds run in opposite directions; they agree
-too. All 10,985,880 indels have a published indel of that gene within 200 bp with the same
-change in length, effect, SE and frequency.
+Every association was then read back through the engine and matched exactly to the authors' file.
+Each published variant was lifted separately, given the GRCh38 reference allele, trimmed and
+left-aligned, and joined by gene, position, REF and ALT. All 96,324,965 have a published row of
+their own that agrees: z within 0.001 or 0.1%, SE within 0.1%, the same frequency, and the same
+direction wherever the stored z is not zero (33,989 are stored as zero). They are 85,302,757
+single-letter variants, 36,328 longer substitutions and 10,985,880 indels. Three are at sites where
+the two genome builds run in opposite directions. For 61, a second published row of the same gene
+normalises to the same variant, and the Store holds one of the two.
+
+The authors' file has 97,086,929 rows, so 761,964 (0.8%) are not in the Store: 389,624 are not in
+gpmap's copy, 117,320 were left out of the input as above, and 255,020 by the build.
