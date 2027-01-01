@@ -1937,7 +1937,7 @@ def governing_rescales(bundle: Bundle) -> tuple[tuple[str, str], ...]:
     A row that an Increment published after a correction is the Increment's: that correction was of the row it replaced
     (`increment.correction_placements`). ValueError where the Validation Record's history is malformed or cannot be placed.
     """
-    from ogstores import increment
+    from ogstores import correction_review, increment
 
     record = bundle.validation
     if not (isinstance(record, Mapping) and record.get(EFFECT_SCALE_HISTORY) is not None):
@@ -1952,9 +1952,9 @@ def governing_rescales(bundle: Bundle) -> tuple[tuple[str, str], ...]:
                              f"not a list: {items!r:.120}")
         for item in items:
             if not (isinstance(item, Mapping) and isinstance(item.get("analysis_id"), str)
-                    and isinstance(item.get("basis"), str)):
+                    and item.get("basis") in sorted(correction_review.RESCALE_BASES)):
                 raise ValueError(f"validation.yaml's {EFFECT_SCALE_HISTORY} holds a rescaled Analysis without an "
-                                 f"analysis_id and basis: {item!r:.120}")
+                                 f"analysis_id and a known basis: {item!r:.120}")
             if since.get(item["analysis_id"], 0) <= count:
                 found.append((item["analysis_id"], item["basis"]))
     return tuple(found)

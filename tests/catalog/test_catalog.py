@@ -2076,6 +2076,8 @@ class CorrectionsTest(TempDirCase):
 
     def test_a_malformed_record_of_corrections_refuses_the_store(self) -> None:
         for entries, fault in (("none", "not a list"), ([{"rescaled": [{"analysis_id": "A1"}]}], "without an analysis_id"),
+                               ([{"rescaled": [{"analysis_id": "A1", "basis": ""}]}], "a known basis"),
+                               ([{"rescaled": [{"analysis_id": "A1", "basis": ["undo_sd"]}]}], "a known basis"),
                                ([{"rescaled": 7}], "not a list"), ([{"rescaled": False}], "not a list")):
             write_bundle(self.registry, "OGS-00001")
             write_bundle(self.registry, "OGS-00002")
