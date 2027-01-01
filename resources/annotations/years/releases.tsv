@@ -1,0 +1,8 @@
+store_id	analysis_id_prefix	year	read_from	read_on
+OGS-00009	ukb-b-	2018	legacy OpenGWAS gwasinfo	2027-01-01
+OGS-00012	GCST904	2024	https://ftp.ncbi.nlm.nih.gov/dbgap/studies/phs002453/analyses/	2027-01-01
+OGS-00013	GCST904	2024	https://ftp.ncbi.nlm.nih.gov/dbgap/studies/phs002453/analyses/	2027-01-01
+OGS-00014	GCST904	2024	https://ftp.ncbi.nlm.nih.gov/dbgap/studies/phs002453/analyses/	2027-01-01
+OGS-00015	GCST904	2024	https://ftp.ncbi.nlm.nih.gov/dbgap/studies/phs002453/analyses/	2027-01-01
+OGS-00016	GCST904	2024	https://ftp.ncbi.nlm.nih.gov/dbgap/studies/phs002453/analyses/	2027-01-01
+OGS-00017	finngen-r13-	2026	https://www.finngen.fi/en/access_results	2027-01-01

@@ -23,6 +23,7 @@ from ogstores import bundle as release_bundle
 from ogstores import licences
 
 from analysis_catalog import descriptions as reviewed
+from analysis_catalog import years as dated
 from analysis_catalog.columns import (
     ANALYSIS_COLUMNS, MANIFEST_COLUMNS, PHYSICAL_MANIFEST_COLUMNS, STORE_ANALYSIS_COLUMNS, STORE_COLUMNS,
 )
@@ -102,12 +103,14 @@ class Decision:
 
 def decide(bundle: release_bundle.Bundle, registry: Path, snapshot: StoreSnapshot,
            tables: licences.Tables | None = None,
-           descriptions: reviewed.Descriptions | None = None) -> Decision:
+           descriptions: reviewed.Descriptions | None = None,
+           years: dated.Years | None = None) -> Decision:
     """Apply `RULES` to one Release Bundle and its built Store's per-Analysis table.
 
     `tables` are the licence tables each row's licence is resolved through (#647); none, none applies.
     `descriptions` are the reviewed labels and ancestry mixtures (#696, #698). A row of theirs that no longer
     fits its Analysis raises `DescriptionTableError`, which refuses the build and not the Store.
+    `years` are the year tables (#424), and a row of theirs that no longer fits raises `YearTableError`.
     """
     store_id = bundle.store_id
     # `check()` first: `Bundle.trial` raises on a malformed `trial`.
@@ -131,11 +134,11 @@ def decide(bundle: release_bundle.Bundle, registry: Path, snapshot: StoreSnapsho
     if status in RETIRED_STATUSES:
         return _admit(
             bundle, result, PLACEHOLDER, f"Release Status is {status}: kept as placeholder rows, not listed",
-            snapshot, tables, descriptions,
+            snapshot, tables, descriptions, years,
         )
     return _admit(
         bundle, result, LISTED, f"Release Status is validated, Access Posture is {posture}", snapshot, tables,
-        descriptions,
+        descriptions, years,
     )
 
 
@@ -152,6 +155,7 @@ def _admit(
     snapshot: StoreSnapshot,
     tables: licences.Tables | None = None,
     descriptions: reviewed.Descriptions | None = None,
+    years: dated.Years | None = None,
 ) -> Decision:
     """Read a Store's rows as `decision` (listed or placeholder), or refuse it.
 
@@ -192,9 +196,11 @@ def _admit(
                                           _text(row, "assigned_ancestry"))
         for row in admitted
     })
+    years = years or dated.Years()
+    years.check(store_id, {_text(row, "analysis_id") or "" for row in admitted})
     rows = (
         _analysis_row(bundle, row, decision == LISTED, store_analyses.get((row.get("analysis_id") or "").strip(), {}),
-                      notes, tables or NO_LICENCE_TABLES, descriptions)
+                      notes, tables or NO_LICENCE_TABLES, descriptions, years)
         for row in admitted
     )
     return Decision(store_id, decision, reason, store=store, analyses=rows)
@@ -412,6 +418,7 @@ def _analysis_row(
     notes: Mapping[str, str],
     tables: licences.Tables,
     descriptions: reviewed.Descriptions,
+    years: dated.Years,
 ) -> tuple:
     analysis_id = (row.get("analysis_id") or "").strip()
     values = {
@@ -427,6 +434,7 @@ def _analysis_row(
         values["analysis_label"] = values["source_label"]
     label, label_source = descriptions.label(bundle.store_id, analysis_id, values["analysis_label"])
     mixture = descriptions.ancestry.get((bundle.store_id, analysis_id))
+    year, year_kind = years.year(bundle.store_id, analysis_id, values["publication_pmid"])
     values.update(
         id=f"{bundle.store_id}:{analysis_id}",
         store_id=bundle.store_id,
@@ -443,6 +451,8 @@ def _analysis_row(
         ancestry_category=ancestry_category(values["assigned_ancestry"], values["source_ancestry_label"]),
         trait_class=trait_class(values["context"], values["tissue"], values["trait_chr"]),
         effect_scale_note=notes.get(analysis_id),
+        year=year,
+        year_kind=year_kind,
     )
     # The study is the source's id, which the tables are keyed by; a row without one is its own.
     shown = tables.resolve(values["license"], values["source_analysis_id"] or analysis_id)
