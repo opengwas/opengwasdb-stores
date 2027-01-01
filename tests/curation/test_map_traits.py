@@ -16,6 +16,8 @@ import csv
 import hashlib
 import os
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -245,7 +247,12 @@ class ForkedShortlistsTest(unittest.TestCase):
     def test_a_call_in_a_fork_returns_its_result_and_leaves_no_threads(self) -> None:
         threads = len(os.listdir("/proc/self/task"))
         self.assertEqual(round_mod._in_a_fork(lambda: {"a": [("EFO:1", 0.5)]}), {"a": [("EFO:1", 0.5)]})
-        self.assertLessEqual(len(os.listdir("/proc/self/task")), threads)  # a fork may end idle BLAS ones
+        self.assertEqual(threading.active_count(), 1)
+        # A joined thread leaves the kernel's list a moment later; a fork may end idle BLAS ones.
+        deadline = time.monotonic() + 5
+        while len(os.listdir("/proc/self/task")) > threads and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertLessEqual(len(os.listdir("/proc/self/task")), threads)
 
     def test_a_process_that_dies_is_an_error(self) -> None:
         with self.assertRaisesRegex(round_mod.RoundStateError, "died"):
