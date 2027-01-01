@@ -354,6 +354,13 @@ The columns and their types are `src/analysis_catalog/columns.py`.
 - **`exclusions`** (#424): `store_id`, `reason`, `n_analyses`: how many Analyses each listed Store left out, by the
   reason its `sidecars/exclusions.tsv` gives. Only Analyses the manifest excludes are counted. A Store with no such sidecar has no row, which does not say that it
   left none out.
+- **`imputation_quality`** (#424): `id`, `maf_from`, `maf_to`, `n`, `r2_mean`, `r2_p5`, `r2_p25`, `r2_p50`, `r2_p75`,
+  `r2_p95`: an Analysis's imputed associations in one band of the LD Reference Panel's minor allele frequency
+  (`analysis_catalog.imputation`), a row for each band that has any, with the mean and percentiles of their
+  `r2_pred` Scores. A score is predicted from the panel, not tested on measured values. `pixi run silhouettes`
+  reads the whole `r2_pred` plane into `<artifact-root>/catalog/silhouettes/<store_id>.imputation.npz`, on the terms of
+  the silhouettes file below, and refuses a Store whose scores are not as many as its `completion_n_imputed_total`.
+  A Store that counts nothing imputed has no file and no row.
 - **`silhouettes`** (#424): `id`, `bins`, `leads`: an Analysis's Manhattan silhouette, one
   byte for each 6 Mb slice of chromosomes 1 to 22 and X (GRCh38), each column zlib-compressed.
   `catalog_meta`'s `silhouette_layout` (JSON) gives the slices of each chromosome
@@ -526,7 +533,7 @@ the file is laid out to need few of them:
     version and, when the install records one (`direct_url.json`), its commit;
   - every file of the Licence Tables, the Description Tables and the Year Tables
     beside the registry (#647, #696, #698, #424);
-  - each Store's silhouettes file, when it is of the Store on disk (#424);
+  - each Store's silhouettes and imputation files, when they are of the Store on disk (#424);
   - the summary template (`docs/reports/analysis-catalog-summary.qmd`);
   - every file of every registered Release Bundle directory, read in fixed-size
     chunks, and the bytes of every registered Store's pinned metadata snapshot
