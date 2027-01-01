@@ -12,8 +12,8 @@ import csv
 import io
 import json
 import re
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from functools import cache
 from math import isfinite
@@ -25,6 +25,7 @@ from ogstores import licences
 
 from analysis_catalog import descriptions as reviewed
 from analysis_catalog import ancestry_estimates as estimated
+from analysis_catalog import corrections
 from analysis_catalog import years as dated
 from analysis_catalog.columns import (
     ANALYSIS_COLUMNS, MANIFEST_COLUMNS, PHYSICAL_MANIFEST_COLUMNS, STORE_ANALYSIS_COLUMNS, STORE_COLUMNS,
@@ -101,6 +102,8 @@ class Decision:
     # writer can drop the Store's rows and refuse it.
     store: tuple | None = None
     analyses: Iterable[tuple] = ()
+    #: How many Analyses a listed Store left out, by reason (`corrections.excluded`).
+    exclusions: Mapping[str, int] = field(default_factory=dict)
 
 
 def decide(bundle: release_bundle.Bundle, registry: Path, snapshot: StoreSnapshot,
@@ -193,7 +196,10 @@ def _admit(
         store = _store_row(bundle, observed, completion_panel(snapshot, _registered_release_id(bundle)))
         store_analyses = _parse_store_analyses(snapshot, _registered_release_id(bundle))
         notes = effect_scale_notes(bundle)
-    except RefusedRow as exc:
+        corrected = corrections.of_bundle(bundle)
+        lifted = corrections.lifted(bundle)
+        exclusions = corrections.excluded(bundle) if decision == LISTED else {}
+    except ValueError as exc:
         return Decision(store_id, REFUSED, str(exc))
     descriptions = descriptions or reviewed.Descriptions()
     descriptions.check(store_id, {
@@ -207,10 +213,10 @@ def _admit(
         _text(row, "analysis_id") or "": _text(row, "assigned_ancestry") for row in admitted})
     rows = (
         _analysis_row(bundle, row, decision == LISTED, store_analyses.get((row.get("analysis_id") or "").strip(), {}),
-                      notes, tables or NO_LICENCE_TABLES, descriptions, years, shares)
+                      notes, corrected, lifted, tables or NO_LICENCE_TABLES, descriptions, years, shares)
         for row in admitted
     )
-    return Decision(store_id, decision, reason, store=store, analyses=rows)
+    return Decision(store_id, decision, reason, store=store, analyses=rows, exclusions=exclusions)
 
 
 def _registered_release_id(bundle: release_bundle.Bundle) -> str:
@@ -412,21 +418,8 @@ def effect_scale_notes(bundle: release_bundle.Bundle) -> dict[str, str]:
     repairs = bundle.root / release_bundle.SOURCE_REPAIRS_SIDECAR
     notes = (dict.fromkeys(release_bundle.z_to_beta_ids(*release_bundle.read_sidecar_rows(repairs)),
                            release_bundle.Z_TO_BETA_WORDS) if repairs.is_file() else {})
-    entries = _mapping(bundle.validation).get(release_bundle.EFFECT_SCALE_HISTORY)
-    if entries is None:
-        return notes
-    if not isinstance(entries, list) or not all(isinstance(e, Mapping) for e in entries):
-        raise RefusedRow(f"validation.yaml's {release_bundle.EFFECT_SCALE_HISTORY} is not a list of corrections")
-    latest: dict[str, str] = {}
-    for entry in entries:
-        for item in entry.get("rescaled") or []:
-            if not (isinstance(item, Mapping) and isinstance(item.get("analysis_id"), str)
-                    and isinstance(item.get("basis"), str)):
-                raise RefusedRow(f"validation.yaml's {release_bundle.EFFECT_SCALE_HISTORY} holds a rescaled Analysis "
-                                 f"without an analysis_id and basis: {item!r:.120}")
-            # Neither moves the scale: one corrects a recorded N, the other says what the effect is.
-            if item["basis"] not in ("sample_size_only", "labels_only"):
-                latest[item["analysis_id"]] = item["basis"]
+    # Neither of the two left out moves the scale: one corrects a recorded N, the other says what the effect is.
+    latest = {aid: basis for aid, basis in corrections.rescaled(bundle) if basis not in ("sample_size_only", "labels_only")}
     return {**{aid: release_bundle.DIVIDE_SD_WORDS for aid, basis in latest.items() if basis == "divide_sd"},
             **notes}
 
@@ -437,6 +430,8 @@ def _analysis_row(
     listed: bool,
     store_measurements: Mapping[str, Any],
     notes: Mapping[str, str],
+    corrected: Mapping[str, str],
+    lifted: Collection[str],
     tables: licences.Tables,
     descriptions: reviewed.Descriptions,
     years: dated.Years,
@@ -473,6 +468,8 @@ def _analysis_row(
         ancestry_category=ancestry_category(values["assigned_ancestry"], values["source_ancestry_label"]),
         trait_class=trait_class(values["context"], values["tissue"], values["trait_chr"]),
         effect_scale_note=notes.get(analysis_id),
+        corrections=corrected.get(analysis_id),
+        lifted_from=corrections.source_build(row, analysis_id in lifted),
         year=year,
         year_kind=year_kind,
         # Filled in from the Store's silhouettes file, when there is one (`database._write_silhouettes`).

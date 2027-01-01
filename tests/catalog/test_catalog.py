@@ -2043,6 +2043,77 @@ class AncestryEstimateTest(TempDirCase):
                     self.assertEqual(top, ancestry, analysis_id)
 
 
+class CorrectionsTest(TempDirCase):
+    """What was checked, corrected and left out (#424)."""
+
+    def sidecar(self, name: str, header: str, *rows: str) -> None:
+        folder = self.registry / "OGS-00001" / "sidecars"
+        folder.mkdir(exist_ok=True)
+        (folder / name).write_text("\n".join([header, *rows]) + "\n", encoding="utf-8")
+
+    def corrections(self, entries: Any) -> None:
+        path = self.registry / "OGS-00001" / "validation.yaml"
+        record = yaml.safe_load(path.read_text(encoding="utf-8"))
+        record["effect_scale_corrections"] = entries
+        path.write_text(yaml.safe_dump(record), encoding="utf-8")
+
+    def test_repairs_and_published_corrections_are_given_once_in_order(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row(a) for a in ("A1", "A2", "A3")])
+        self.sidecar("source_repairs.tsv", "analysis_id\trepair\tfault\toriginal_sha256\tsha256\tparameters",
+                     f"A1\tlinear_0_1\tlinear_0_1\t{'0' * 64}\t{'a' * 64}\t{{\"case_fraction\":0.25}}",
+                     f"A2\treverse_effects\teffects_for_the_other_allele\t{'0' * 64}\t{'a' * 64}\t")
+        self.corrections([
+            {"release_id": "R2", "rescaled": [{"analysis_id": "A1", "basis": "linear_0_1"},
+                                              {"analysis_id": "A2", "basis": "correct_sd"}]},
+            {"release_id": "R3", "rescaled": [{"analysis_id": "A2", "basis": "undo_estimate"},
+                                              {"analysis_id": "gone", "basis": "undo_sd"}]}])
+        # A reviewed table is not a published correction.
+        (self.registry / "OGS-00001" / "corrections").mkdir()
+        (self.registry / "OGS-00001" / "corrections" / "t.tsv").write_text("analysis_id\tbasis\nA3\tundo_sd\n", encoding="utf-8")
+        self.build()
+        self.assertEqual(query(self.root, "SELECT analysis_id, corrections FROM listed_analyses ORDER BY id"), [
+            ("A1", "linear_0_1"), ("A2", "reverse_effects correct_sd undo_estimate"), ("A3", None)])
+
+    def test_a_malformed_record_of_corrections_refuses_the_store(self) -> None:
+        for entries, fault in (("none", "not a list"), ([{"rescaled": [{"analysis_id": "A1"}]}], "without an analysis_id")):
+            write_bundle(self.registry, "OGS-00001")
+            self.corrections(entries)
+            self.build()
+            (row,) = query(self.root, "SELECT decision, reason FROM selection")
+            self.assertEqual(row[0], "refused")
+            self.assertIn(fault, row[1])
+
+    def test_a_source_on_grch37_is_named_whoever_lifted_it(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[
+            analysis_row("A1", source_genome_build="GRCh37"), analysis_row("A2", source_genome_build="GRCh38"),
+            analysis_row("A3", source_genome_build="GRCh38")])
+        header = "\t".join(release_bundle.SOURCE_LIFTS_COLUMNS)
+        sums = ["0" * 64, "a" * 64, "1" * 64, "2" * 64, "3" * 64]
+        self.sidecar("source_lifts.tsv", header, "\t".join(["A3", *sums, "converter 1", "10", "0", "{}", "4" * 64]))
+        self.build()
+        self.assertEqual(query(self.root, "SELECT analysis_id, lifted_from FROM analyses ORDER BY id"),
+                         [("A1", "GRCh37"), ("A2", None), ("A3", "GRCh37")])
+
+    def test_the_checks_are_the_built_stores(self) -> None:
+        columns = ("eaf_orientation", "effect_consistency", "effect_consistency_reason", "completion_median_pearson_r")
+        write_bundle(self.registry, "OGS-00001")
+        write_store_analyses(self.root, "OGS-00001", [
+            dict(zip(("analysis_id", *columns), ("A1", "passed", "skipped", "too_few_rows", "0.98"))),
+            dict(zip(("analysis_id", *columns), ("A2", "unverified", "passed", "", "")))], columns=columns)
+        self.build()
+        self.assertEqual(query(self.root, f"SELECT {', '.join(columns)} FROM analyses ORDER BY id"),
+                         [("passed", "skipped", "too_few_rows", 0.98), ("unverified", "passed", None, None)])
+
+    def test_the_analyses_left_out_are_counted_by_reason(self) -> None:
+        out = [analysis_row(a, exclude_from_build="true") for a in ("X1", "X2", "X3")]
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), *out])
+        write_bundle(self.registry, "OGS-00002")
+        self.sidecar("exclusions.tsv", "analysis_id\treason", "X1\torientation_failure", "X2\tmis_scaled_z", "X3\tmis_scaled_z")
+        self.build()
+        self.assertEqual(query(self.root, "SELECT * FROM exclusions ORDER BY reason"),
+                         [("OGS-00001", "mis_scaled_z", 2), ("OGS-00001", "orientation_failure", 1)])
+
+
 class HitCountTest(TempDirCase):
     def test_the_hit_and_imputed_counts_are_the_built_stores(self) -> None:
         columns = ("n_hits_5e8", "n_hits_5e6", "n_hits_5e4", "completion_n_imputed_total")

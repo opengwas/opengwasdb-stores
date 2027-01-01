@@ -17,7 +17,7 @@ from pathlib import Path
 
 from analysis_catalog import BUILDER_VERSION, silhouettes
 from analysis_catalog.columns import (
-    ANALYSIS_COLUMNS, COUNT_DIMENSIONS, DDL, INDEXES, LD_RESOURCES_COLUMNS, SEARCH, STORE_COLUMNS, quoted,
+    ANALYSIS_COLUMNS, COUNT_DIMENSIONS, DDL, EXCLUSIONS_COLUMNS, INDEXES, LD_RESOURCES_COLUMNS, SEARCH, STORE_COLUMNS, quoted,
 )
 from analysis_catalog.policy import LISTED, PLACEHOLDER, POLICY, REFUSED, Decision, RefusedRow
 
@@ -97,6 +97,8 @@ def _write_store(connection: sqlite3.Connection, decision: Decision) -> Decision
     try:
         _insert(connection, "stores", STORE_COLUMNS, [decision.store])
         _insert(connection, "analyses", ANALYSIS_COLUMNS, decision.analyses)
+        _insert(connection, "exclusions", EXCLUSIONS_COLUMNS,
+                [(decision.store_id, reason, n) for reason, n in sorted(decision.exclusions.items())])
     except RefusedRow as exc:
         connection.execute("ROLLBACK TO store")
         connection.execute("RELEASE store")
