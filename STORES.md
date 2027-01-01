@@ -30,6 +30,7 @@ Generated master list of Store Releases in this registry.
 | `OGS-00027` | eqtlgen-full | false | ragged | observed_only | validated | 0.4.0 | 19,250 | 0 | 8,924,994 | 127,040,133 | true | passed |
 | `OGS-00032` | eas-hybrid-full | false | hybrid | reference_completed | validated | 0.4.0 | 369 | 340 | 17,923,854 | - | true | passed_with_warnings |
 | `OGS-00033` | afr-hybrid-full | false | hybrid | reference_completed | validated | 0.4.0 | 193 | 165 | 34,516,273 | - | true | passed_with_warnings |
+| `OGS-00034` | brainmeta-cis-eqtl | false | ragged | observed_only | candidate | - | 16,743 | 0 | - | - | - | passed |
 
 ## Derived membership summaries
 
@@ -61,6 +62,7 @@ Every value below is derived from the Release Bundle's `analyses.tsv`; `NA` mean
 | `OGS-00027` | Võsa | 34475573 | whole_blood | NA | EUR | 232-31684 | https://eqtlgen.org/cis-eqtls.html |
 | `OGS-00032` | mixed (105) | mixed (109) | NA | NA | NA | 84-433540 | http://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/ |
 | `OGS-00033` | mixed (75) | mixed (76) | NA | NA | NA | 87-210093 | http://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/ |
+| `OGS-00034` | Qi | 35982161 | brain_cortex | NA | EUR | 2443 | https://yanglab.westlake.edu.cn/data/brainmeta |
 
 ## Tolerated gaps
 

@@ -33,7 +33,7 @@ python3 -m manifest_generation.providers.besd.indel_references \
 The join has 16,743 probes, 11,630,972 SNPs and 283,666,305 associations, and takes about a
 minute. It leaves out ENSG00000203438.1, a probe with no associations. The indel table takes
 40 s on 22 processes and names 931,635 of the 1,082,106 indels spelt in A, C, G and T; the
-other 122,935 indels are not read. Two chosen readings were refused because GRCh37 does not
+other 122,935 rows of unequal length have the allele `*` and are not read. Two chosen readings were refused because GRCh37 does not
 have their reference allele. The build records the table's sha256 in the Store's provenance:
 compare it with the one in the release config's notes before accepting the Store.
 

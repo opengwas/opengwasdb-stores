@@ -4,7 +4,7 @@ association_coverage: cis
 access_posture: embargoed
 status: candidate
 derived_from: null
-created_at: '2027-01-01T14:02:20Z'
+created_at: '2027-01-01T14:18:39Z'
 source_snapshot_id: brainmeta-cis-eqtl-2027-01-01b
 source_snapshot:
   inventory_snapshot_id: brainmeta-cis-eqtl-2027-01-01b
@@ -46,11 +46,19 @@ notes: 'Every probe of BrainMeta v2''s 22 per-chromosome cis-eQTL BESD file sets
   is the reference, so the build is given an indel-reference table (opengwasdb ADR 0129). It names 931,635
   of the 1,082,106 indels spelt in A, C, G and T (86%), by gnomAD EUR membership and the LD panel''s EUR
   frequency; an indel that evidence does not settle, or that only the genome sequence would settle, is
-  left out of the table and so of the Store. So are the 122,935 whose alleles hold another character,
-  such as *. The table''s sha256 is 95506a27db710922abb13677d66a932965b411dfc770d74758ca21d2e148cfe4;
-  the Store''s provenance records the one its build read, and the two must agree before the Store is accepted.
+  left out of the table and so of the Store. All 363,086 rows with the allele *, a spanning deletion (3.1%
+  of the .esi, 122,935 of them of unequal length), are left out by the build too. 28 genes have no gene
+  position in the Store, because theirs does not lift to the same GRCh38 chromosome; their associations
+  are kept. The table''s sha256 is 95506a27db710922abb13677d66a932965b411dfc770d74758ca21d2e148cfe4; the
+  Store''s provenance records the one its build read, and the two must agree before the Store is accepted.
 
-  Embargoed: no redistribution terms have been found.
+  Ancestry is one measurement, not 16,743: every gene shares one .esi, whose frequencies fit EUR at 0.98
+  over 50,000 sites, all on chromosome 1, where the resolver stops. The build writes the Top-Hit Index
+  itself; `top_hits: false` only schedules no second one. No Clumps are declared: they can be added to
+  the published Store later.
+
+  Embargoed: no redistribution terms have been found. The Analysis Catalog excludes an embargoed Store,
+  so nothing resolves it there.
 
 
   Candidate status: human review required before acceptance (issue #153). 16743 included, 0 excluded of
