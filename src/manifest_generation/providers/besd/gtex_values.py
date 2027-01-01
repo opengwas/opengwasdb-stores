@@ -49,6 +49,8 @@ from manifest_generation.source_inventory import InventoryError, atomic_write, s
 #: Both files hold a beta and a frequency as float32, and the ``.esi`` writes six figures.
 BETA_MATCH = 1e-6
 FREQUENCY_MATCH = 1e-5
+#: GTEx worked a variant's frequency out again for each gene, so its last float32 digits vary.
+FREQUENCY_ROUNDING = 1e-6
 SE_CHANGED = 0.01
 SUFFIXES = (".besd", ".esi", ".epi", ".indel-references.tsv.gz", ".published-values.yaml")
 
@@ -58,9 +60,9 @@ class GtexValuesError(InventoryError):
 
 
 def written_scientifically(position: int) -> bool:
-    """Whether R writes ``position`` as ``1.6e+07``: where that is no longer than the digits."""
+    """Whether R writes ``position`` as ``1.6e+07``: where that is shorter than the digits."""
     digits = str(position).rstrip("0")
-    return len(digits) + (len(digits) > 1) + len("e+07") <= len(str(position))
+    return len(digits) + (len(digits) > 1) + len("e+07") < len(str(position))
 
 
 def read_published(path: Path, chromosome: str) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, dict[str, np.ndarray]]:
@@ -133,6 +135,8 @@ def correct(source: Path, published: str, chromosomes: Sequence[str], out: Path)
             raise GtexValuesError(f"{out}{suffix} exists: recorded inputs are not rewritten")
     part = ChromosomeBesd.open(source)
     esi, wrong = read_esi(Path(f"{source}.esi"), part.n_snps)
+    if int(part.rows.max()) >= part.n_snps:
+        raise GtexValuesError(f"{source}.besd: a SNP number is past the end of the .esi")
     probe_chromosome = pd.read_csv(f"{source}.epi", sep="\t", header=None, usecols=[0], dtype=str)[0].str.removeprefix("chr").to_numpy()
     number_of = {str(probe).split(".")[0]: number for number, probe in enumerate(part.probes)}
     if len(number_of) != len(part.probes):
@@ -153,7 +157,7 @@ def correct(source: Path, published: str, chromosomes: Sequence[str], out: Path)
         frequency[variant] = values["af"]
         numbers = np.array([number_of.get(name, -1) for name in values["gene_names"]])[gene]
         rows = row_of[variant]
-        if not (frequency[variant] == values["af"]).all():
+        if not (np.abs(frequency[variant] - values["af"]) <= FREQUENCY_ROUNDING).all():
             raise GtexValuesError(f"{path}: a variant has no frequency, or more than one")
         has_se = values["has_se"]
         usable = has_se & (numbers >= 0) & (rows >= 0)
@@ -226,8 +230,13 @@ def correct(source: Path, published: str, chromosomes: Sequence[str], out: Path)
             "totals": {**counts, "largest_se_change": round(largest, 4)}, "chromosomes": records,
         }
         atomic_write(Path(f"{staged}.published-values.yaml"), yaml.safe_dump(document, sort_keys=False, width=100))
-        for suffix in SUFFIXES:
-            Path(f"{staged}{suffix}").rename(f"{out}{suffix}")
+        try:
+            for suffix in SUFFIXES:
+                Path(f"{staged}{suffix}").rename(f"{out}{suffix}")
+        except OSError:
+            for suffix in SUFFIXES:  # none of these was here when the run began
+                Path(f"{out}{suffix}").unlink(missing_ok=True)
+            raise
     return document["totals"]
 
 

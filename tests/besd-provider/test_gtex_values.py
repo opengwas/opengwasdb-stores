@@ -6,6 +6,7 @@ import gzip
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -13,7 +14,7 @@ import yaml
 from opengwasdb.layouts.ragged.besd_reader import BESDReader
 from test_besd_provider import write as write_file_set
 
-from manifest_generation.providers.besd.gtex_values import GtexValuesError, correct
+from manifest_generation.providers.besd.gtex_values import GtexValuesError, correct, written_scientifically
 
 GENE, OTHER = "ENSG00000000001", "ENSG00000000002"
 #: The .esi's first allele: ALT at the first two variants, REF at the third.
@@ -94,6 +95,31 @@ class GtexValuesTest(unittest.TestCase):
 
     def test_a_probe_with_a_variant_twice_is_refused(self) -> None:
         self.refuses("a variant twice", probes={GENE: PROBES[GENE] + [(0, 0.5, 0.2)], OTHER: PROBES[OTHER]})
+
+    def test_a_frequency_that_differs_by_rounding_is_one_frequency(self) -> None:
+        totals, _, _ = self.run_on(rows=[*ROWS, (OTHER + ".1", "chr1_100_G_A_b38", 0.2000001, 0.5, float("nan"))])
+        self.assertEqual(totals["associations"], 3)
+
+    def test_r_writes_a_position_scientifically_only_where_that_is_shorter(self) -> None:
+        found = [n for n in (10000, 100000, 120000, 1200000, 16000000, 16100000, 16000001, 123000000) if written_scientifically(n)]
+        self.assertEqual(found, [100000, 16000000, 123000000])
+
+    def test_a_snp_number_past_the_esi_is_refused(self) -> None:
+        # With three SNPs, SNP 3 of the first probe would read as SNP 0 of the second.
+        self.refuses("past the end", probes={GENE: [(3, 0.5, 0.2)], OTHER: PROBES[OTHER]})
+
+    def test_a_run_that_fails_while_moving_its_files_leaves_none(self) -> None:
+        moved, rename = [], Path.rename
+
+        def second_fails(path: Path, target):
+            if "out." in str(target) and str(target).endswith(".esi"):
+                raise OSError("disk")
+            moved.append(target)
+            return rename(path, target)
+        with mock.patch.object(Path, "rename", second_fails), self.assertRaises(OSError):
+            self.run_on()
+        self.assertTrue(moved)
+        self.assertEqual(list(self.directory.glob("*out*")), [])
 
     def test_an_se_of_another_variant_is_refused(self) -> None:
         def damage(besd: Path) -> None:
