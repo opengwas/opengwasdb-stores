@@ -702,6 +702,34 @@ class TestIncrementPublication(unittest.TestCase):
         self.tamper("build", opengwasdb_rev="e" * 40)
         self.assert_refused_untouched("splice engine")
 
+    def test_a_kept_build_is_published_under_both_engines(self) -> None:
+        self.use_add_fixture()
+        built = self.tamper("build", opengwasdb_rev="e" * 40)
+        receipt = self.root / "kept.json"
+        receipt.write_text(json.dumps({"schema": "ogstores-reviewed-kept-steps-v1", "reviews": [{
+            "store_id": STORE_ID, "increment": 1, "accepted_content_sha256": self.digest,
+            "records": {"build": hashlib.sha256(built.read_bytes()).hexdigest()},
+            "kept_commit": "e" * 40, "splice_commit": "f" * 40, "reviewed": "fixture", "evidence": ["fixture"],
+            "confirmed": {"by": "owner", "at": "2027-01-01",
+                          "where": "https://github.com/opengwas/opengwasdb-stores/issues/647"},
+        }]}))
+        with patch("ogstores.kept_steps.RECEIPT", receipt):
+            self.crash("increment-work-prepared")  # the retry checks the kept build again
+            self.publish()
+        engines = yaml.safe_load(self.validation.read_text())["build_environment"]["engines"]
+        ran = {step: each["opengwasdb_commit"] for each in engines for step in each["steps"]}
+        self.assertEqual(ran["increment-0001-build"], "e" * 40)
+        self.assertEqual({ran[f"increment-0001-{name}"] for name in ("complete", "observed-view-check", "splice")},
+                         {"f" * 40})
+
+    def test_an_unreadable_receipt_of_kept_steps_refuses_publication(self) -> None:
+        self.use_add_fixture()
+        receipt = self.root / "kept.json"
+        receipt.write_text("{")
+        self.tamper("build", opengwasdb_rev="e" * 40)
+        with patch("ogstores.kept_steps.RECEIPT", receipt):
+            self.assert_refused_untouched("receipt of kept steps")
+
     def test_a_canonical_increment_parent_cannot_be_replaced_by_its_partial_alias(self) -> None:
         # The generic argv normaliser rewrites `.partial` in every executed token, so it
         # would accept this record as the planned published parent (#560 spec re-review).

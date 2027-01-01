@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import signal
@@ -818,6 +819,75 @@ class TestIncrementResume(IncrementFixture):
         self.assertEqual(self.calls(), ["build-hybrid", "complete-hybrid", "splice-release"])
         self.assertTrue(paths.work_dir(STORE_ID, self.artifacts).joinpath("increments/0001/stage.json").exists())
         self.check_publication_gate(receipt)
+
+    def test_steps_another_engine_finished_are_kept_only_where_a_review_names_them(self) -> None:
+        """The splice needed a later engine than its build and completion ran under (#647)."""
+        child = get_context("fork").Process(target=self.stage)
+        with patch.dict(os.environ, {run.KILL_AT_ENV: "increment-0001-splice-plan-started"}):
+            child.start()
+        child.join(30)
+        built = ["build-hybrid", "complete-hybrid"]
+        self.assertEqual(self.calls(), built)
+        later = "e" * 40
+        self.enterContext(patch("ogstores.runtime.verify_runtime_for_commands", return_value=engine.EngineIdentity(
+            str(self.exe), later, "fixture")))
+        self.enterContext(patch("ogstores.run.get_opengwasdb_revision", return_value=later))
+        receipt = self.control / "kept.json"
+        self.enterContext(patch("ogstores.kept_steps.RECEIPT", receipt))
+        names = ("build", "complete")
+        files = {name: paths.record_path(STORE_ID, f"increment-0001-{name}", self.artifacts) for name in names}
+        records = {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in files.items()}
+        review = {
+            "store_id": STORE_ID, "increment": 1, "accepted_content_sha256": increment.content_sha256(self.change),
+            "records": records, "kept_commit": "f" * 40, "splice_commit": later,
+            "reviewed": "fixture", "evidence": ["fixture"],
+            "confirmed": {"by": "owner", "at": "2027-01-01", "where": "https://github.com/opengwas/opengwasdb-stores/issues/647"},
+        }
+
+        def write(*reviews: dict) -> None:
+            receipt.write_text(json.dumps({"schema": "ogstores-reviewed-kept-steps-v1", "reviews": list(reviews)}))
+
+        for case, reviews in {
+            "none": [], "another Store": [{**review, "store_id": "OGS-00001"}],
+            "another Increment": [{**review, "increment": 2}],
+            "other accepted content": [{**review, "accepted_content_sha256": "0" * 64}],
+            "another engine kept": [{**review, "kept_commit": "a" * 40}],
+            "another splice engine": [{**review, "splice_commit": "a" * 40}],
+            "Increment 0": [review, {**review, "increment": 0}],
+            "the build not kept": [{**review, "records": {k: v for k, v in records.items() if k != "build"}}],
+            "a splice kept": [{**review, "records": {**records, "splice": "0" * 64}}],
+            "a check kept": [{**review, "records": {**records, "observed-view-check": "0" * 64}}],
+            "another completion's record": [{**review, "records": {**records, "complete": "0" * 64}}],
+            "an Increment number past four digits": [review, {**review, "increment": 10000}],
+            "a padded commit": [review, {**review, "kept_commit": f" {'f' * 40}"}],
+            "unconfirmed": [{**review, "confirmed": None}],
+            "one bad review beside it": [review, {**review, "evidence": []}],
+        }.items():
+            with self.subTest(case=case):
+                write(*reviews)
+                with self.assertRaisesRegex(IncrementExecutionRefused, "Nothing was run, moved or deleted"):
+                    self.stage()
+                self.assertEqual(self.calls(), built)
+        write(review)
+        text = receipt.read_text()
+        receipt.write_text(text.replace('"reviews"', '"reviews": [7], "reviews"', 1))
+        with self.assertRaisesRegex(IncrementExecutionRefused, "repeats a key"):
+            self.stage()
+        # A record altered since the review is not the one it kept, whatever it still says.
+        kept = files["complete"].read_bytes()
+        files["complete"].write_bytes(kept + b"\n")
+        receipt.write_text(text)
+        with self.assertRaisesRegex(IncrementExecutionRefused, "Nothing was run, moved or deleted"):
+            self.stage()
+        files["complete"].write_bytes(kept)
+        self.assertEqual(self.calls(), built)
+        staged = self.stage()
+        self.assertEqual(self.calls(), [*built, "splice-release"])
+        self.assertEqual([record.opengwasdb_rev for record in staged.records], ["f" * 40] * 2 + [later] * 2)
+        self.check_publication_gate(staged)
+        write()
+        with self.assertRaisesRegex(Exception, "did not run under the splice engine"):
+            self.check_publication_gate(staged)
 
     def test_a_stage_killed_as_each_step_starts_runs_that_step_again(self) -> None:
         """Killed after a step's start record and before its engine: the next run starts the step (#647).

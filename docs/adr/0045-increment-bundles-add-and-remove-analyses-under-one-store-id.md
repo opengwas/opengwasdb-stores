@@ -485,7 +485,9 @@ side imports the other (ADR 0035).
      `source_fingerprint` (`info` on the staged release, ADR 0112 §9). An ADR 0044 addition
      published meanwhile keeps the `release_id` but changes the fingerprint;
    - **every Step Record is the plan's step.** Each record's argv equals the plan's exactly, bar
-     the engine executable the Step verified, and each record names the splice's engine. The
+     the engine executable the Step verified, and each record names the splice's engine. *(Amended
+     1 January 2027, [below](#amendment-1-january-2027-a-reviewed-build-and-completion-may-be-kept-for-a-later-splicing-engine):
+     a reviewed build or completion may name an earlier engine.)* The
      comparison is not `register.check_argv_drift`: that owner rewrites `.partial` in every
      executed token, so a changed canonical input such as `--increment-of` spelt as its
      `.partial` alias would pass. The plan already names the private destination itself. A
@@ -951,3 +953,34 @@ registry carries it out:
   `inclusion_reason`. The first drop's fold adds both, blank for every other row.
 - **Not carried:** an Increment's own `sidecars/not_imputed.json`. `complete-dense` takes no such table,
   so the contract refuses one on a Dense bundle.
+
+## Amendment, 1 January 2027: a reviewed build and completion may be kept for a later splicing engine
+
+**The owner's decision** *(owner)*. OGS-00009's first Increment was built and completed by
+opengwasdb 0.57.1, and its splice was then refused by a rule of that engine (opengwasdb ADR 0112,
+ruling 10). On 31 December 2026 Gibran Hemani (`explodecomputer`) was asked to change the rule, and
+told that the splice would then resume from the kept build and completion, or run them again
+(about 13 hours) if they could not safely be reused with the changed engine. The answer was "Yes"
+([#647](https://github.com/opengwas/opengwasdb-stores/issues/647)).
+
+**The rule** *(this amendment)*. §6 held every step to the splice's engine. A build and a
+completion may now name another, only where `docs/data/reviewed-kept-steps.json`
+(`ogstores-reviewed-kept-steps-v1`) keeps them. Each review there names one Store, one Increment,
+its accepted content's checksum, each kept step's Step Record by its checksum, the full commit that
+ran them and the full commit that splices, with what was reviewed, the evidence and the owner's
+confirmation. So:
+
+- a review covers one Increment and one pair of engines. Another pin move needs another review;
+- the Observed-View Check, the splice and its plan are never kept: all run under the splicing
+  engine, so the kept Stores are checked again (8 minutes for OGS-00009);
+- a review holds only while every record it names is the one on disk, byte for byte. A step run
+  again changes its record, and is not the one reviewed;
+- nothing else is relaxed. A stage still requires a successful record of the plan's command, its
+  outputs, and a start record naming the engine that ran it and the same accepted content;
+- an unreadable receipt, or one entry in it that is not exact, keeps nothing;
+- a stage and its publication both ask, and both read the receipt again;
+- the Validation Record names both engines, each on the phases it ran.
+
+**What a review must show.** That every change between the two engines leaves the kept steps'
+output as it would be: by reading the difference between them, and by measuring, on the
+Increment's own sources, whatever that reading cannot settle.
