@@ -37,15 +37,17 @@ release's run lock:
    records, never deleted.
 
 A failed or stopped run leaves the private root, and the same command continues
-from its last finished step, or from the completion's checkpoint. It continues
-only the same work: the plan, the engine and the live release are recorded when
-it starts (`STATE`), and another of any is refused.
+from its last finished step, or from the checkpoint of a Hybrid build or of the
+completion. It continues only the same work: the plan, the engine and the live
+release are recorded when it starts (`STATE`), and another of any is refused.
+What an attempt saved is deleted only by `--start-afresh`.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -98,6 +100,8 @@ REBUILT_BLOCKS: tuple[str, ...] = ("increments", "correction")
 #: An effect-scale correction the recipe's rows apply for the first time, as the entry of
 #: `effect_scale_corrections` its publication adds, with `release_id` blank until then.
 BUILT_IN_CORRECTION: str = "corrections/built-in.json"
+#: Where `build-hybrid` keeps the release it was writing, inside its checkpoint (opengwasdb #227).
+ENGINE_STAGED: str = "staged"
 #: The completed Store as an in-place step received it, kept beside it until the step succeeds.
 RECEIVED_PREFIX: str = ".received-by-"
 COPYING_SUFFIX: str = ".copying"
@@ -316,6 +320,16 @@ def _prepare(b: bundle.Bundle, root: Path, registry_root: Path, lock: Path | Non
     )
 
 
+def _progress(w: _Work, step: Step) -> str:
+    """What a dry run says an open attempt already holds of `step`."""
+    if w.done(step):
+        return " (done)"
+    if w.from_source and step in w.observing and run.is_store_producing_step(step) and w.private.exists():
+        saved = _saved_build(w)
+        return f" (continues from {saved})" if saved is not None else ""
+    return ""
+
+
 def _open_attempt(w: _Work, *, start_afresh: bool) -> None:
     """Record what this attempt starts from, or hold an earlier one to it."""
     if start_afresh and w.private.exists():
@@ -344,24 +358,80 @@ def _refuse_changed_rows(w: _Work) -> None:
             "`--start-afresh` discards it")
 
 
+def _saved_build(w: _Work) -> Path | None:
+    """The checkpoint an unfinished build of this attempt left, or None where it saved nothing. Writes nothing.
+
+    Only `build-hybrid --checkpoint` keeps one. A finished Store no successful record names is refused: the
+    engine had written it, and nothing here deletes that unasked.
+    """
+    partial = paths.partial_store_path(w.store_id, root=w.private)
+    if os.path.lexists(partial):
+        raise RecompletionRefused(
+            f"{partial} is a Store its build finished, and no successful record of that build exists: the run was "
+            "stopped before writing it. Nothing was run or deleted; `--start-afresh` discards it and builds again")
+    checkpoint = paths.checkpoint_beside(partial)
+    return checkpoint if checkpoint.is_dir() else None
+
+
+def _keep_staged_release(checkpoint: Path, partial: Path) -> None:
+    """Put the release a killed build was writing where its engine looks for it on a resume.
+
+    A build that fails moves it into its checkpoint itself. One stopped outright (SIGKILL, a lost or
+    rebooted host) leaves it beside the destination, and the engine then refuses the checkpoint. The
+    rename is the one the engine would have made; the engine still holds every saved file to the
+    checkpoint's record of it. Only that build wrote here, and it is dead: its supervisor ends it with
+    the run, and the caller holds the release's run lock.
+    """
+    kept = checkpoint / ENGINE_STAGED
+    # An adopted release leaves this beside it, empty, if the run stops in between.
+    left = [path for path in sorted(partial.parent.glob(f".{partial.name}.tmp.*")) if any(path.iterdir())]
+    if kept.is_dir() and not left:
+        return
+    if kept.exists() or len(left) != 1:
+        raise RecompletionRefused(
+            f"the stopped build's checkpoint {checkpoint} needs the one release it was writing, and there "
+            f"{'is' if kept.exists() else 'is none'} in it and {len(left)} beside it "
+            f"({', '.join(path.name for path in left) or 'none'}). Nothing was run or deleted; "
+            "`--start-afresh` discards it all and builds again")
+    left[0].rename(kept)
+    run.fsync_dir(kept.parent)
+    run.fsync_dir(partial.parent)
+
+
 def _build(w: _Work) -> None:
     """The recipe's build phase, validated and put in place as the private root's published Store.
 
-    A stopped build starts again whole; a later step of the phase does not repeat it.
+    A stopped build continues from its checkpoint (`_saved_build`), and one that saved none
+    starts again whole; a later step of the phase does not repeat it.
     """
     store_p = paths.store_path(w.store_id, root=w.private)
     if store_p.is_dir():
         return
     (build,) = [step for step in w.observing if run.is_store_producing_step(step)]
-    if not w.done(build):
+    saved = None if w.done(build) else _saved_build(w)
+    if saved is not None:
+        _keep_staged_release(saved, paths.partial_store_path(w.store_id, root=w.private))
+        # Its build manifest stays as it is: the checkpoint records that file's identity.
+        print(f"recomplete: continuing {w.store_id}'s stopped build from {saved}", flush=True)
+    elif not w.done(build):
+        # Nothing here holds finished work, so what a stopped build left is removed whole.
         shutil.rmtree(paths.store_dir(w.store_id, root=w.private), ignore_errors=True)
         paths.work_dir(w.store_id, root=w.private).mkdir(parents=True)
         manifest.materialise_build_manifest(
             w.bundle.analyses_path, paths.build_manifest_path(w.store_id, root=w.private),
             paths.build_manifest_sidecar_path(w.store_id, root=w.private))
     for step in w.observing:
-        if not w.done(step):
-            run.execute_step(step, w.store_id, artifact_root=w.private)
+        if w.done(step):
+            continue
+        continues = step is build and saved is not None
+        try:
+            run.execute_step(step, w.store_id, artifact_root=w.private, continue_build=continues)
+        except run.StepExecutionError as exc:
+            if not continues:
+                raise
+            raise run.StepExecutionError(
+                f"{exc}\nThe build did not finish from its checkpoint {saved}. What that holds is kept, and the same "
+                "command tries it again; `--start-afresh` discards it", exc.result) from exc
     # A build's errors would otherwise wait for the completed Store's own validation to be seen.
     register.validate_verdict(w.record(register.phase_validate_step(w.observing)))
     paths.partial_store_path(w.store_id, root=w.private).rename(store_p)
@@ -715,7 +785,7 @@ def recomplete(
     w = _prepare(b, root, registry, lock, from_source)
     if dry_run:
         for step in w.steps:
-            print(f"  {step.name}{' (done)' if w.done(step) else ''}: {' '.join(step.argv)}")
+            print(f"  {step.name}{_progress(w, step)}: {' '.join(step.argv)}")
         print(f"  {REGISTER_STEPS[COMPLETION_PHASE]}: publish it in place of {w.live['release_id']}, archived under "
               f"{paths.replaced_dir(store_id, '<UTC>', root=root)}")
         return None
