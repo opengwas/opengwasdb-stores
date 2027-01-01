@@ -997,6 +997,8 @@ class CandidateWorkflowTests(unittest.TestCase):
 
         validation = yaml.safe_load((bundle_dir / "validation.yaml").read_text(encoding="utf-8"))
         self.assertIn(validation["status"], {"passed", "passed_with_warnings"})
+        # It passed, but no Store was built: its first build may still be registered under the id.
+        self.assertTrue(bundle_module.is_candidate_record(validation))
         self.assertEqual(validation["checks"]["schema"], "passed")
         self.assertEqual(validation["checks"]["reference_overlap"], "passed")
         self.assertEqual(validation["reference_overlap"]["median_rate"], 1.0)
@@ -4424,6 +4426,7 @@ class ReferenceCompletionTests(unittest.TestCase):
                 )
                 # The Validation Record says so, and records no status: the
                 # declaration was never read.
+                self.assertTrue(bundle_module.is_candidate_record(self.bundle(fixture, "validation.yaml")))
                 self.assertEqual(
                     self.bundle(fixture, "validation.yaml")["acceptance"]["completion_reference"],
                     {
