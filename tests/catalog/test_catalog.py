@@ -1965,7 +1965,7 @@ class AncestryEstimateTest(TempDirCase):
         self.bundle("A1", "A2")
         self.bundle("A1", store_id="OGS-00002")
         # No group is dominant enough to assign, which is no fault of the fit.
-        self.table(["OGS-00001", "A1", "margin", *self.MIXED])
+        self.table(["OGS-00001", "A1", "AFR", "margin", *self.MIXED])
         self.build()
         self.assertEqual(query(self.root, self.SHARES), [
             ("OGS-00001:A1", *self.ROUNDED), ("OGS-00001:A2", *self.NONE), ("OGS-00002:A1", *self.NONE)])
@@ -1973,14 +1973,15 @@ class AncestryEstimateTest(TempDirCase):
     def test_rows_that_do_not_fit_refuse_the_build_and_keep_the_served_version(self) -> None:
         self.bundle("A1")
         served = self.build().version
-        good = ["OGS-00001", "A1", "ok", *self.MIXED]
+        good = ["OGS-00001", "A1", "AFR", "ok", *self.MIXED]
         for fault, rows in (
+            ("another Assigned Ancestry for .'A1'", [[*good[:2], "", *good[3:]]]),
             ("OGS-00071.*does not hold", [["OGS-00071", *good[1:]]]),
             ("'A9'.*not in the Store", [["OGS-00001", "A9", *good[2:]]]),
-            ("not a sound fit's", [[*good[:2], "residual", *good[3:]]]),
-            ("not parts of 1", [[*good[:3], "0.5", *good[4:]]]),
-            ("not parts of 1", [[*good[:3], "nan", *good[4:]]]),
-            ("could not convert", [[*good[:3], "", *good[4:]]]),
+            ("not a sound fit's", [[*good[:3], "residual", *good[4:]]]),
+            ("not parts of 1", [[*good[:4], "0.5", *good[5:]]]),
+            ("not parts of 1", [[*good[:4], "nan", *good[5:]]]),
+            ("could not convert", [[*good[:4], "", *good[5:]]]),
             ("listed twice", [good, good]),
             ("has 3 fields", [good[:3]]),
         ):
@@ -1992,15 +1993,36 @@ class AncestryEstimateTest(TempDirCase):
 
     def test_a_store_in_both_places_refuses_the_build(self) -> None:
         self.bundle("A1")
-        self.sidecar(("A1", "AFR", "ok", self.MIXED))
-        self.table(["OGS-00001", "A1", "ok", *self.MIXED])
+        self.sidecar(("A1", "AFR", "residual", self.MIXED))  # Even one with nothing to show.
+        self.table(["OGS-00001", "A1", "AFR", "ok", *self.MIXED])
         with self.assertRaisesRegex(CatalogError, "in its own sidecars/ancestry.tsv"):
+            self.build()
+
+    def test_a_header_that_is_wrong_refuses_the_build(self) -> None:
+        self.bundle("A1")
+        sidecar = self.registry / "OGS-00001" / "sidecars" / "ancestry.tsv"
+        self.sidecar(("A1", "AFR", "ok", self.MIXED))
+        good = sidecar.read_text(encoding="utf-8")
+        for fault, text in (("no column.*ancestry_prop_AFR", good.replace("prop_AFR", "prop_AFRICA")),
+                            ("named twice", good.replace("prop_AFR", "prop_AMR"))):
+            with self.subTest(fault), self.assertRaisesRegex(CatalogError, fault):
+                sidecar.write_text(text, encoding="utf-8")
+                self.build()
+        # One that recorded no proportions at all is no fault.
+        sidecar.write_text("analysis_id\tassigned_ancestry\nA1\tAFR\n", encoding="utf-8")
+        self.build()
+        self.assertEqual(query(self.root, self.SHARES), [("OGS-00001:A1", *self.NONE)])
+        sidecar.unlink()
+        self.table()
+        table = ancestry_estimates.directory_of_registry(self.registry) / ancestry_estimates.ESTIMATES_FILE
+        table.write_text("store_id\n", encoding="utf-8")
+        with self.assertRaisesRegex(CatalogError, "the header must be exactly"):
             self.build()
 
     def test_a_change_to_the_table_gives_a_new_version(self) -> None:
         self.bundle("A1")
         first = self.build().version
-        self.table(["OGS-00001", "A1", "ok", *self.MIXED])
+        self.table(["OGS-00001", "A1", "AFR", "ok", *self.MIXED])
         self.assertNotEqual(self.build().version, first)
 
     def test_the_committed_estimates_fit_the_committed_bundles(self) -> None:

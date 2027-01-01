@@ -5,6 +5,7 @@ Takes the Stores to read. Each one's `release.yaml` names its `records_index` an
 index names one record per Analysis. A Store is refused when the index is not the file the bundle names, when an
 admitted Analysis has no record or an unsound fit, or when the manifest holds an Assigned Ancestry other than the
 record's. An empty one is no conflict: a multi-ancestry release leaves it empty by policy. Run it where the records are.
+The index holds no checksum of the records themselves.
 
     pixi run --environment dev python3 tools/collect_ancestry_estimates.py OGS-00012 OGS-00013 ...
 """
@@ -44,11 +45,13 @@ def rows(store_id: str, registry: Path) -> list[list[str]]:
             raise SystemExit(f"{store_id} {analysis_id}: the manifest's Assigned Ancestry is not its record's")
         cells = [f"{fit['superpop_composition'][group]:.4f}" for group in ancestry_estimates.GROUPS]
         ancestry_estimates.shares(dict(zip(ancestry_estimates.COLUMNS, cells)), f"{store_id} {analysis_id}")
-        found.append([store_id, analysis_id, fit["gate_reason"], *cells])
+        found.append([store_id, analysis_id, row["assigned_ancestry"], fit["gate_reason"], *cells])
     return sorted(found)
 
 
 def main(store_ids: list[str]) -> int:
+    if not store_ids:
+        raise SystemExit("name every Store the table is to hold: it is written afresh")
     lines = [list(ancestry_estimates.ESTIMATES_COLUMNS)]
     for store_id in sorted(store_ids):
         lines += rows(store_id, ROOT / "stores")
