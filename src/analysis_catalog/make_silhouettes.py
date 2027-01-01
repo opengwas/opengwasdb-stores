@@ -15,14 +15,16 @@ the `r2_pred` plane, on the same terms: each file is made when it is missing or 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import io
 import json
+import multiprocessing
 import os
 import sys
 import time
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType
 
@@ -38,6 +40,8 @@ from analysis_catalog.errors import CatalogError
 from ogstores import paths
 
 BAND_ROWS = 1 << 23
+#: Cells from which a Dense `r2_pred` plane is worth starting processes for.
+LARGE_PLANE = 1 << 30
 #: The first format read here. Registered Stores before it are trials, which no Catalog lists.
 OLDEST = "0.4.0"
 #: The Z code of an association the Store does not hold (store-format §6).
@@ -195,13 +199,31 @@ def observed_counts(store: Path, layout: str, imputed: np.ndarray, workers: int)
     return held - imputed
 
 
-def score_counts(store: Path, layout: str, imputed: np.ndarray, workers: int) -> np.ndarray:
-    """How many of each Analysis's imputed associations have each `r2_pred` code, by band of panel frequency."""
-    # A Hybrid's overflow is never imputed.
+def scored_plane(store: Path, layout: str) -> tuple[Path, zarr.Group, bool]:
+    """The component whose associations may be imputed (a Hybrid's overflow never is), its plane, and whether it is Ragged."""
     component = dense_component_path(store) if layout == "hybrid" else store
     group = zarr.open_group(component / "data.zarr", mode="r")
-    ragged = "ragged" in group
-    plane = group["ragged"] if ragged else group
+    return component, group["ragged"] if "ragged" in group else group, "ragged" in group
+
+
+def block_counts(data: Path, bands: np.ndarray, row: int, column: int) -> np.ndarray:
+    """One shard of a Dense plane: how many scores each of its Analyses has, by band and code."""
+    score = zarr.open_group(data, mode="r")["r2_pred"]
+    rows, columns = score.shards or score.chunks
+    codes, n_bands = imputation.R2_NONE + 1, imputation.N_BANDS + 1
+    part = np.ascontiguousarray(score[row:row + rows, column:column + columns].T)
+    key = bands * codes
+
+    def of(code: np.ndarray) -> np.ndarray:
+        scored = np.flatnonzero(code != imputation.R2_NONE)  # most are not
+        return np.bincount(key[scored] + code[scored], minlength=n_bands * codes)
+
+    return np.stack([of(code) for code in part]).reshape(-1, n_bands, codes)
+
+
+def score_counts(store: Path, layout: str, imputed: np.ndarray, workers: int) -> np.ndarray:
+    """How many of each Analysis's imputed associations have each `r2_pred` code, by band of panel frequency."""
+    component, plane, ragged = scored_plane(store, layout)
     if "r2_pred" not in plane or "eaf_reference" not in plane:
         raise CatalogError(f"{component}: it holds imputed associations, and no r2_pred or eaf_reference")
     score = plane["r2_pred"]
@@ -220,8 +242,12 @@ def score_counts(store: Path, layout: str, imputed: np.ndarray, workers: int) ->
         def count(first: int) -> tuple[int, np.ndarray]:
             code = score[first:first + band_rows]
             scored = np.flatnonzero(code != imputation.R2_NONE)
-            analysis = np.searchsorted(offsets, first + scored, side="right") - 1
-            band = bands[variant_index[first:first + band_rows][scored]]
+            variant = variant_index[first:first + band_rows].astype(np.int64)
+            row = np.searchsorted(offsets, np.arange(first, first + len(code)), side="right") - 1
+            # A lost part of the array would read as the first variant.
+            if variant.min() < 0 or variant.max() >= len(bands) or np.any((np.diff(variant) <= 0) & (np.diff(row) == 0)):
+                raise CatalogError(f"{component}: its variants are out of order, or not on its axis")
+            analysis, band = row[scored], bands[variant[scored]]
             key = (analysis * n_bands + band) * codes + code[scored]
             return 0, np.bincount(key, minlength=found.size).reshape(found.shape)
     else:
@@ -231,20 +257,20 @@ def score_counts(store: Path, layout: str, imputed: np.ndarray, workers: int) ->
         parts = [(row, column) for row in range(0, score.shape[0], rows) for column in range(0, score.shape[1], columns)]
 
         def count(row: int, column: int) -> tuple[int, np.ndarray]:
-            part = np.ascontiguousarray(score[row:row + rows, column:column + columns].T)
-            key = bands[row:row + rows] * codes
+            run = pool.submit(block_counts, component / "data.zarr", bands[row:row + rows], row, column) if pool else None
+            return column, run.result() if run else block_counts(component / "data.zarr", bands[row:row + rows], row, column)
 
-            def of(code: np.ndarray) -> np.ndarray:
-                scored = np.flatnonzero(code != imputation.R2_NONE)  # most are not
-                return np.bincount(key[scored] + code[scored], minlength=n_bands * codes)
-
-            return column, np.stack([of(code) for code in part]).reshape(-1, n_bands, codes)
-    with ThreadPoolExecutor(workers) as pool:
-        for first, part in pool.map(lambda part: count(*part), parts):
+    # Zarr decodes a Dense plane's many small chunks one at a time, whatever the threads, so a large one is read by processes.
+    large = not ragged and score.size >= LARGE_PLANE and workers > 1
+    with (ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) if large
+          else contextlib.nullcontext()) as pool, ThreadPoolExecutor(workers) as threads:
+        for first, part in threads.map(lambda part: count(*part), parts):
             found[first:first + len(part)] += part
     found = found[:, :, :-1]
     if np.any(found.sum(axis=(1, 2)) != imputed):
         raise CatalogError(f"{store}: its r2_pred scores are not the completion_n_imputed_total of its analyses.tsv")
+    if found[:, :, 0].any():
+        raise CatalogError(f"{store}: an imputed association has a score of 0, which no Store may hold")
     if found[:, -1].any():
         raise CatalogError(f"{store}: an imputed association has no panel frequency")
     return found[:, :-1]
@@ -295,7 +321,7 @@ def read_imputation(store: Path, metadata: tuple[bytes, bytes], workers: int) ->
         return None
     rows = analysis_rows(metadata[1])
     imputed = np.array([int(row.get("completion_n_imputed_total") or 0) for row in rows], dtype=np.int64)
-    if not imputed.any():
+    if not imputed.any() and "r2_pred" not in scored_plane(store, manifest["primary_layout"])[1]:
         return None
     counts = score_counts(store, manifest["primary_layout"], imputed, workers)
     if _metadata(store) != metadata:

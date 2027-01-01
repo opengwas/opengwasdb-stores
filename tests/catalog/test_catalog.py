@@ -2428,23 +2428,33 @@ class ImputationTest(BuiltStoreCase):
         self.assertEqual(self.make()[0], 0)
         self.build()
         # A1's one imputed association: a panel frequency of 0.995, so 0.005 for the minor allele.
-        ((id, low, high, n, *scores),) = query(self.root, self.QUALITY)
-        self.assertEqual((id, low, high, n, scores), ("OGS-00001:A1", 0.005, 0.01, 1, [0.5] * 6))
+        expected = [("OGS-00001:A1", 0.005, 0.01, 1, *[0.5] * 6)]
+        self.assertEqual(query(self.root, self.QUALITY), expected)
+        # A large plane is read by processes, to the same end.
+        imputation.path_of(self.root, "OGS-00001").unlink()
+        with mock.patch.object(make_silhouettes, "LARGE_PLANE", 0):
+            self.make("--workers", "2")
+        self.build()
+        self.assertEqual(query(self.root, self.QUALITY), expected)
 
     def test_a_ragged_stores_scores_follow_its_offsets(self) -> None:
         store = self.store(primary_layout="ragged")
         group = zarr.open_group(store / "data.zarr", mode="a")["ragged"]
         group.create_array("variant_index", data=np.array([0, 1, 2, 3, 0], dtype=np.int32), chunks=(2,))
         none = imputation.R2_NONE
-        self.scores(store, [254, none, 0, 127, 254], [0.3, 0.3, 0.25, 0.0005], "ragged")
+        self.scores(store, [254, none, 1, 127, 254], [0.3, 0.3, 0.25, 0.0005], "ragged")
         self.imputed(3, 0, 1)
+        for variants in ([0, 1, 1, 3, 0], [-1, 1, 2, 3, 0], [0, 1, 2, 4, 0]):
+            group["variant_index"][:] = variants
+            self.assertIn("out of order, or not on its axis", self.make("--force")[1])
+        group["variant_index"][:] = [0, 1, 2, 3, 0]
         for band in (make_silhouettes.BAND_ROWS, 2):
             with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
                 self.make("--force")
             self.build()
             self.assertEqual(query(self.root, self.QUALITY), [
                 ("OGS-00001:A1", 0.0, 0.001, 1, *[0.5] * 6),
-                ("OGS-00001:A1", 0.2, 0.5, 2, 0.5, 0.0, 0.0, 0.0, 1.0, 1.0),
+                ("OGS-00001:A1", 0.2, 0.5, 2, 0.502, 0.0039, 0.0039, 0.0039, 1.0, 1.0),
                 ("OGS-00001:A3", 0.2, 0.5, 1, *[1.0] * 6)])
 
     def test_scores_that_do_not_fit_the_store_are_refused_and_leave_its_silhouettes(self) -> None:
@@ -2452,6 +2462,8 @@ class ImputationTest(BuiltStoreCase):
         for codes, frequency, fault in (
                 ([[none] * 3] * 3, [0.3, 0.3, 0.3], "completion_n_imputed_total"),
                 ([[127, none, none], [none] * 3, [none] * 3], [np.nan, 0.3, 0.3], "no panel frequency"),
+                ([[127, none, none], [none] * 3, [none] * 3], [0, 0.3, 0.3], "no panel frequency"),
+                ([[0, none, none], [none] * 3, [none] * 3], [0.3, 0.3, 0.3], "a score of 0"),
                 ([[127, none, none], [none] * 3], [0.3, 0.3, 0.3], "its r2_pred is")):
             with self.subTest(fault):
                 self.scores(store / "dense", codes, frequency)
@@ -2463,8 +2475,10 @@ class ImputationTest(BuiltStoreCase):
         self.assertEqual((query(self.root, self.QUALITY), len(self.rows())), ([], 3))
 
     def test_a_store_with_nothing_imputed_has_no_file(self) -> None:
-        self.store()
+        store = self.store()
         self.imputed(0, 0, 0)
+        self.assertIn("completion_n_imputed_total", self.make()[1])  # it holds a score all the same
+        shutil.rmtree(store / "dense" / "data.zarr" / "r2_pred")
         code, said = self.make()
         self.assertEqual((code, "nothing was imputed" in said), (0, True))
         self.assertFalse(imputation.path_of(self.root, "OGS-00001").exists())
@@ -2475,9 +2489,12 @@ class ImputationTest(BuiltStoreCase):
         first = self.build().version
         path = imputation.path_of(self.root, "OGS-00001")
         whole = path.read_bytes()
-        path.write_bytes(whole[:200])
-        with self.assertRaisesRegex(CatalogError, "not an imputation file"):
-            self.build()
+        array = io.BytesIO()
+        np.save(array, np.zeros(3))
+        for damaged in (whole[:200], array.getvalue()):
+            path.write_bytes(damaged)
+            with self.assertRaisesRegex(CatalogError, "not an imputation file"):
+                self.build()
         path.unlink()
         self.assertNotEqual(self.build().version, first)
         path.write_bytes(whole)
@@ -2488,7 +2505,7 @@ class ImputationTest(BuiltStoreCase):
 
     def test_bands_start_at_their_edge_and_take_either_allele(self) -> None:
         frequency = np.array([0, 0.0005, 0.001, 0.999, 0.02, 0.5, 0.9, 1, np.nan, 1.5])
-        self.assertEqual(imputation.band_of(frequency).tolist(), [0, 0, 1, 1, 5, 8, 7, 0, 9, 9])
+        self.assertEqual(imputation.band_of(frequency).tolist(), [9, 0, 1, 1, 5, 8, 7, 9, 9, 9])
 
     def test_a_percentile_is_the_least_score_that_share_do_not_pass(self) -> None:
         counts = np.zeros((1, imputation.N_BANDS, imputation.R2_NONE), dtype=np.int64)

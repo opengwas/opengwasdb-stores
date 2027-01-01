@@ -39,11 +39,13 @@ def layout() -> str:
 
 
 def band_of(frequency: np.ndarray) -> np.ndarray:
-    """The band of each panel frequency; `N_BANDS` where it has none."""
+    """The band of each panel frequency; `N_BANDS` where it has none, or one of 0 or 1, which nothing is imputed at
+    and which a lost part of the array would read as."""
+    minor = np.minimum(frequency, 1 - frequency.astype(np.float64))
+    known = minor > 0
     # Rounded, so that a float32 0.995 is at 0.005 and not below it.
-    minor = np.round(np.minimum(frequency, 1 - frequency.astype(np.float64)), 6)
-    known = (minor >= 0) & (minor <= EDGES[-1])
-    return np.where(known, np.searchsorted(EDGES[1:-1], np.where(known, minor, 0), side="right"), N_BANDS).astype(np.uint16)
+    near = np.round(np.where(known, minor, 0), 7)
+    return np.where(known, np.searchsorted(EDGES[1:-1], near, side="right"), N_BANDS).astype(np.uint16)
 
 
 @dataclass(frozen=True)
@@ -98,7 +100,7 @@ def current(content: bytes | None, manifest: bytes | None, analyses: bytes | Non
             if str(held["layout"]) != layout() or str(held["store"]) != silhouettes.store_digest(manifest, analyses):
                 return None
             found = Imputation(held["analysis_ids"].tolist(), held["n"], held["mean"], held["percentiles"])
-    except (KeyError, OSError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
+    except (KeyError, TypeError, AttributeError, OSError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
         raise ValueError(f"not an imputation file: {exc}") from exc
     shape = (len(found.analysis_ids), N_BANDS)
     if (found.n.shape, found.mean.shape, found.percentiles.shape) != (shape, shape, (*shape, len(PERCENTILES))):
