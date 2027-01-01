@@ -6400,9 +6400,17 @@ class IncrementAnalysesColumnsTests(unittest.TestCase):
         self.assertEqual(candidate_workflow.increment_analyses_columns(parent, [], [self.BLANK]), parent)
 
     def test_a_column_its_rows_need_and_the_parent_lacks_is_refused(self) -> None:
-        with self.assertRaisesRegex(CandidateError, r"sample_size_column_exclusion_reason.*does not have"):
+        with self.assertRaisesRegex(CandidateError, r"tissue.*does not have"):
             candidate_workflow.increment_analyses_columns(
-                candidate_workflow.ANALYSES_COLUMNS, [], [self.BLANK | {"sample_size_column_exclusion_reason": "fractions"}])
+                candidate_workflow.ANALYSES_COLUMNS, [], [self.BLANK | {"tissue": "liver"}])
+
+    def test_a_sample_size_reason_its_rows_set_is_added_to_a_parent_without_it(self) -> None:
+        """OGS-00032's legacy studies are its first to leave a sample-size column out (#647)."""
+        parent = candidate_workflow.ANALYSES_COLUMNS
+        self.assertEqual(
+            candidate_workflow.increment_analyses_columns(
+                parent, [], [self.BLANK | {"sample_size_column_exclusion_reason": "fractions"}]),
+            (*parent, "sample_size_column_exclusion_reason"))
 
     def test_eaf_source_its_rows_set_is_added_last_to_a_parent_without_it(self) -> None:
         """OGS-00011 predates `eaf_source`: its first panel-frequency row brings the column (opengwasdb ADR 0123)."""
