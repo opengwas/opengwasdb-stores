@@ -219,16 +219,18 @@ materialise_one <- function(row, regions, qc_panel) {
 
   target_analysis_id <- analysis_id
   analysis_regions <- regions[analysis_id == target_analysis_id]
-  interval_ranges <- merge_intervals(
-    analysis_regions[!region_kind %in% c("qc_panel", "suggestive_trans")]
-  )
+  # A suggestive region is a lead's one base, or a range a policy with
+  # suggestive_flank_bp kept whole.
+  interval_ranges <- merge_intervals(analysis_regions[
+    region_kind != "qc_panel" & (region_kind != "suggestive_trans" | end > start)
+  ])
   keep <- positions_in_intervals(
     source$chromosome,
     as.numeric(source$base_pair_location),
     interval_ranges
   )
 
-  suggestive <- analysis_regions[region_kind == "suggestive_trans"]
+  suggestive <- analysis_regions[region_kind == "suggestive_trans" & end == start]
   if (nrow(suggestive)) {
     source_position_key <- paste(source$chromosome, source$base_pair_location, sep = ":")
     blank_leads <- is.na(suggestive$lead_variant_id) | suggestive$lead_variant_id == ""

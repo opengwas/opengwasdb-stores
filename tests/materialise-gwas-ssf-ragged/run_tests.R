@@ -44,16 +44,16 @@ dir.create(file.path(release_dir, "sidecars"), recursive = TRUE)
 
 raw_source <- file.path(tmp, "source.h.tsv.gz")
 raw <- data.table(
-  chromosome = rep("chr1", 6),
-  base_pair_location = c(100L, 175L, 300L, 300L, 400L, 500L),
-  effect_allele = rep("A", 6),
-  other_allele = rep("G", 6),
-  beta = c(0.1, 0.2, 0.3, 0.35, 0.4, 0.5),
-  standard_error = rep(0.01, 6),
-  p_value = c(1e-9, 0.5, 1e-6, 2e-6, 0.8, 0.9),
-  effect_allele_frequency = rep(0.2, 6),
-  variant_id = paste0("v", 1:6),
-  rsid = paste0("rs", 1:6),
+  chromosome = rep("chr1", 9),
+  base_pair_location = c(100L, 175L, 300L, 300L, 400L, 500L, 600L, 610L, 620L),
+  effect_allele = rep("A", 9),
+  other_allele = rep("G", 9),
+  beta = c(0.1, 0.2, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7, 0.8),
+  standard_error = rep(0.01, 9),
+  p_value = c(1e-9, 0.5, 1e-6, 2e-6, 0.8, 0.9, 5e-6, 0.7, 0.6),
+  effect_allele_frequency = rep(0.2, 9),
+  variant_id = paste0("v", 1:9),
+  rsid = paste0("rs", 1:9),
   ignored_column = "ignored"
 )
 fwrite(raw, raw_source, sep = "\t")
@@ -63,11 +63,12 @@ fwrite(data.table(chromosome = "1", position = 400L), qc_panel, sep = "\t")
 
 analysis_ids <- c(store_id, "fixture-analysis-two")
 region_template <- data.table(
-  region_kind = c("significant_trans", "suggestive_trans", "suggestive_trans", "qc_panel"),
-  chromosome = c("1", "1", "1", "1"),
-  start = c(90L, 300L, 500L, 400L),
-  end = c(160L, 300L, 500L, 400L),
-  lead_variant_id = c("", "v3", "", "")
+  region_kind = c("significant_trans", "suggestive_trans", "suggestive_trans", "suggestive_trans", "qc_panel"),
+  chromosome = "1",
+  # The third suggestive region is a range, kept whole; the others are leads.
+  start = c(90L, 300L, 500L, 595L, 400L),
+  end = c(160L, 300L, 500L, 615L, 400L),
+  lead_variant_id = c("", "v3", "", "", "")
 )
 regions <- rbindlist(lapply(analysis_ids, function(id) {
   copy(region_template)[, analysis_id := id]
@@ -81,7 +82,7 @@ write_yaml(
 )
 
 expected_path <- file.path(tmp, "expected.tsv.gz")
-expected <- copy(raw[c(1L, 3L, 5L, 6L)])
+expected <- copy(raw[c(1L, 3L, 5L, 6L, 7L, 8L)])
 expected[, chromosome := sub("^chr", "", chromosome, ignore.case = TRUE)]
 selected_columns <- c(
   "chromosome", "base_pair_location", "effect_allele", "other_allele",

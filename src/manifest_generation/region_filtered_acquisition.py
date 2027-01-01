@@ -294,7 +294,11 @@ def acquire_region_filtered(
     if not rows:
         raise RegionFilteredAcquisitionError("the originals' Acquisition Manifest has no rows to acquire")
     _write_durably(manifest_path, [rows[analysis_id] for analysis_id in order if analysis_id in rows])
-    if summaries:
+    # A resume with nothing left to filter keeps the run record as it is: it names the
+    # tool that did the filtering, and a frozen snapshot may bind its bytes.
+    run = pass_lineage_path(manifest_path)
+    bound = yaml.safe_load(run.read_text(encoding="utf-8")) or {} if run.is_file() else {}
+    if summaries and (tasks or (bound.get("originals") or {}).get("sha256") != originals.sha256):
         evidence = _write_evidence(manifest_path, order, summaries, regions)
         _write_run_record(manifest_path, originals, filter_tool(), policy, qc_panel, evidence)
     return load_acquisition_manifest(manifest_path)

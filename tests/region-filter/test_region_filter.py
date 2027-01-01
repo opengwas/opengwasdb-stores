@@ -322,6 +322,27 @@ class SuggestiveRangeTest(FilterCase):
         ])
         self.assertEqual((summary.suggestive_leads, summary.significant_trans_regions), (3, 0))
 
+    def test_ranges_only_add_rows_to_what_the_leads_kept(self) -> None:
+        rows = [
+            self.at("1", 2_000_000, "1e-6", "0.3"),    # its range ends at 3 Mb
+            self.at("1", 2_970_000, "2e-6", "0.001"),  # a lead inside the range
+            self.at("1", 3_010_000, "3e-6", "0.001"),  # within 100 kb of that lead
+            self.at("1", 3_090_000, "4e-6", "0.001"),  # a lead outside the range
+        ]
+        before = self.kept(self.run_filter(rows)[1])
+        summary, lines = self.run_filter(rows, self.POLICY)
+        self.assertEqual(self.kept(lines), [("1", 2_000_000), ("1", 2_970_000), ("1", 3_090_000)])
+        self.assertLessEqual(set(before), set(self.kept(lines)))
+        self.assertEqual(summary.suggestive_leads, 1)
+
+    def test_the_floor_is_exact_for_either_allele_and_every_missing_value_is_rare(self) -> None:
+        policy = replace(self.POLICY, suggestive_min_maf=0.1)
+        for frequency, common in (("0.1", True), ("0.9", True), ("0.0999", False), (".", False), ("#NA", False)):
+            with self.subTest(frequency=frequency):
+                summary, _ = self.run_filter([self.at("1", 5_000_000, "1e-6", frequency)], policy)
+                (region,) = summary.regions
+                self.assertEqual(region.end > region.start, common)
+
     def test_a_suggestive_row_inside_a_significant_range_opens_nothing(self) -> None:
         rows = [
             self.at("1", 2_000_000, "1e-9", "0.001"),  # significant at any frequency

@@ -18,10 +18,9 @@ generator's, reproduced row for row:
 - **suggestive ranges** (only a policy with ``suggestive_flank_bp``): every row
   within that flank of a suggestive row outside the cis and trans regions whose
   minor allele frequency is at least ``suggestive_min_maf``, so a weaker signal
-  can be fine-mapped later. Leads are then picked only among the suggestive
-  rows outside these ranges: the rarer ones, whose chance low p-values would
-  otherwise open windows across the genome. A row with no allele frequency
-  counts as rare. Both kinds of region are ``suggestive_trans``;
+  can be fine-mapped later. Rarer suggestive rows, whose chance low p-values
+  would otherwise open windows across the genome, keep the lead rule; a lead
+  inside a range is part of it. A row with no allele frequency counts as rare. Both kinds of region are ``suggestive_trans``;
 - **the QC panel**: every row at a QC-panel position, whatever its p-value, so
   Analysis Resolution can still measure ancestry and phenotype SD. It is part
   of every region policy, never optional.
@@ -87,6 +86,8 @@ FREQUENCY_COLUMN: str = "effect_allele_frequency"
 
 #: The values that mean "no value" in a source cell (``data.table::fread``'s).
 _MISSING: frozenset[bytes] = frozenset({b"", b"NA"})
+#: The engine's readers' missing values (``opengwasdb.readers.columnar``), for a frequency.
+_MISSING_FREQUENCY: frozenset[bytes] = frozenset({b"", b".", b"NA", b"#NA", b"NaN", b"nan", b"None"})
 
 
 class RegionFilterError(ValueError):
@@ -245,9 +246,12 @@ def filter_file(
         (signal.chromosome, max(1, signal.position - flank), signal.position + flank)
         for signal in weaker if signal.common
     )
-    leads = pick_leads(
-        (signal for signal in weaker if not _contains(suggestive, signal.chromosome, signal.position)),
-        policy.suggestive_lead_min_distance_bp,
+    # Picked among them all, as without ranges, so a range only ever adds rows;
+    # a lead inside one is part of it, not a region of its own.
+    by_index = {signal.index: signal for signal in weaker}
+    leads = frozenset(
+        index for index in pick_leads(weaker, policy.suggestive_lead_min_distance_bp)
+        if not _contains(suggestive, by_index[index].chromosome, by_index[index].position)
     )
 
     input_rows = retained = cis_rows = trans_rows = qc_rows = 0
@@ -363,13 +367,14 @@ def _is_common(
     if policy.suggestive_min_maf is None:
         return False
     value = line.rstrip(b"\r\n").split(b"\t")[columns[FREQUENCY_COLUMN]]
-    if value in _MISSING:
+    if value in _MISSING_FREQUENCY:
         return False
     try:
         frequency = float(value)
     except ValueError as exc:
         raise RegionFilterError(f"{path}: data row {index + 1}: {exc}") from None
-    return min(frequency, 1 - frequency) >= policy.suggestive_min_maf
+    # Rounded, so 0.9 is a minor allele frequency of 0.1 and not just under it.
+    return round(min(frequency, 1 - frequency), 12) >= policy.suggestive_min_maf
 
 
 def _rows(path: Path, columns: dict[str, int]) -> Iterator[tuple[int, bytes, str, int, float]]:
