@@ -1,9 +1,9 @@
 acquisition_manifest: resources/generators/brainmeta-cis-eqtl/connectors/brainmeta-cis-eqtl.acquisition-manifest.tsv
-sha256: b22887363076830d3531c0aa6c338a04969dedd4196b02ab45cdc21522f388c3
+sha256: 07d91eb9327ddda9b41f8d27f59c228d081476199329b2a7f88ce9db8333295e
 rows: 16743
 readiness_counts:
   ok: 16743
-written_by: manifest_generation.providers.besd.acquire sha256:e2f35d1cd943a2c939a3e58705ee27424eb00ec7b4813bfcf7cec440819a8f90
+written_by: manifest_generation.providers.besd.acquire sha256:36076a37919bf0ab0e553918ef8bf2a6ab9335900809b131d5df88b497441306
 joined_from:
 - prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr1
   members:

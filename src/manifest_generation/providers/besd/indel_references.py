@@ -4,7 +4,7 @@
 An ``.esi`` gives an indel's two alleles and the first one's frequency, and not which is
 the reference. Each indel of two ACGT alleles is therefore read both ways, lifted and
 normalised both ways on GRCh38, and the reading is chosen by what is known of the two
-variants in the population the study sampled:
+variants in the population the study sampled (``opengwasdb to-cpra`` does the lifting):
 
 1. one of them is a common variant of the population (``--common-variants``, a CPRA
    Variant Reference) and the other is not;
@@ -36,7 +36,9 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import subprocess
 import sys
+import tempfile
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -53,6 +55,10 @@ HEADER = ("chromosome", "position", "ref", "alt", "snp_id", "cpra", "decided_by"
 FREQUENCY_MATCH = 0.1
 #: A chosen variant further than this from the source's frequency is left out.
 FREQUENCY_LIMIT = 0.2
+#: ``to-cpra``'s CPRA column, under the prefix it is given here.
+CPRA_COLUMN = "grch38_cpra"
+#: ``to-cpra`` pads a chunk's alleles to its longest, so a large chunk with one long indel is slow.
+CHUNK_ROWS = "2000"
 SETTLED = ("common_variant", "panel_frequency")
 
 
@@ -124,7 +130,7 @@ def read_contig(fasta: Path, name: str) -> bytes:
     length, offset, bases, width = map(int, index[name][:4])
     with open(fasta, "rb") as handle:
         handle.seek(offset)
-        sequence = handle.read(length // bases * width + length % bases).replace(b"\n", b"").upper()
+        sequence = handle.read(length // bases * width + length % bases).translate(None, b"\r\n").upper()
     if len(sequence) != length:
         raise IndelReferenceError(f"{fasta}: contig {name} is {len(sequence)} bases, not its index's {length}")
     return sequence
@@ -149,22 +155,26 @@ def read_indels(esi: Path) -> dict[str, list[Indel]]:
     return found
 
 
-def _cpras(keys: list[tuple[str, int, str, str]], resources: Resources, genome) -> list[str]:
+def _cpras(keys: list[tuple[str, int, str, str]], resources: Resources) -> list[str]:
     """The GRCh38 CPRA of each (chromosome, position, REF, ALT) on GRCh37, "" where there is none."""
-    from opengwasdb.build.liftover import lift_batch
-    from opengwasdb.variants.cpra import SourceSite, settle_sites
-
-    lifted = lift_batch(
-        keys, from_build="hg19", to_build="hg38", chain_file=str(resources.chain_file), sequence=genome
-    ).rows
-    sites = {
-        key: SourceSite(
-            row.chromosome, row.position, row.other_allele, row.effect_allele, declared="other", lifted=True
+    with tempfile.TemporaryDirectory(prefix="indel-references-") as directory:
+        table, spelt = Path(directory) / "indels.tsv", Path(directory) / "cpra.tsv"
+        rows = ("\t".join((chromosome, str(position), alt, ref, ref)) for chromosome, position, ref, alt in keys)
+        table.write_text("\n".join(["chr\tpos\ta1\ta2\tref", *rows]) + "\n", encoding="utf-8")
+        ran = subprocess.run(
+            ["opengwasdb", "to-cpra", str(table), "--byte-genome", str(resources.byte_genome),
+             "--assembly", "GRCh37", "--chain-file", str(resources.chain_file), "--ref-column", "ref",
+             "--prefix", "grch38_", "--output", str(spelt), "--chunk-rows", CHUNK_ROWS],
+            capture_output=True, text=True, check=False,
         )
-        for key, row in lifted.items()
-    }
-    verdicts = settle_sites(sites.values(), genome=genome)
-    return [(verdicts[sites[key]].cpra or "") if key in sites else "" for key in keys]
+        if ran.returncode:
+            raise IndelReferenceError(f"opengwasdb to-cpra failed: {ran.stderr.strip()[-2000:]}")
+        with open(spelt, encoding="utf-8") as lines:
+            column = next(lines).rstrip("\n").split("\t").index(CPRA_COLUMN)
+            cpras = [line.rstrip("\n").split("\t")[column] for line in lines]
+    if len(cpras) != len(keys):
+        raise IndelReferenceError(f"opengwasdb to-cpra wrote {len(cpras)} rows for {len(keys)}")
+    return cpras
 
 
 def _held(path: Path, wanted: set[str]) -> set[str]:
@@ -189,15 +199,12 @@ def _panel_frequencies(directory: Path, wanted: set[str]) -> dict[str, float]:
 
 def settle_chromosome(indels: list[Indel], resources: Resources) -> tuple[list[str], Counter[str]]:
     """One chromosome's table lines, and how many indels each rule or reason covers."""
-    from opengwasdb.build.cpra_build import open_cpra_build
-
-    genome = open_cpra_build(str(resources.byte_genome)).genome
     readings = []
     for ref, alt in (("a2", "a1"), ("a1", "a2")):
         keys = [(i.chromosome, i.position, getattr(i, ref), getattr(i, alt)) for i in indels]
         readings.append([
             Reading(key[2], key[3], cpra, i.frequency if alt == "a1" else 1 - i.frequency)
-            for key, cpra, i in zip(keys, _cpras(keys, resources, genome), indels)
+            for key, cpra, i in zip(keys, _cpras(keys, resources), indels)
         ])
     source = read_contig(resources.source_fasta, indels[0].chromosome)
     wanted = {reading.cpra for side in readings for reading in side if reading.cpra}

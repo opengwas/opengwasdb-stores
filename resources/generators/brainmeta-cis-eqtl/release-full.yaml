@@ -51,7 +51,7 @@ source_collection:
     source_metadata_table: resources/generators/brainmeta-cis-eqtl/connectors/brainmeta-cis-eqtl.source-metadata.tsv
     acquisition_manifest: resources/generators/brainmeta-cis-eqtl/connectors/brainmeta-cis-eqtl.acquisition-manifest.tsv
   inventory:
-    snapshot_id: brainmeta-cis-eqtl-2027-01-01
+    snapshot_id: brainmeta-cis-eqtl-2027-01-01b
     directory: resources/inventories
 
 selection:

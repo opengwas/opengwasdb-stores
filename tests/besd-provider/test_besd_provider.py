@@ -15,13 +15,14 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import yaml
 from opengwasdb.layouts.ragged.besd_reader import BESDReader, read_epi, read_esi
 
 from manifest_generation.acquisition_manifest import load_acquisition_manifest, pass_lineage_path
-from manifest_generation.providers.besd.acquire import AcquisitionError, acquire, chromosome_names
+from manifest_generation.providers.besd.acquire import AcquisitionError, acquire, chromosome_names, join
 from manifest_generation.providers.besd.indel_references import (
     IndelReferenceError,
     Reading,
@@ -148,6 +149,21 @@ class BesdProviderTest(unittest.TestCase):
         esi = Path(f"{self.parts[0]}.esi")
         esi.write_text("# a comment\n" + esi.read_text())
         self.test_each_probe_keeps_its_values_and_its_own_snps()
+        record = yaml.safe_load(pass_lineage_path(self.manifest).read_text())
+        self.assertEqual([o["counts"]["snps"] for o in record["joined_from"]], [3, 2])
+
+    def test_a_run_that_finds_another_writing_leaves_its_files(self) -> None:
+        other = Path(f"{self.joined}.besd")
+
+        def begun_by_another(parts, out_prefix) -> None:
+            other.parent.mkdir()
+            other.write_text("another run's")
+            join(parts, out_prefix)
+
+        with mock.patch("manifest_generation.providers.besd.acquire.join", begun_by_another):
+            with self.assertRaises(FileExistsError):
+                self.join()
+        self.assertEqual(other.read_text(), "another run's")
 
     def test_chromosome_names(self) -> None:
         self.assertEqual(chromosome_names("1-3,X"), ["1", "2", "3", "X"])
@@ -218,7 +234,7 @@ class IndelReferenceTest(unittest.TestCase):
     def test_a_contig_is_read_whole_and_in_upper_case(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             fasta = Path(directory) / "x.fa"
-            fasta.write_text(">1\nACGT\nac\n>2\nGGTT\nCCAA\n")
+            fasta.write_bytes(b">1\nACGT\nac\n>2\nGGTT\nCCAA\n")
             Path(f"{fasta}.fai").write_text("1\t6\t3\t4\t5\n2\t8\t14\t4\t5\n")
             self.assertEqual([read_contig(fasta, c) for c in "12"], [b"ACGTAC", b"GGTTCCAA"])
             with self.assertRaisesRegex(IndelReferenceError, "no contig 3"):

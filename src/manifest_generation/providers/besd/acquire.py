@@ -45,7 +45,7 @@ from manifest_generation.acquisition_manifest import (
     pass_lineage_path,
 )
 from manifest_generation.connector_tsv import FreezeError, write_connector
-from manifest_generation.providers.eqtlgen.acquire import file_set_counts, member_identity
+from manifest_generation.providers.eqtlgen.acquire import member_identity
 from manifest_generation.source_inventory import atomic_write, duplicate_values, sha256_file
 
 READY_STATUS = "ok"
@@ -114,6 +114,18 @@ class ChromosomeBesd:
     def kept_probes(self) -> list[str]:
         return [probe for probe, kept in zip(self.probes, self.kept) if kept]
 
+    @property
+    def counts(self) -> dict[str, int]:
+        return {"probes": len(self.probes), "snps": self.n_snps, "associations": len(self.values) // 2}
+
+
+def _joined_counts(parts: Sequence[ChromosomeBesd]) -> dict[str, int]:
+    return {
+        "probes": sum(len(part.kept_probes) for part in parts),
+        "snps": sum(part.n_snps for part in parts),
+        "associations": sum(part.counts["associations"] for part in parts),
+    }
+
 
 def _lines(path: Path) -> list[str]:
     """The data lines: not the blank and comment lines opengwasdb's reader skips."""
@@ -175,6 +187,8 @@ def acquire(source_prefixes: Sequence[Path], out_prefix: Path, out: Path, *, sou
     parts = [ChromosomeBesd.open(Path(prefix)) for prefix in source_prefixes]
     try:
         _write(parts, out_prefix, out, source_url)
+    except FileExistsError:  # another run is writing here: its files, not this one's
+        raise
     except BaseException:
         for path in outputs:  # none existed, so each is this run's
             path.unlink(missing_ok=True)
@@ -215,10 +229,10 @@ def _write_pass_lineage(
         "readiness_counts": {READY_STATUS: n_rows},
         "written_by": tool,
         "joined_from": [
-            {"prefix": str(part.prefix), "members": dict(original), "counts": file_set_counts(part.prefix)}
+            {"prefix": str(part.prefix), "members": dict(original), "counts": part.counts}
             for part, original in zip(parts, originals)
         ],
-        "joined": {"prefix": str(out_prefix), "members": dict(members), "counts": file_set_counts(out_prefix)},
+        "joined": {"prefix": str(out_prefix), "members": dict(members), "counts": _joined_counts(parts)},
         "probes_without_associations": [
             probe for part in parts for probe, kept in zip(part.probes, part.kept) if not kept
         ],
