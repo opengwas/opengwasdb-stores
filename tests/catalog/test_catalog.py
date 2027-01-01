@@ -2075,24 +2075,39 @@ class CorrectionsTest(TempDirCase):
             ("A1", "linear_0_1"), ("A2", "reverse_effects correct_sd undo_estimate"), ("A3", None)])
 
     def test_a_malformed_record_of_corrections_refuses_the_store(self) -> None:
-        for entries, fault in (("none", "not a list"), ([{"rescaled": [{"analysis_id": "A1"}]}], "without an analysis_id")):
+        for entries, fault in (("none", "not a list"), ([{"rescaled": [{"analysis_id": "A1"}]}], "without an analysis_id"),
+                               ([{"rescaled": 7}], "not a list"), ([{"rescaled": False}], "not a list")):
             write_bundle(self.registry, "OGS-00001")
+            write_bundle(self.registry, "OGS-00002")
             self.corrections(entries)
             self.build()
-            (row,) = query(self.root, "SELECT decision, reason FROM selection")
-            self.assertEqual(row[0], "refused")
-            self.assertIn(fault, row[1])
+            bad, good = query(self.root, "SELECT decision, reason FROM selection ORDER BY store_id")
+            self.assertEqual((bad[0], good[0]), ("refused", "listed"))
+            self.assertIn(fault, bad[1])
+
+    def test_a_row_an_increment_published_after_a_correction_is_its_own(self) -> None:
+        write_bundle(self.registry, "OGS-00001", rows=[analysis_row("kept"), analysis_row("replaced")])
+        entries = [{"release_id": r, "rescaled": [{"analysis_id": a, "basis": basis} for a in ("kept", "replaced")]}
+                   for r, basis in (("R2", "divide_sd"), ("R4", "labels_only"))]
+        self.corrections(entries)
+        # R2 was published before the Store's one increment, R4 after it.
+        with mock.patch("ogstores.increment.correction_placements", return_value=([], list(zip(entries, (0, 1))))), \
+                mock.patch("ogstores.increment.row_publications", return_value={"replaced": 1}):
+            self.build()
+        self.assertEqual(
+            query(self.root, "SELECT analysis_id, corrections, effect_scale_note FROM listed_analyses ORDER BY id"),
+            [("kept", "divide_sd labels_only", "per SD, estimated from the study's SEs"), ("replaced", "labels_only", None)])
 
     def test_a_source_on_grch37_is_named_whoever_lifted_it(self) -> None:
         write_bundle(self.registry, "OGS-00001", rows=[
             analysis_row("A1", source_genome_build="GRCh37"), analysis_row("A2", source_genome_build="GRCh38"),
-            analysis_row("A3", source_genome_build="GRCh38")])
+            analysis_row("A3", source_genome_build="GRCh38"), analysis_row("A4", source_genome_build="hg19")])
         header = "\t".join(release_bundle.SOURCE_LIFTS_COLUMNS)
         sums = ["0" * 64, "a" * 64, "1" * 64, "2" * 64, "3" * 64]
         self.sidecar("source_lifts.tsv", header, "\t".join(["A3", *sums, "converter 1", "10", "0", "{}", "4" * 64]))
         self.build()
         self.assertEqual(query(self.root, "SELECT analysis_id, lifted_from FROM analyses ORDER BY id"),
-                         [("A1", "GRCh37"), ("A2", None), ("A3", "GRCh37")])
+                         [("A1", "GRCh37"), ("A2", None), ("A3", "GRCh37"), ("A4", "GRCh37")])
 
     def test_the_checks_are_the_built_stores(self) -> None:
         columns = ("eaf_orientation", "effect_consistency", "effect_consistency_reason", "completion_median_pearson_r")
@@ -2108,10 +2123,15 @@ class CorrectionsTest(TempDirCase):
         out = [analysis_row(a, exclude_from_build="true") for a in ("X1", "X2", "X3")]
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), *out])
         write_bundle(self.registry, "OGS-00002")
-        self.sidecar("exclusions.tsv", "analysis_id\treason", "X1\torientation_failure", "X2\tmis_scaled_z", "X3\tmis_scaled_z")
+        self.sidecar("exclusions.tsv", "analysis_id\treason", "X1\torientation_failure", "X2\tmis_scaled_z", "X3\tmis_scaled_z",
+                     "A1\torientation_failure")  # since admitted
         self.build()
         self.assertEqual(query(self.root, "SELECT * FROM exclusions ORDER BY reason"),
                          [("OGS-00001", "mis_scaled_z", 2), ("OGS-00001", "orientation_failure", 1)])
+        self.sidecar("exclusions.tsv", "analysis_id\treason", "X1\tmis_scaled_z", "X1\tmis_scaled_z")
+        self.build()
+        self.assertEqual(query(self.root, "SELECT store_id, decision FROM selection ORDER BY store_id"),
+                         [("OGS-00001", "refused"), ("OGS-00002", "listed")])
 
 
 class HitCountTest(TempDirCase):

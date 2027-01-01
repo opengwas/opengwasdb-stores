@@ -12,7 +12,7 @@ import csv
 import io
 import json
 import re
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from functools import cache
@@ -176,7 +176,7 @@ def _admit(
     observed = _mapping((bundle.validation or {}).get("observed"))
     expected = observed.get("n_analyses")
     table = opengwasdb_analyses.read_analyses(bundle.analyses_path)
-    admitted, _ = release_bundle.partition_membership(table)
+    admitted, left_out = release_bundle.partition_membership(table)
     if isinstance(expected, bool) or not isinstance(expected, int):
         return Decision(store_id, REFUSED, "Validation Record has no integer observed.n_analyses")
     if len(admitted) != expected:
@@ -195,10 +195,8 @@ def _admit(
     try:
         store = _store_row(bundle, observed, completion_panel(snapshot, _registered_release_id(bundle)))
         store_analyses = _parse_store_analyses(snapshot, _registered_release_id(bundle))
-        notes = effect_scale_notes(bundle)
-        corrected = corrections.of_bundle(bundle)
-        lifted = corrections.lifted(bundle)
-        exclusions = corrections.excluded(bundle) if decision == LISTED else {}
+        record = corrections.read(bundle)
+        exclusions = corrections.excluded(bundle, left_out) if decision == LISTED else {}
     except ValueError as exc:
         return Decision(store_id, REFUSED, str(exc))
     descriptions = descriptions or reviewed.Descriptions()
@@ -211,9 +209,10 @@ def _admit(
     years.check(store_id, {_text(row, "analysis_id") or "" for row in admitted})
     shares = (estimates or estimated.Estimates()).of_bundle(store_id, bundle.analyses_path.parent, {
         _text(row, "analysis_id") or "": _text(row, "assigned_ancestry") for row in admitted})
+    notes, corrected = effect_scale_notes(record), record.codes()
     rows = (
         _analysis_row(bundle, row, decision == LISTED, store_analyses.get((row.get("analysis_id") or "").strip(), {}),
-                      notes, corrected, lifted, tables or NO_LICENCE_TABLES, descriptions, years, shares)
+                      record, notes, corrected, tables or NO_LICENCE_TABLES, descriptions, years, shares)
         for row in admitted
     )
     return Decision(store_id, decision, reason, store=store, analyses=rows, exclusions=exclusions)
@@ -407,21 +406,16 @@ def trait_class(context: str | None, tissue: str | None, trait_chr: str | None) 
     return "molecular" if any(value is not None for value in (context, tissue, trait_chr)) else "phenotype"
 
 
-def effect_scale_notes(bundle: release_bundle.Bundle) -> dict[str, str]:
-    """What each Analysis's stored scale means, by id, where the Validation Record's effect-scale
-    corrections say more than its code: the latest correction of an Analysis that divided it by the SD
-    its own SEs imply (`divide_sd`) makes it `bundle.DIVIDE_SD_WORDS`, never the trait's
-    own SD (#643). An Analysis read from a copy that `z_to_beta` repaired is
-    `bundle.Z_TO_BETA_WORDS`, from the bundle's record of its repaired copies, which holds the rows as
-    they stand. Read from those records, never from the cells, which a Store with a source SD of the
-    same method would share."""
-    repairs = bundle.root / release_bundle.SOURCE_REPAIRS_SIDECAR
-    notes = (dict.fromkeys(release_bundle.z_to_beta_ids(*release_bundle.read_sidecar_rows(repairs)),
-                           release_bundle.Z_TO_BETA_WORDS) if repairs.is_file() else {})
+def effect_scale_notes(record: corrections.Record) -> dict[str, str]:
+    """What each Analysis's stored scale means, by id, where its bundle's record of corrections says more than its
+    code: the latest correction of an Analysis that divided it by the SD its own SEs imply (`divide_sd`) makes it
+    `bundle.DIVIDE_SD_WORDS`, never the trait's own SD (#643). An Analysis read from a copy that `z_to_beta` repaired
+    is `bundle.Z_TO_BETA_WORDS`. Never read from the cells, which a Store with a source SD of the same method would
+    share."""
     # Neither of the two left out moves the scale: one corrects a recorded N, the other says what the effect is.
-    latest = {aid: basis for aid, basis in corrections.rescaled(bundle) if basis not in ("sample_size_only", "labels_only")}
+    latest = {aid: basis for aid, basis in record.rescaled if basis not in ("sample_size_only", "labels_only")}
     return {**{aid: release_bundle.DIVIDE_SD_WORDS for aid, basis in latest.items() if basis == "divide_sd"},
-            **notes}
+            **{aid: release_bundle.Z_TO_BETA_WORDS for aid, repair in record.repairs.items() if repair == "z_to_beta"}}
 
 
 def _analysis_row(
@@ -429,9 +423,9 @@ def _analysis_row(
     row: Mapping[str, str],
     listed: bool,
     store_measurements: Mapping[str, Any],
+    record: corrections.Record,
     notes: Mapping[str, str],
     corrected: Mapping[str, str],
-    lifted: Collection[str],
     tables: licences.Tables,
     descriptions: reviewed.Descriptions,
     years: dated.Years,
@@ -469,7 +463,7 @@ def _analysis_row(
         trait_class=trait_class(values["context"], values["tissue"], values["trait_chr"]),
         effect_scale_note=notes.get(analysis_id),
         corrections=corrected.get(analysis_id),
-        lifted_from=corrections.source_build(row, analysis_id in lifted),
+        lifted_from=record.lifted_from(row),
         year=year,
         year_kind=year_kind,
         # Filled in from the Store's silhouettes file, when there is one (`database._write_silhouettes`).
