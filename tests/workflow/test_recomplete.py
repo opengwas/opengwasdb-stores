@@ -30,6 +30,7 @@ Run from the repository root:
 from __future__ import annotations
 
 import contextlib
+import csv
 import io
 import json
 import os
@@ -573,83 +574,6 @@ class FromSourceTest(RecompleteCase):
         self.assertNotEqual(
             amendment.published_store_changes(self.recipe("new-panel", revision=2), self.artifacts), [])
 
-    def stop_build(self, how: str) -> dict[str, tuple[int, bytes]]:
-        """A run whose build stops `how` the fake engine is told, and what it leaves in the private root."""
-        calls = len(self.calls())
-        with self.assertRaises(run.StepExecutionError):
-            self.go(env={"FAKE_STOP_BUILD": how})
-        self.assertEqual(len(self.calls()), calls + 1)
-        return tree(self.private)
-
-    def test_a_stopped_build_continues_from_its_checkpoint(self) -> None:
-        self.b = self.recipe("new-panel", revision=2, checkpoint=True)
-        before = self.published()
-        checkpoint = paths.completion_checkpoint_path(STORE_ID, root=self.private)
-        saved = str((checkpoint / "spill").relative_to(self.private))
-        killed = self.stop_build("killed")
-        self.assertIn(saved, killed)
-        self.assertFalse((checkpoint / "staged").exists(), "a killed build leaves its release outside")
-
-        self.go(dry_run=True)
-        self.assertIn(f"build (continues from {checkpoint})", self.out)
-        self.assertEqual(tree(self.private), killed, "a dry run moves nothing")
-
-        for how in ("failed", "killed"):
-            self.assertEqual(self.stop_build(how)[saved], killed[saved], how)
-            self.assertIn("continuing", self.out)
-        self.assertEqual(self.published(), before)
-        self.go()
-
-        ran = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
-        builds = [argv for argv in ran if argv[0] == "build-hybrid" and "--help" not in argv]
-        self.assertEqual(["--resume" in argv for argv in builds], [False, True, True, True])
-        self.assertEqual(self.info(self.live)["release_id"], NEW)
-        self.assertEqual(self.record("build")["argv"][-1], "--resume")
-        self.assertNotIn("--resume", self.record("build")["planned_argv"])
-        self.assertIsNone(self.go())
-        self.assertIn("nothing to do", self.out)
-
-    def test_what_a_stopped_build_saved_is_deleted_only_when_asked(self) -> None:
-        self.b = self.recipe("new-panel", revision=2, checkpoint=True)
-        killed = self.stop_build("killed")
-        beside = paths.partial_store_path(STORE_ID, root=self.private).parent
-
-        def refused(*phrases: str) -> None:
-            held = tree(self.private)
-            self.assert_refused(*phrases, written=True)
-            self.assertEqual(tree(self.private), held)
-
-        self.b = self.recipe("old-panel", revision=2, checkpoint=True)
-        refused("another steps")
-        self.b = self.recipe("new-panel", revision=2, checkpoint=True)
-        another = replace(engine.identify(), commit="f" * 40)
-        with mock.patch.object(engine, "identify", return_value=another), \
-                mock.patch.object(recomplete.runtime, "verify_runtime_for_releases"), \
-                mock.patch.object(release_identity, "require_reviewed_producer"):
-            refused("another opengwasdb_rev")
-        second = beside / ".store.opengwasdb.partial.tmp.second"
-        (second / "dense").mkdir(parents=True)
-        refused("2 beside it", "--start-afresh")
-        (second / "dense").rmdir()
-        self.assertEqual(tree(self.private), killed)
-        # A file the checkpoint was made from changed: the engine refuses it, and it is kept.
-        os.utime(paths.build_manifest_path(STORE_ID, root=self.private), ns=(1, 1))
-        with self.assertRaises(run.StepExecutionError) as raised:
-            self.go()
-        self.assertIn("is kept", str(raised.exception))
-        self.assertIn("a parameter or input changed", str(raised.exception))
-        self.assertTrue((paths.completion_checkpoint_path(STORE_ID, root=self.private) / "spill").is_file())
-
-        self.go(start_afresh=True)
-        self.assertEqual(self.info(self.live)["release_id"], NEW)
-        self.assertNotIn("--resume", self.record("build")["argv"])
-
-    def test_a_finished_build_no_record_names_is_kept(self) -> None:
-        self.b = self.recipe("new-panel", revision=2, checkpoint=True)
-        left = self.stop_build("unrecorded")
-        self.assert_refused("no successful record", "--start-afresh", written=True)
-        self.assertEqual(tree(self.private), left)
-
     def test_a_build_that_saved_nothing_starts_again_and_a_stopped_completion_resumes(self) -> None:
         before = self.published()
         with self.assertRaises(run.StepExecutionError):
@@ -828,6 +752,148 @@ class FromSourceTest(RecompleteCase):
         with self.assertRaises(run.StepExecutionError):
             super().go(env={"FAKE_INTERRUPT": "complete-hybrid"})
         self.assert_refused("another steps", written=True)
+
+
+class StoppedBuildTest(RecompleteCase):
+    """A build from source stopped part-way, over what it saved (opengwas/opengwasdb#367)."""
+
+    LAYOUT = "hybrid"
+
+    def recipe(self, *args: Any, **options: Any) -> bundle.Bundle:
+        """The shared recipe over a study file that exists."""
+        self.source = self.td / "a1.vcf.gz"
+        if not self.source.exists():
+            self.source.write_bytes(b"study")
+        rows = super().recipe(*args, **options).analyses_path
+        rows.write_text(rows.read_text(encoding="utf-8").replace("/x/a1.vcf.gz", str(self.source)), encoding="utf-8")
+        return bundle.load(STORE_ID, registry_root=self.registry)
+
+    def go(self, **options: Any) -> dict[str, Any] | None:
+        return super().go(from_source=True, **options)
+
+    def stop_build(self, how: str) -> dict[str, tuple[int, bytes]]:
+        """A run whose build stops `how` the fake engine is told, and what it leaves in the private root."""
+        calls = len(self.calls())
+        with self.assertRaises(run.StepExecutionError):
+            self.go(env={"FAKE_STOP_BUILD": how})
+        self.assertEqual(len(self.calls()), calls + 1)
+        return tree(self.private)
+
+    def test_a_stopped_build_continues_from_its_checkpoint(self) -> None:
+        self.b = self.recipe("new-panel", revision=2, checkpoint=True)
+        before = self.published()
+        checkpoint = paths.completion_checkpoint_path(STORE_ID, root=self.private)
+        saved = str((checkpoint / "spill").relative_to(self.private))
+        killed = self.stop_build("killed")
+        self.assertIn(saved, killed)
+        self.assertFalse((checkpoint / "staged").exists(), "a killed build leaves its release outside")
+
+        self.go(dry_run=True)
+        self.assertIn(f"build (continues from {checkpoint})", self.out)
+        self.assertEqual(tree(self.private), killed, "a dry run moves nothing")
+
+        for how in ("failed", "killed"):
+            self.assertEqual(self.stop_build(how)[saved], killed[saved], how)
+            self.assertIn("continuing", self.out)
+        self.assertEqual(self.published(), before)
+        self.go()
+
+        ran = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
+        builds = [argv for argv in ran if argv[0] == "build-hybrid" and "--help" not in argv]
+        self.assertEqual(["--resume" in argv for argv in builds], [False, True, True, True])
+        self.assertEqual(self.info(self.live)["release_id"], NEW)
+        self.assertEqual(self.record("build")["argv"][-1], "--resume")
+        self.assertNotIn("--resume", self.record("build")["planned_argv"])
+        self.assertIsNone(self.go())
+        self.assertIn("nothing to do", self.out)
+
+    def test_what_a_stopped_build_saved_is_deleted_only_when_asked(self) -> None:
+        self.b = self.recipe("new-panel", revision=2, checkpoint=True)
+        killed = self.stop_build("killed")
+        beside = paths.partial_store_path(STORE_ID, root=self.private).parent
+
+        def refused(*phrases: str) -> None:
+            held = tree(self.private)
+            self.assert_refused(*phrases, written=True)
+            self.assertEqual(tree(self.private), held)
+
+        self.b = self.recipe("old-panel", revision=2, checkpoint=True)
+        refused("another steps")
+        self.b = self.recipe("new-panel", revision=2, checkpoint=True)
+        another = replace(engine.identify(), commit="f" * 40)
+        with mock.patch.object(engine, "identify", return_value=another), \
+                mock.patch.object(recomplete.runtime, "verify_runtime_for_releases"), \
+                mock.patch.object(release_identity, "require_reviewed_producer"):
+            refused("another opengwasdb_rev")
+        second = beside / ".store.opengwasdb.partial.tmp.second"
+        (second / "dense").mkdir(parents=True)
+        refused("2 beside it", "--start-afresh")
+        (second / "dense").rmdir()
+        self.assertEqual(tree(self.private), killed)
+        # A file the checkpoint was made from changed: the engine refuses it, and it is kept.
+        os.utime(paths.build_manifest_path(STORE_ID, root=self.private), ns=(1, 1))
+        with self.assertRaises(run.StepExecutionError) as raised:
+            self.go()
+        self.assertIn("is kept", str(raised.exception))
+        self.assertIn("a parameter or input changed", str(raised.exception))
+        self.assertTrue((paths.completion_checkpoint_path(STORE_ID, root=self.private) / "spill").is_file())
+
+        self.go(start_afresh=True)
+        self.assertEqual(self.info(self.live)["release_id"], NEW)
+        self.assertNotIn("--resume", self.record("build")["argv"])
+
+    def test_a_saved_build_is_not_continued_over_changed_study_files_or_unwritten_bands(self) -> None:
+        self.b = self.recipe("new-panel", revision=2, checkpoint=True)
+        killed = self.stop_build("killed")
+        manifest_p = paths.build_manifest_path(STORE_ID, root=self.private)
+        with open(manifest_p, encoding="utf-8", newline="") as handle:
+            (source,) = [Path(row["source_file"]) for row in csv.DictReader(handle, delimiter="\t")]
+        self.assertEqual(source, self.source)
+        marker = paths.completion_checkpoint_path(STORE_ID, root=self.private) / recomplete.BANDS_WRITTEN
+        marker.write_text("dense_bands")
+        stat = self.td / "stat"
+        stat.write_text(f"cpu 1\nbtime {int(marker.stat().st_mtime) + 60}\n")
+        with mock.patch.object(recomplete, "PROC_STAT", stat):
+            self.assert_refused("restarted within", written=True)
+        marker.unlink()
+        # Another file under the same name, older than the one the build read.
+        other = self.td / "other"
+        other.write_bytes(b"other")
+        os.utime(other, (1, 1))
+        other.replace(source)
+        self.assert_refused("study files have changed", str(source), written=True)
+        self.assertEqual(tree(self.private), killed)
+
+    def test_an_open_attempt_outlives_its_recipe_and_a_dry_run_says_if_it_would_continue(self) -> None:
+        self.b = self.recipe("new-panel", revision=2)
+        self.go()
+        self.b = self.recipe("old-panel", revision=3, checkpoint=True)
+        (self.live / "info.json").write_text(json.dumps(
+            {**self.info(self.live), "format_version": "0.4.0", "completion_state": "reference_completed"}))
+        killed = self.stop_build("killed")
+
+        self.b = self.recipe("new-panel", revision=2)
+        self.assertIsNone(self.go())
+        self.assertIn("is kept", self.out)
+        self.assertEqual(tree(self.private), killed)
+
+        self.b = self.recipe("new-panel", revision=3, checkpoint=True)
+        self.assert_refused("another steps", written=True, dry_run=True)
+        self.go(dry_run=True, start_afresh=True)
+        self.assertNotIn("continues", self.out)
+        self.assertEqual(tree(self.private), killed)
+
+    def test_a_run_stopped_as_it_made_the_private_root_starts_again(self) -> None:
+        self.b = self.recipe("new-panel", revision=2)
+        self.private.mkdir(parents=True)
+        self.go()
+        self.assertEqual(self.info(self.live)["release_id"], NEW)
+
+    def test_a_finished_build_no_record_names_is_kept(self) -> None:
+        self.b = self.recipe("new-panel", revision=2, checkpoint=True)
+        left = self.stop_build("unrecorded")
+        self.assert_refused("no successful record", "--start-afresh", written=True)
+        self.assertEqual(tree(self.private), left)
 
 
 class HybridTest(DenseTest):

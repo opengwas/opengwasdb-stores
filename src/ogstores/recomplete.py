@@ -46,6 +46,7 @@ What an attempt saved is deleted only by `--start-afresh`.
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import shutil
@@ -102,6 +103,11 @@ REBUILT_BLOCKS: tuple[str, ...] = ("increments", "correction")
 BUILT_IN_CORRECTION: str = "corrections/built-in.json"
 #: Where `build-hybrid` keeps the release it was writing, inside its checkpoint (opengwasdb #227).
 ENGINE_STAGED: str = "staged"
+#: Its marker that the Dense bands are all written, there too.
+BANDS_WRITTEN: str = "dense_bands.done"
+#: How soon a restart after that marker leaves the bands in doubt: far beyond the kernel's own write-back.
+UNWRITTEN_SECONDS: int = 600
+PROC_STAT: Path = Path("/proc/stat")
 #: The completed Store as an in-place step received it, kept beside it until the step succeeds.
 RECEIVED_PREFIX: str = ".received-by-"
 COPYING_SUFFIX: str = ".copying"
@@ -334,18 +340,36 @@ def _open_attempt(w: _Work, *, start_afresh: bool) -> None:
     """Record what this attempt starts from, or hold an earlier one to it."""
     if start_afresh and w.private.exists():
         shutil.rmtree(w.private)
-    state_p = w.private / STATE
-    if w.private.exists():
-        started = run.read_record(state_p)
-        if started != w.state():
-            differs = [key for key, value in w.state().items() if (started or {}).get(key) != value]
-            raise RecompletionRefused(
-                f"{w.private} holds an attempt started from another {', '.join(differs)}. "
-                "One attempt is one plan, engine and source release: `--start-afresh` discards it")
-        _refuse_changed_rows(w)
+    if _has_attempt(w.private):
+        _refuse_another_attempt(w)
         return
-    w.private.mkdir(parents=True)
-    run.write_record_atomically(w.state(), state_p)
+    w.private.mkdir(parents=True, exist_ok=True)
+    run.write_record_atomically(w.state(), w.private / STATE)
+
+
+def _has_attempt(private: Path) -> bool:
+    """Whether an attempt is open; a run stopped as it made the private root leaves it empty."""
+    return private.exists() and any(private.iterdir())
+
+
+def _refuse_another_attempt(w: _Work) -> None:
+    """Refuse an open attempt that is not of this plan, engine and source release."""
+    started = run.read_record(w.private / STATE)
+    if started != w.state():
+        differs = [key for key, value in w.state().items() if (started or {}).get(key) != value]
+        raise RecompletionRefused(
+            f"{w.private} holds an attempt started from another {', '.join(differs)}. "
+            "One attempt is one plan, engine and source release: `--start-afresh` discards it")
+    _refuse_changed_rows(w)
+
+
+def _remove_published_attempt(private: Path, release_id: str) -> None:
+    """Remove the private root a publication of `release_id` left; an attempt at another release stays."""
+    started = run.read_record(private / STATE) if _has_attempt(private) else None
+    if started is not None and not any(release_id in argv for _name, argv in started["steps"]):
+        print(f"recomplete: {private} holds an open attempt at another release, and is kept")
+        return
+    shutil.rmtree(private, ignore_errors=True)
 
 
 def _refuse_changed_rows(w: _Work) -> None:
@@ -370,7 +394,43 @@ def _saved_build(w: _Work) -> Path | None:
             f"{partial} is a Store its build finished, and no successful record of that build exists: the run was "
             "stopped before writing it. Nothing was run or deleted; `--start-afresh` discards it and builds again")
     checkpoint = paths.checkpoint_beside(partial)
-    return checkpoint if checkpoint.is_dir() else None
+    if not checkpoint.is_dir():
+        return None
+    _refuse_changed_study_files(w, checkpoint)
+    _refuse_unwritten_bands(checkpoint)
+    return checkpoint
+
+
+def _refuse_changed_study_files(w: _Work, checkpoint: Path) -> None:
+    """Refuse a checkpoint whose study files changed since the attempt began.
+
+    The engine holds a checkpoint to its build manifest and references, never to the files the manifest
+    names, which a resumed build may not read again. The change time shows a file replaced by an older one too.
+    """
+    began = (w.private / STATE).stat().st_mtime_ns
+    with open(paths.build_manifest_path(w.store_id, root=w.private), encoding="utf-8", newline="") as handle:
+        files = sorted({Path(row["source_file"]) for row in csv.DictReader(handle, delimiter="\t")})
+    changed = [str(path) for path in files if not path.exists() or path.stat().st_ctime_ns > began]
+    if changed:
+        raise RecompletionRefused(
+            f"{len(changed)} of the {len(files)} study files have changed since the build that left {checkpoint} "
+            f"began, {changed[0]} the first. Nothing was run or deleted; `--start-afresh` builds from them as they are")
+
+
+def _refuse_unwritten_bands(checkpoint: Path) -> None:
+    """Refuse finished Dense bands that a lost host may not have written to its disk.
+
+    The engine checks the size of every other saved file, but not these, and a missing chunk reads as no
+    association. An orderly shutdown writes everything; a crash can lose what was written moments before.
+    """
+    finished = checkpoint / BANDS_WRITTEN
+    if not finished.exists():
+        return
+    booted = next(int(line.split()[1]) for line in PROC_STAT.read_text().splitlines() if line.startswith("btime "))
+    if 0 <= booted - finished.stat().st_mtime < UNWRITTEN_SECONDS:
+        raise RecompletionRefused(
+            f"the host restarted within {UNWRITTEN_SECONDS // 60} minutes of {checkpoint} recording its Dense bands, "
+            "so some may not have reached the disk. Nothing was run or deleted; `--start-afresh` builds again")
 
 
 def _keep_staged_release(checkpoint: Path, partial: Path) -> None:
@@ -779,13 +839,15 @@ def recomplete(
                     raise RecompletionRefused(
                         f"{b.analyses_path} has changed since {bundle.registered_release_id(b)} was built from it: "
                         f"another rebuild declares the next `{release_identity.REVISION_KEY}`")
-            shutil.rmtree(private, ignore_errors=True)
+            _remove_published_attempt(private, str(bundle.registered_release_id(b)))
         print(f"recomplete: {store_id}'s published release is already the one its recipe plans; nothing to do")
         return None
     w = _prepare(b, root, registry, lock, from_source)
     if dry_run:
+        if _has_attempt(w.private) and not start_afresh:
+            _refuse_another_attempt(w)
         for step in w.steps:
-            print(f"  {step.name}{_progress(w, step)}: {' '.join(step.argv)}")
+            print(f"  {step.name}{'' if start_afresh else _progress(w, step)}: {' '.join(step.argv)}")
         print(f"  {REGISTER_STEPS[COMPLETION_PHASE]}: publish it in place of {w.live['release_id']}, archived under "
               f"{paths.replaced_dir(store_id, '<UTC>', root=root)}")
         return None
