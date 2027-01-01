@@ -204,9 +204,11 @@ class PlainSsfToGrch38(unittest.TestCase):
         alleles = (alt, ref) if turned else (ref, alt)
         return ("1", index + 1, *alleles, "0.5", "0.1", "0.0300", p, name, "500")
 
-    def convert(self, rows: list[tuple], columns: str = "", *, max_lost: float = 1.0, ending: str = "\n") -> dict:
+    def convert(self, rows: list[tuple], columns: str = "", *, max_lost: float = 1.0, ending: str = "\n",
+                max_coded: float = 0.0) -> dict:
         path = _ssf(self.tmp / "study.tsv.gz", rows, columns, ending)
-        self.record = converter.convert(path, self.out, self.references, TOOLS, max_lost=max_lost)
+        self.record = converter.convert(path, self.out, self.references, TOOLS, max_lost=max_lost,
+                                        max_coded=max_coded)
         self.rows = {row["rsid"]: row for row in _read(self.out / "study.h.tsv.gz")}
         return self.record
 
@@ -248,6 +250,22 @@ class PlainSsfToGrch38(unittest.TestCase):
             "1", 31, wrong, _other(self.source[30], wrong), "0.5", "0.1", "0.1", "0.01", "rs2", "500")])
         self.assertEqual(record["lost_by_reason"], {converter.NEITHER_SOURCE_REFERENCE: 1})
         self.assertEqual(record["rows_read"], record["rows_written"] + record["rows_lost"])
+
+    def test_coded_indels_are_lost_only_where_the_file_may_have_them(self) -> None:
+        rows = [self.row(10, "rs1"), ("1", 31, "R", "D", "0.5", "0.1", "0.1", "0.01", "rs2", "500"),
+                ("1", 41, "2", "1", "0.5", "0.1", "0.1", "0.01", "rs3", "500")]
+        with self.assertRaisesRegex(converter.ConversionError, "not sequences"):
+            self.convert(rows)
+        record = self.convert(rows, max_lost=0.0, max_coded=0.7)
+        self.assertEqual(record["lost_by_reason"], {converter.CODED_ALLELES: 2})
+        self.assertEqual(list(self.rows), ["rs1"])
+        with self.assertRaisesRegex(converter.ConversionError, "2 of 3 rows name their alleles by code"):
+            self.convert(rows, max_coded=0.5)
+
+    def test_an_allele_that_is_no_known_code_is_refused_even_there(self) -> None:
+        good = self.row(10, "rs1")
+        with self.assertRaisesRegex(converter.ConversionError, "not sequences"):
+            self.convert([good, (*good[:3], "<DEL>", *good[4:])], max_coded=1.0)
 
     def test_a_file_whose_other_allele_is_not_the_reference_is_refused(self) -> None:
         with self.assertRaisesRegex(converter.ConversionError, "effect allele is the GRCh37 reference on 1 of 2"):
