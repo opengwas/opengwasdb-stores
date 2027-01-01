@@ -155,6 +155,10 @@ def policy_record(policy: RegionPolicy, qc_panel: QcPanel, target: TargetSpan | 
         "suggestive_lead_min_distance_bp": policy.suggestive_lead_min_distance_bp,
         "qc_panel": {"resource_id": qc_panel.resource_id, "sha256": qc_panel.sha256},
     }
+    # Only when declared, so a policy without them records as it always has.
+    if policy.suggestive_flank_bp is not None:
+        record["suggestive_flank_bp"] = policy.suggestive_flank_bp
+        record["suggestive_min_maf"] = policy.suggestive_min_maf
     if policy.association_coverage == "cis_and_signals":
         record["cis_flank_bp"] = policy.cis_flank_bp
         if target is not None:

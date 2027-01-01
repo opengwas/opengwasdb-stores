@@ -311,6 +311,9 @@ class AcquisitionManifestTest(unittest.TestCase):
             (dict(SIGNALS_ONLY_POLICY, suggestive_p=2), "suggestive_p"),
             (dict(CIS_POLICY, target={"chromosome": "2", "start": 10}), "target"),
             (dict(SIGNALS_ONLY_POLICY, cis_flank_bp=1000000), "cis_flank_bp"),
+            (dict(SIGNALS_ONLY_POLICY, suggestive_flank_bp=1000000), "suggestive_min_maf"),
+            (dict(SIGNALS_ONLY_POLICY, suggestive_min_maf=0.01), "suggestive_flank_bp"),
+            (dict(SIGNALS_ONLY_POLICY, suggestive_flank_bp=1000000, suggestive_min_maf=0.6), "suggestive_min_maf"),
         ):
             with self.subTest(bad=fragment):
                 self.assertRefused([dict(FILTERED, region_policy=json.dumps(bad))], fragment, "A4")

@@ -21,6 +21,7 @@ import csv
 import gzip
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from manifest_generation import REPO_ROOT
@@ -28,6 +29,7 @@ from manifest_generation.region_filter import (
     ASSOCIATION_COVERAGES,
     QcPanel,
     Region,
+    RegionFilterError,
     RegionPolicy,
     TargetSpan,
     canonical_association_coverage,
@@ -68,7 +70,7 @@ def row(chromosome: str, position: int, p_value: str, rsid: str = "") -> str:
     return "\t".join((chromosome, str(position), "A", "G", "0.1", "0.02", "0.3", p_value, rsid, rsid))
 
 
-class RegionFilterTest(unittest.TestCase):
+class FilterCase(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
@@ -90,6 +92,8 @@ class RegionFilterTest(unittest.TestCase):
     def kept(self, lines) -> list[tuple[str, int]]:
         return [(line.split("\t")[0], int(line.split("\t")[1])) for line in lines]
 
+
+class RegionFilterTest(FilterCase):
     def test_the_cis_flank_keeps_every_row_within_the_flank_of_the_target(self) -> None:
         # Target chr2:3,000,000-3,050,000, flank 1 Mb: chr2:2,000,000-4,050,000, ends included.
         rows = [
@@ -276,6 +280,80 @@ class RegionFilterTest(unittest.TestCase):
         rows = [row("1", 100, "NA"), row("1", 100, ""), row("1", 100, "0.5")]
         summary, lines = self.run_filter(rows, panel=panel)
         self.assertEqual((summary.input_rows, lines), (1, [rows[2]]))
+
+
+class SuggestiveRangeTest(FilterCase):
+    """A policy that also keeps the flanks of common suggestive rows."""
+
+    POLICY = replace(SIGNALS_ONLY, suggestive_flank_bp=1_000_000, suggestive_min_maf=0.01)
+
+    def at(self, chromosome, position, p_value, frequency) -> str:
+        fields = row(chromosome, position, p_value).split("\t")
+        fields[HEADER.index("effect_allele_frequency")] = frequency
+        return "\t".join(fields)
+
+    def regions(self, summary):
+        return [(r.kind, r.chromosome, r.start, r.end, r.n_variants_retained) for r in summary.regions]
+
+    def test_common_suggestive_rows_keep_their_flanks_and_rare_ones_only_leads(self) -> None:
+        rows = [
+            self.at("1", 999_999, "0.5", "0.3"),       # one base outside the range
+            self.at("1", 1_000_000, "0.5", "0.3"),     # its first base
+            self.at("1", 2_000_000, "1e-6", "0.01"),   # common: exactly at the floor
+            self.at("1", 3_000_000, "0.5", "0.001"),   # its last base, whatever its own frequency
+            self.at("1", 3_000_001, "0.5", "0.3"),
+            self.at("2", 5_000_000, "1e-6", "0.0099"),  # rare: a lead, no flank
+            self.at("2", 5_000_500, "0.5", "0.3"),
+            self.at("3", 5_000_000, "1e-6", "0.995"),  # rare by its other allele
+            self.at("3", 5_000_500, "0.5", "0.3"),
+            self.at("4", 5_000_000, "1e-6", "NA"),     # unknown counts as rare
+            self.at("4", 5_000_500, "0.5", "0.3"),
+        ]
+        summary, lines = self.run_filter(rows, self.POLICY)
+        self.assertEqual(self.kept(lines), [
+            ("1", 1_000_000), ("1", 2_000_000), ("1", 3_000_000),
+            ("2", 5_000_000), ("3", 5_000_000), ("4", 5_000_000),
+        ])
+        self.assertEqual(self.regions(summary), [
+            ("suggestive_trans", "1", 1_000_000, 3_000_000, 3),
+            ("suggestive_trans", "2", 5_000_000, 5_000_000, 1),
+            ("suggestive_trans", "3", 5_000_000, 5_000_000, 1),
+            ("suggestive_trans", "4", 5_000_000, 5_000_000, 1),
+        ])
+        self.assertEqual((summary.suggestive_leads, summary.significant_trans_regions), (3, 0))
+
+    def test_a_suggestive_row_inside_a_significant_range_opens_nothing(self) -> None:
+        rows = [
+            self.at("1", 2_000_000, "1e-9", "0.001"),  # significant at any frequency
+            self.at("1", 2_900_000, "1e-6", "0.3"),
+            self.at("1", 3_500_000, "0.5", "0.3"),
+        ]
+        summary, lines = self.run_filter(rows, self.POLICY)
+        self.assertEqual(self.kept(lines), [("1", 2_000_000), ("1", 2_900_000)])
+        self.assertEqual(self.regions(summary), [("significant_trans", "1", 1_000_000, 3_000_000, 2)])
+
+    def test_a_row_in_overlapping_significant_and_suggestive_ranges_is_kept_once(self) -> None:
+        rows = [
+            self.at("1", 2_000_000, "1e-9", "0.3"),
+            self.at("1", 2_500_000, "0.5", "0.3"),     # in both ranges
+            self.at("1", 3_400_000, "1e-6", "0.3"),
+        ]
+        summary, lines = self.run_filter(rows, self.POLICY)
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(self.regions(summary), [
+            ("significant_trans", "1", 1_000_000, 3_000_000, 2),
+            ("suggestive_trans", "1", 2_400_000, 4_400_000, 2),
+        ])
+
+    def test_a_file_without_frequencies_is_refused(self) -> None:
+        source = self.tmp / "no-eaf.tsv"
+        drop = HEADER.index("effect_allele_frequency")
+        source.write_text("\n".join(
+            "\t".join(f for i, f in enumerate(line) if i != drop)
+            for line in (HEADER, row("1", 5, "0.5").split("\t"))
+        ) + "\n")
+        with self.assertRaisesRegex(RegionFilterError, "effect_allele_frequency"):
+            filter_file(source, self.tmp / "out.gz", self.POLICY, NO_PANEL)
 
 
 class AssociationCoverageVocabularyTest(unittest.TestCase):

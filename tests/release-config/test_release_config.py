@@ -307,6 +307,10 @@ class ReleaseConfigLoadingTests(unittest.TestCase):
         ))
         self.assertEqual(cis.region_policy.cis_flank_bp, 1_000_000)
         self.assertIsNone(self.load().region_policy)
+        ranged = self.load(lambda d: self.region_policy(d, suggestive_flank_bp=1000000, suggestive_min_maf=0.01))
+        self.assertEqual(
+            (ranged.region_policy.suggestive_flank_bp, ranged.region_policy.suggestive_min_maf), (1_000_000, 0.01)
+        )
 
     def test_a_region_policy_is_refused_unless_it_is_complete_and_consistent(self) -> None:
         self.assertRefused(lambda d: self.region_policy(d, association_coverage="cis"),
@@ -319,6 +323,10 @@ class ReleaseConfigLoadingTests(unittest.TestCase):
                            "significant_p", "suggestive_p")
         self.assertRefused(lambda d: self.region_policy(d, trans_flank_bp=-1), "trans_flank_bp")
         self.assertRefused(lambda d: self.region_policy(d, flank=1), "region_policy", "flank")
+        for half in ({"suggestive_flank_bp": 1000000}, {"suggestive_min_maf": 0.01}):
+            self.assertRefused(lambda d: self.region_policy(d, **half), "declared together")
+        self.assertRefused(lambda d: self.region_policy(d, suggestive_flank_bp=1000000, suggestive_min_maf=0.6),
+                           "suggestive_min_maf", "0.5")
 
         def without_panel(document):
             self.region_policy(document)

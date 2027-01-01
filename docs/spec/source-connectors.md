@@ -480,7 +480,11 @@ the strongest first, each kept only when every lead already kept on its
 chromosome is more than `suggestive_lead_min_distance_bp` away (equal p-values in
 file order); and every row at a QC-panel position, whatever its p-value, so
 Analysis Resolution can still measure ancestry and phenotype SD. A row with no
-position or p-value is dropped. Kept rows are the source's own lines, with its
+position or p-value is dropped. A policy that declares `suggestive_flank_bp` and
+`suggestive_min_maf` also keeps every row within that flank of a suggestive row
+outside the cis and significant regions whose minor allele frequency is at least
+the floor, and then picks leads only among the suggestive rows outside those
+ranges. Kept rows are the source's own lines, with its
 header: the filter selects and never reformats.
 
 Before a filtered file's row is recorded, its plan and counts go beside the
@@ -492,7 +496,7 @@ bind them:
   `region_kind`, `chromosome`, `start`, `end`, `source_genome_build`,
   `target_id`, `target_label`, `lead_variant_id`, `pvalue_threshold`,
   `n_variants_retained`, `region_policy_id`): the cis window and each merged
-  significant-trans range with the rows kept in it, each suggestive lead as a
+  significant-trans and suggestive range with the rows kept in it, each suggestive lead as a
   one-base region named by its `variant_id` (else `rsid`), and the QC-panel rows
   kept on each chromosome, first to last;
 - `<manifest-stem>.filter-summary.tsv`, one row per filtered file:
