@@ -1976,13 +1976,16 @@ def record_release_ids(bundle: Bundle, record: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
+#: The `validator.name` of a record `register` writes: the engine's verdict on a built Store.
+STORE_VALIDATOR_NAME = "opengwasdb validate"
 #: The measurements a generator writes as null for the Store it has not built.
 CANDIDATE_OBSERVED: frozenset[str] = frozenset({
     "format_version", "n_analyses", "n_variants", "n_associations", "store_bytes", "build_elapsed_s", "validate_status",
 })
 #: What only a record about a built Store carries at its top level.
 _BUILT_STORE_BLOCKS: tuple[str, ...] = (
-    "completion_state", "corrections", "increments", "post_additions", "recompletion", "replaced", "rewrite",
+    "completion_state", "correction", "effect_scale_corrections", "increments", "post_additions", "recompletion",
+    "replaced", "rewrite",
 )
 
 
@@ -1990,8 +1993,8 @@ def is_candidate_record(record: Mapping[str, Any]) -> bool:
     """Whether a Validation Record describes a candidate, before any Store was built.
 
     A candidate's `status` can be `passed` too: it is the verdict on the
-    evidence. Only the shape a generator emits counts: its module as the
-    `validator`, without a version, and every `CANDIDATE_OBSERVED`
+    evidence. Only the shape a generator emits counts: itself as the
+    `validator`, not the engine, without a version, and every `CANDIDATE_OBSERVED`
     measurement present and null, with nothing else measured. Its `acceptance`
     block, when it has one, names only the declared completion reference;
     `register` writes a dated one. A record that states anything about a Store
@@ -2004,7 +2007,7 @@ def is_candidate_record(record: Mapping[str, Any]) -> bool:
     if not set(acceptance) <= {"completion_reference"}:
         return False
     name = validator.get("name")
-    return (isinstance(name, str) and name.startswith("manifest_generation.") and validator.get("version") is None
+    return (isinstance(name, str) and name not in ("", STORE_VALIDATOR_NAME) and validator.get("version") is None
             and set(observed) == CANDIDATE_OBSERVED and all(v is None for v in observed.values())
             and not (isinstance(checks, Mapping) and "store" in checks)
             and not any(k in record for k in _BUILT_STORE_BLOCKS))
@@ -3123,6 +3126,7 @@ __all__ = [
     "ToleratedGap",
     "VALIDATED_RECORD_STATUSES",
     "CANDIDATE_OBSERVED",
+    "STORE_VALIDATOR_NAME",
     "is_candidate_record",
     "VALID_STATUSES",
     "build_refusal",
