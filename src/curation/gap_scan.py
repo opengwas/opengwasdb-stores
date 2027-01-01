@@ -143,7 +143,7 @@ def tsv_quoting(handle: TextIO, *columns: str) -> int:
     quoted = any(column.startswith('"') for column in header) or any(
         any(row[i].startswith('"') for i in at if i < len(row))
         # A quoted cell doubles the quotation marks inside it.
-        or any(cell.startswith('"') and '""' in cell[1:] for cell in row)
+        or any(re.fullmatch(r'"[^"]*(""[^"]*)+"', cell) for cell in row)
         for row in rows)
     handle.seek(0)
     return csv.QUOTE_MINIMAL if quoted else csv.QUOTE_NONE
