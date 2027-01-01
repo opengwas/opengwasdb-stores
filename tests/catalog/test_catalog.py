@@ -1937,9 +1937,9 @@ class SilhouetteTest(TempDirCase):
         write_bundle(self.registry, "OGS-00001", rows=[analysis_row("A1"), analysis_row("A2"), analysis_row("A3")])
         store = write_store_analyses(
             # Not in the order of `analysis_index`, which alone places a row.
-            self.root, "OGS-00001", [{"analysis_id": a, "analysis_index": i}
-                                     for i, a in ((2, "A3"), (0, "A1"), (1, "A2"))],
-            columns=("analysis_index",)).parent
+            self.root, "OGS-00001", [{"analysis_id": a, "analysis_index": i, "n_hits_5e4": n}
+                                     for i, a, n in ((2, "A3", 2), (0, "A1", 4), (1, "A2", 0))],
+            columns=("analysis_index", "n_hits_5e4")).parent
         (store / "manifest.json").write_text(json.dumps({
             "release_id": "OGS-00001", "primary_layout": "hybrid", "association_coverage": "gwas",
             "reference_assembly": "GRCh38", "format_version": "0.4.0", **manifest}), encoding="utf-8")
@@ -2038,6 +2038,10 @@ class SilhouetteTest(TempDirCase):
             self.tier(store, [0, 2, 2, 3], variants, z)
             code, said = self.make()
             self.assertEqual((code, "no Top Hits" in said), (1, True))
+        # And for a lost chunk of `analysis_offsets`.
+        self.tier(store, [0, 0, 0, 0], [0, 1, 5], [-4.0, 5.0, 30.0])
+        self.assertIn("n_hits_5e4", self.make()[1])
+        self.assertEqual(self.make("--store", str(self.root / "OGS-00001"))[0], 1)
         self.tier(store, [0, 2, 2, 3], [0, 1, 5], [-4.0, 5.0, 30.0])
         (store / "variant_position.npy").unlink()
         self.assertEqual(self.make()[0], 1)

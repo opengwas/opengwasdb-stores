@@ -66,8 +66,9 @@ def _components(store: Path, layout: str) -> Iterator[tuple[Path, np.ndarray | N
         yield dense_component_path(store), np.load(dense_to_shared_path(store))
 
 
-def strongest(store: Path, layout: str, n_analyses: int, workers: int) -> np.ndarray:
-    """The largest |z| of each Analysis's Top Hits in each slice, 0 with none."""
+def strongest(store: Path, layout: str, hits: np.ndarray, workers: int) -> np.ndarray:
+    """The largest |z| of each Analysis's Top Hits in each slice, 0 with none. `hits` is how many each has."""
+    n_analyses, unread = len(hits), hits.copy()
     bins = variant_bins(store)
     cut = z_critical(silhouettes.THRESHOLD) - 1e-4  # the tier holds z as float32
     found = np.zeros((n_analyses, OFF + 1), dtype=np.float32)
@@ -77,6 +78,7 @@ def strongest(store: Path, layout: str, n_analyses: int, workers: int) -> np.nda
         offsets = tier["analysis_offsets"][:].astype(np.int64)
         if len(offsets) != n_analyses + 1:
             raise CatalogError(f"{component}: its Top-Hit tier holds {len(offsets) - 1} Analyses, not {n_analyses}")
+        unread -= np.diff(offsets)
         # Bands of whole Analyses, so no two workers write one row.
         cuts = np.unique(np.searchsorted(offsets, np.arange(0, offsets[-1] + BAND_ROWS, BAND_ROWS)).clip(0, n_analyses))
 
@@ -99,6 +101,8 @@ def strongest(store: Path, layout: str, n_analyses: int, workers: int) -> np.nda
 
         with ThreadPoolExecutor(workers) as pool:
             list(pool.map(band, cuts[:-1].tolist(), cuts[1:].tolist()))
+    if unread.any():
+        raise CatalogError(f"{store}: its Top-Hit tiers do not hold the n_hits_5e4 of its analyses.tsv")
     return found[:, :OFF]
 
 
@@ -106,10 +110,10 @@ def _metadata(store: Path) -> tuple[bytes, bytes]:
     return (store / "manifest.json").read_bytes(), (store / "analyses.tsv").read_bytes()
 
 
-def analysis_ids(analyses: bytes) -> list[str]:
+def analysis_rows(analyses: bytes) -> list[dict[str, str]]:
     """The Store's Analyses by `analysis_index`, which its arrays are addressed by, whatever the file's order."""
     rows = csv.DictReader(io.StringIO(analyses.decode("utf-8"), newline=""), delimiter="\t")
-    by_index = {int(row["analysis_index"]): row["analysis_id"] for row in rows}
+    by_index = {int(row["analysis_index"]): row for row in rows}
     if sorted(by_index) != list(range(len(by_index))):
         raise CatalogError("its analyses.tsv does not number its Analyses 0, 1, 2 and so on")
     return [by_index[i] for i in range(len(by_index))]
@@ -122,13 +126,14 @@ def read_store(store: Path, metadata: tuple[bytes, bytes], workers: int) -> silh
         return None
     if manifest.get("reference_assembly") != silhouettes.ASSEMBLY:
         raise CatalogError(f"{store}: its assembly is {manifest.get('reference_assembly')}, not {silhouettes.ASSEMBLY}")
-    ids = analysis_ids(metadata[1])
-    z = strongest(store, manifest["primary_layout"], len(ids), workers)
+    rows = analysis_rows(metadata[1])
+    hits = np.array([int(row["n_hits_5e4"]) for row in rows], dtype=np.int64)
+    z = strongest(store, manifest["primary_layout"], hits, workers)
     log10_p = np.zeros(z.shape)
     log10_p[z > 0] = np.abs(log10_p_two_sided(z[z > 0]))
     if _metadata(store) != metadata:
         raise CatalogError(f"{store} was replaced while it was read; run this again")
-    return silhouettes.Silhouettes(ids, silhouettes.encode(log10_p))
+    return silhouettes.Silhouettes([row["analysis_id"] for row in rows], silhouettes.encode(log10_p))
 
 
 def _held(output: Path, store_id: str, metadata: tuple[bytes, bytes]) -> bool:
@@ -145,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--artifact-root", type=Path, default=None)
     parser.add_argument("--output-root", type=Path, default=None, help="write under this root instead")
     parser.add_argument("--store", action="append", help="only this Store (repeatable)")
-    parser.add_argument("--force", action="store_true", help="read again what is up to date")
+    parser.add_argument("--force", action="store_true", help="read again what is up to date: after a repair that changed a hit's z and no count")
     parser.add_argument("--stage", action="store_true", help="read and write a staged Artifact Root only")
     parser.add_argument("--workers", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args(argv)
@@ -155,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise paths.StageIsolationError("--stage requires --artifact-root and takes no --output-root")
             root, _ = paths.staged_roots(args.artifact_root, args.registry)
             publish.require_staged_catalog(root)
+            paths.require_no_serving_aliases([root / "catalog" / silhouettes.DIRNAME])
         elif paths.serving_paths_configured():
             raise paths.StageIsolationError("serving paths are set; pass --stage with explicit staged paths")
         else:
@@ -165,6 +171,10 @@ def main(argv: list[str] | None = None) -> int:
     output = args.output_root or root
     failed = 0
     for store_id in args.store or registered_store_ids(args.registry):
+        if not paths.is_valid_store_id(store_id):
+            print(f"{store_id!r} is not a Store id", file=sys.stderr)
+            failed += 1
+            continue
         store = paths.store_path(store_id, root=root)
         target = silhouettes.path_of(output, store_id)
         began = time.monotonic()
