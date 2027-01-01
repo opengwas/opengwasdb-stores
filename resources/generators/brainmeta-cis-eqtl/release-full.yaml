@@ -1,0 +1,137 @@
+# Release config for the BrainMeta v2 cis-eQTL Store: every gene of the brain cortex
+# meta-analysis of Qi et al. 2022 (2,443 people), 16,744 Analyses.
+#
+# The schema is docs/spec/release-config.md. README.md beside this file has the
+# commands that wrote the connectors and the indel-reference table.
+#
+# Embargoed: no redistribution terms have been found for these statistics. It becomes
+# public only when the terms allow it and the owner says so.
+
+release_config_version: 1
+
+label: brainmeta-cis-eqtl
+association_coverage: cis
+access_posture: embargoed
+description: >
+  The full BrainMeta v2 cis-eQTL catalogue: all 16,744 genes of the brain cortex
+  meta-analysis of Qi et al. 2022, 2,443 people of European ancestry, with ancestry
+  measured from the BESD source's own allele frequencies. A Ragged Observed-Only candidate.
+notes: >
+  Every probe of BrainMeta v2's 22 per-chromosome cis-eQTL BESD file sets, one Analysis
+  each, joined into one file set with no value, SNP or probe changed. The study is Qi et
+  al., Nature Genetics 2022 (PMID 35982161, DOI 10.1038/s41588-022-01154-4). Each
+  Analysis keeps the source's probe id, a versioned GENCODE gene, and is labelled with the
+  source's gene symbol. The source is on GRCh37; the Store is GRCh38, lifted by the engine.
+
+  The effect scale is SD units of expression, declared and not estimated: the paper tests
+  expression standardised by a rank-based inverse normal transformation within each dataset, then
+  meta-analyses ten datasets with MeCS. Over 800 sampled genes the phenotype SD implied by each gene's SEs at
+  N 2,443 has a median of 1.14, and the N they imply a median of 1,890: a gene or
+  variant missing from some datasets has fewer people behind it. sample_size is the
+  study's 2,443 unrelated people (2,865 samples), its maximum, and is not each
+  association's N, which the source does not give; none is stored or estimated.
+
+  The .esi allele frequency is stored per association, oriented to the effect allele and
+  checked once against the UK Biobank "United Kingdom" frequencies. A BESD file does not
+  say which allele of an indel is the reference, so the build is given an indel-reference
+  table (opengwasdb ADR 0129). It names 931,637 of the 1,082,106 indels (86%), by gnomAD EUR
+  membership and the LD panel's EUR frequency; an indel that evidence does not settle, or
+  that only the genome sequence would settle, is left out of the table and so of the Store.
+
+  Embargoed: no redistribution terms have been found.
+
+source_collection:
+  source_collection_id: brainmeta-cis-eqtl
+  connectors:
+    source_metadata_table: resources/generators/brainmeta-cis-eqtl/connectors/brainmeta-cis-eqtl.source-metadata.tsv
+    acquisition_manifest: resources/generators/brainmeta-cis-eqtl/connectors/brainmeta-cis-eqtl.acquisition-manifest.tsv
+  inventory:
+    snapshot_id: brainmeta-cis-eqtl-2027-01-01
+    directory: resources/inventories
+
+selection:
+  all: true
+  expect_rows: 16744
+
+build:
+  layout: ragged
+  completion_state: observed_only
+  command: build-ragged-besd
+  options:
+    source-build: hg19
+    store-esi-eaf: true
+    eaf-reference: /data/opengwasdb/reference/ancestry-mixture/ref_eaf.united-kingdom.hg38.tsv.gz
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+    indel-references: /data/opengwasdb/raw/brainmeta/cis-eqtl/full.indel-references.tsv.gz
+  post:
+    top_hits: false
+    overview: false
+
+defaults:
+  source_genome_build: GRCh37
+  sample_size_scope: analysis_level
+  by_study_design:
+    quantitative:
+      stored_effect_scale: sd
+      original_effect_scale: sd
+      original_sd_method: declared_standardised
+      sample_size_kind: total
+
+release_policy:
+  # Tested, never used to move an Analysis (ADR 0036).
+  selection_superpopulation: EUR
+
+reference_resources:
+  - resource_id: ukb-ancestry-mixture-hg38
+    kind: ancestry_mixture
+    ancestry: multi
+    super_populations: [AFR, AMR, EAS, EUR, MID, NAF, SAS]
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+    location_kind: external_file
+    fine_group_map: /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+  - resource_id: ukb-ancestry-mixture-hg38-uk-eaf
+    kind: reference_af
+    ancestry: EUR
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_eaf.united-kingdom.hg38.tsv.gz
+    location_kind: external_file
+  - resource_id: liftover-hg19-to-hg38
+    kind: liftover_chain
+    location: /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz
+    location_kind: external_file
+  - resource_id: canonical-trait-mapping-efo
+    kind: trait_ontology_mapping
+    location: resources/reference-resources/canonical-trait-mapping-efo
+    location_kind: tracked_directory
+    version: "3"
+
+ancestry_assignment:
+  reference_resource_id: ukb-ancestry-mixture-hg38
+  liftover_chain_resource_id: liftover-hg19-to-hg38
+  maf_floor: 0.01
+  extraction_panel: null
+  gates:
+    tau: 0.50
+    delta: 0.20
+    n_min: 5000
+    residual_max: 0.06
+
+effect_scale_validation:
+  maf_min: 0.01
+  maf_max: 0.5
+  dispersion_max: 0.5
+  reference_resources: []
+
+trait_ontology_mapping:
+  reference_resource_id: canonical-trait-mapping-efo
+
+runtime:
+  cores: 16
+  min_free_gb: 1
+
+output:
+  work_root: /data/opengwasdb/work/brainmeta-cis-eqtl

@@ -1,0 +1,354 @@
+acquisition_manifest: resources/generators/brainmeta-cis-eqtl/connectors/brainmeta-cis-eqtl.acquisition-manifest.tsv
+sha256: d447fa325b4d5d0ae0545896f910b4013221767ab725388fcbb8d07be0dba6bc
+rows: 16744
+readiness_counts:
+  ok: 16744
+written_by: manifest_generation.providers.besd.acquire sha256:720cfbc47c255a8941db26e2421ecb15fe7d5efecca619f8ffdff3fd51f34a5f
+joined_from:
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr1
+  members:
+    .besd:
+      bytes: 410236000
+      sha256: 83549e0a7abddf8c77e3984eb97fa351f9aab01a4e4226ead4717e49d619d721
+    .epi:
+      bytes: 68197
+      sha256: adc72d1b238416a2bc5292f53f2290d6da1a857606537145d2650d4ca3be23cd
+    .esi:
+      bytes: 35706491
+      sha256: 3814e7de2066115b845e410330da7036d661e910aaaec3112dd47475c06fe2f7
+  counts:
+    probes: 1641
+    snps: 920092
+    associations: 25638104
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr2
+  members:
+    .besd:
+      bytes: 296155872
+      sha256: 2bd7e6da6d1ae96bf0f57a76ecc9c4d3e1801b768f265318468838e02a5a98f3
+    .epi:
+      bytes: 49490
+      sha256: ebff51f3bdf68f0b2a067cf928b66580686731c641d358e4904b8d16417cbcb2
+    .esi:
+      bytes: 37654266
+      sha256: d7d7ee139da71258828cf11de2464649d5ab064c3723781166423b970b568dbb
+  counts:
+    probes: 1183
+    snps: 969586
+    associations: 18508554
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr3
+  members:
+    .besd:
+      bytes: 234499168
+      sha256: d956dacb52d61c89afa3aa4e290db6e25e06a0ddc7fa10dcced9e5312d669271
+    .epi:
+      bytes: 39232
+      sha256: 8261bfb46e5b1ee4fa07d61c310e279dbc9fb7fdb1edb0c4022b99c68244ac8e
+    .esi:
+      bytes: 30828111
+      sha256: 44b3bfe44a090aa5e43be6d8386b9b48d56fec16a3507999fc26d585dbda718e
+  counts:
+    probes: 942
+    snps: 800892
+    associations: 14655251
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr4
+  members:
+    .besd:
+      bytes: 200758352
+      sha256: d0074d4870716682e7c2d0184d5f46a97ffbfd3133301979d52799c9c263e10c
+    .epi:
+      bytes: 30263
+      sha256: 2b8d6e73aab1cec324b2c13cc65e58e6cf3f259086c093fd5af84499b1c3bcc3
+    .esi:
+      bytes: 32243374
+      sha256: d70ba0c6a63ba97612ddad8806f8b37fd66e4e3712524eed4b4c86ba72d9a830
+  counts:
+    probes: 729
+    snps: 835360
+    associations: 12546663
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr5
+  members:
+    .besd:
+      bytes: 206093216
+      sha256: 65d893f1e6f625152e93b161ed9966c6e08e5537823f5ff8598c89d19fcea38b
+    .epi:
+      bytes: 34817
+      sha256: f4dd39532380eefa7ed29d8ac1df96c7632de92c0bb27bed42fd4ba9550129d5
+    .esi:
+      bytes: 27841821
+      sha256: 5861272d4ff343ff5ffedaaeb9a3b5550cebaf07fa4c4820acdc7839cb5e9e9e
+  counts:
+    probes: 832
+    snps: 724115
+    associations: 12879989
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr6
+  members:
+    .besd:
+      bytes: 335501472
+      sha256: 6e32e3d7d78e623e2a7e2f986100302c0e314a13651a7112abb1ba1e7c933eb8
+    .epi:
+      bytes: 38527
+      sha256: ab849e65bf905b0aea828645604f8d230d32e5771c1643af3b0d8fd9e274af97
+    .esi:
+      bytes: 28992520
+      sha256: 3332212700bb7c4aa3516aeafbfeeccc38d2c4d1b084b760ccf8f86e65a17688
+  counts:
+    probes: 931
+    snps: 756625
+    associations: 20967906
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr7
+  members:
+    .besd:
+      bytes: 239547232
+      sha256: e147934d21a233a15f7d06885d435b9ad341832dcc45a2e0fd9603e746c6070f
+    .epi:
+      bytes: 35985
+      sha256: 8699c1a4a8a12fe9c76dda1334a3251adfb1ad1ae9fc3487e153df9cd9470685
+    .esi:
+      bytes: 26775359
+      sha256: db433c6afaef95bd872c2cd49c017857660c85ca6434058aa667e1f9d2d20d70
+  counts:
+    probes: 866
+    snps: 693940
+    associations: 14970831
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr8
+  members:
+    .besd:
+      bytes: 192516352
+      sha256: 890dc2a070f04a6b7e11b0df97cdf1dcb50611626ebc99a0fe9e79f339652863
+    .epi:
+      bytes: 28416
+      sha256: d8c9a814b04ba2c39827747174ae2b812dfae38b1df91c83c9e2ef97dc9d7c4f
+    .esi:
+      bytes: 23884839
+      sha256: 0b2df11fa180184e98629c7c8e9cecad58dab6017c6a3304ee57af13f596f2f8
+  counts:
+    probes: 683
+    snps: 622303
+    associations: 12031584
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr9
+  members:
+    .besd:
+      bytes: 190119008
+      sha256: 73ed392c79356b47f70e4c1e7b9eb98819cb0531d73f489fff40e1ed01085ed5
+    .epi:
+      bytes: 29889
+      sha256: 834efe70f7854b876a0adc63a1e0dc7e2923fb622e10a8483b7b8730ec0f7e76
+    .esi:
+      bytes: 20644919
+      sha256: dbd89e8679817db0302d079bf33f09219ae4182a0e3b283452124610ebd74993
+  counts:
+    probes: 718
+    snps: 536515
+    associations: 11881715
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr10
+  members:
+    .besd:
+      bytes: 199827328
+      sha256: eb2e027e9ffa96d84510c60f88db912eac1dbb5258be303e216cd4cdace3c55e
+    .epi:
+      bytes: 31834
+      sha256: 92a03094622339c9e1824b1b89e64afca98dec931c7e7696e86c735e75b191b6
+    .esi:
+      bytes: 23187690
+      sha256: c88455f3600279aff2f0ba8b42faa8fa38b31c83b8a8d453e51e171d92681cd4
+  counts:
+    probes: 749
+    snps: 587010
+    associations: 12488454
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr11
+  members:
+    .besd:
+      bytes: 232605008
+      sha256: 3696047e64c912410e07077126411d7fd9a2fa0db621784ac2a6fe593ec2406e
+    .epi:
+      bytes: 37895
+      sha256: eced68523f9dfe2211daf44179cd75a4b39a1d3a502666a35e43b98a79ac570a
+    .esi:
+      bytes: 22152561
+      sha256: 65e30e82a9e91f05b5dcf549048c6a8cb838d610ad27404bf88c526d5758c9fd
+  counts:
+    probes: 901
+    snps: 564405
+    associations: 14536907
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr12
+  members:
+    .besd:
+      bytes: 231623504
+      sha256: 9a9eb0f4f3d4f666c90ae008d6311a6a317e9a253cfcc6cd37002556af33852d
+    .epi:
+      bytes: 37407
+      sha256: a4c550f8170fef1395617e64d413c807617704358977e8aa3373e05d613ce2ba
+    .esi:
+      bytes: 21560346
+      sha256: 10587cd79c8fce505bd496d3a749248f6cb7b65dc51def769b38c20c84e1b7f8
+  counts:
+    probes: 882
+    snps: 546520
+    associations: 14475582
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr13
+  members:
+    .besd:
+      bytes: 98583232
+      sha256: 4c5788ec9aa728e044e9e3efba1452043288fa477f8ab871eff0df3705c437a5
+    .epi:
+      bytes: 15663
+      sha256: daab28cfbd6a37f5c2279c369eb1b180c7ae4c50a53e330a04ad66e9d5e1974b
+    .esi:
+      bytes: 16097322
+      sha256: d00140c4700a37873492a8a4ae666ea6514163590eb8727218e1fb437d510999
+  counts:
+    probes: 367
+    snps: 410787
+    associations: 6161080
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr14
+  members:
+    .besd:
+      bytes: 142197728
+      sha256: 07f1139c1f24bf838c31fc8092c74a85eb95ad15d6b56aee82bcb57a957abee0
+    .epi:
+      bytes: 21921
+      sha256: 2d0b198e959c9fde576ef02a670ce272adf32247deb2b585a874e1de3a1ef746
+    .esi:
+      bytes: 15088868
+      sha256: a6c2c4fc372281038ee94a5aa8ac2bf9d659b50c580e03663c3de160d9f4f808
+  counts:
+    probes: 519
+    snps: 383949
+    associations: 8886834
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr15
+  members:
+    .besd:
+      bytes: 157379392
+      sha256: be93403db80a2ef23e2cb615eff42729cabddf00f9e21f6b441c3dd51b9aad3a
+    .epi:
+      bytes: 26220
+      sha256: b724dea03f290a4d3fbef5c7743e4507a81cfb2ec64dec8266f3428d1b4a54b7
+    .esi:
+      bytes: 13778350
+      sha256: 5909021a0aa39b56e96ad766dddda7ec99f2c448dbb8bd538ed9d78769043f36
+  counts:
+    probes: 617
+    snps: 350470
+    associations: 9835590
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr16
+  members:
+    .besd:
+      bytes: 202789424
+      sha256: 4bd563973a7102d23edbb45d5f8638fd247e4f098aec42b7991477f31a5f3273
+    .epi:
+      bytes: 30031
+      sha256: 5bac4d71938ab880109b67a7fa6b8751610b8d16b70b9a166fa7e00868146a86
+    .esi:
+      bytes: 15128716
+      sha256: 61e862daed2824d19329b6a12b94567d2a72152a8406282a0572963ea0c6773a
+  counts:
+    probes: 716
+    snps: 384982
+    associations: 12673618
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr17
+  members:
+    .besd:
+      bytes: 236387024
+      sha256: 4a434c31cb52134660926ee5531a6c945a74c9d52bfe97b9fa9f7d60c10900c6
+    .epi:
+      bytes: 39032
+      sha256: 92285c4f2899d87c420726db38f4dede2d9f0fcd5c1ffa672470c0863bfe52df
+    .esi:
+      bytes: 12435873
+      sha256: 57c5c7c2629e2fbe6b765e0b9d6f0ce89c41503f6c1504b01880646939e6a135
+  counts:
+    probes: 931
+    snps: 316685
+    associations: 14773253
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr18
+  members:
+    .besd:
+      bytes: 86618560
+      sha256: acc4922fd5d9dfe97df3d300e5921c19d19e2f64b81b982938f5d5eb2c147abe
+    .epi:
+      bytes: 14281
+      sha256: bbc78fe97d80676443896892b619a3cd0f6356bd96d87eb313370a1c71402093
+    .esi:
+      bytes: 12627899
+      sha256: bc958d60dbf0ce0523a4f82ca835708a0a908df3fc735e7776c52064af59b24c
+  counts:
+    probes: 336
+    snps: 323360
+    associations: 5413319
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr19
+  members:
+    .besd:
+      bytes: 342470528
+      sha256: 930e577ab5ded9d66a3966b6f50a88f1c4d650ee194778ff026ec7675df3e8bb
+    .epi:
+      bytes: 46745
+      sha256: 6887d4637ab1dc486c3b9781d05404ece1bdbcbd69506652c78efb94c28b2be3
+    .esi:
+      bytes: 11098058
+      sha256: 55951d5604ef90e9c9b02684b827195239d5319cf6af6179c39dce33edfc7b01
+  counts:
+    probes: 1118
+    snps: 281798
+    associations: 21403285
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr20
+  members:
+    .besd:
+      bytes: 110069216
+      sha256: b57624611d33da7fedeb794f2c76de5ace82ef160b450bab3d0e0a87c67c409c
+    .epi:
+      bytes: 17767
+      sha256: 98d5834965d0a0b4544c6c909f25d865b14addac01f68b15bd5a73fbd4bccde5
+    .esi:
+      bytes: 10193933
+      sha256: 0acb43c1d284c5561cc1f6a33ef587eef60422387be6f7c2d02f7f18124331e1
+  counts:
+    probes: 425
+    snps: 261235
+    associations: 6878896
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr21
+  members:
+    .besd:
+      bytes: 53058864
+      sha256: 89f99e87db13ebe5f0798f8162495a72cd24dc6809ef41729ff336f0ddc810bd
+    .epi:
+      bytes: 7904
+      sha256: af291ed86ed465af9f89ee4acfe627125e0d39db89cac9f1ef578e590a480a2c
+    .esi:
+      bytes: 7354949
+      sha256: 2369fc31d11830aa73ec75445692a9b85f013c0abc61634f36c50a8da86e4361
+  counts:
+    probes: 186
+    snps: 186662
+    associations: 3315988
+- prefix: /data/opengwasdb/raw/gpmap-ragged/hg37/BrainMeta-cis-eQTL/chr22
+  members:
+    .besd:
+      bytes: 139894064
+      sha256: 4c9cdbd1cb5c7a94af27047e64db1a632ddadcc916d8314692e127d2ad348688
+    .epi:
+      bytes: 19967
+      sha256: 7a63391bffebd67024c52143b7f0f84f2c0b5ea536a8df130cb028cac42db31a
+    .esi:
+      bytes: 6864458
+      sha256: c2fb5f7b4f72f6c5e56c322ead0cb62a8107a7d24768ef14469a64306b5e5080
+  counts:
+    probes: 472
+    snps: 173681
+    associations: 8742902
+joined:
+  prefix: /data/opengwasdb/raw/brainmeta/cis-eqtl/full
+  members:
+    .besd:
+      bytes: 4538928864
+      sha256: 12975b313dfcc66450cc0b26dfe1c091d9cb0f64ac6863becc1ca33ef77c8d42
+    .epi:
+      bytes: 701483
+      sha256: 7bf21dec52fe8713dc0f96c1d686c0ce80e5c911f22511384578100b0a812e0a
+    .esi:
+      bytes: 452140723
+      sha256: e5d2517d219e3914f880c00aef2ef6f77efb6fcbc04142939e44e1b4ee0cf8f6
+  counts:
+    probes: 16744
+    snps: 11630972
+    associations: 283666305
+source_url: https://yanglab.westlake.edu.cn/data/brainmeta

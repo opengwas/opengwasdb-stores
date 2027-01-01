@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""The BESD provider: chromosome file sets joined into one, and its ``.epi`` as a Source Metadata Table.
+
+The file sets are written here by hand, independently of the writer, and the joined one
+is read back with opengwasdb's own reader.
+
+Run from the repository root:
+    python3 tests/besd-provider/test_besd_provider.py
+"""
+
+from __future__ import annotations
+
+import hashlib
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import yaml
+from opengwasdb.layouts.ragged.besd_reader import BESDReader, read_epi, read_esi
+
+from manifest_generation.acquisition_manifest import load_acquisition_manifest, pass_lineage_path
+from manifest_generation.providers.besd.acquire import AcquisitionError, acquire, chromosome_names
+from manifest_generation.providers.besd.indel_references import IndelReferenceError, Reading, decide, read_indels
+from manifest_generation.providers.besd.source_metadata_adapter import AdapterError, convert
+from manifest_generation.source_metadata_table import load_source_metadata_table
+
+
+def write(prefix: Path, chromosome: str, snps: list[str], probes: dict[str, list[tuple[int, float, float]]]) -> Path:
+    """A SPARSE_FILE_TYPE_3 file set: magic, 15 words, val_num, offsets, row indices, values."""
+    prefix.parent.mkdir(exist_ok=True)
+    Path(f"{prefix}.esi").write_text("".join(
+        f"{chromosome}\t{snp}\t0\t{1000 + n}\tA\tG\t0.2\n" for n, snp in enumerate(snps)))
+    # No final newline, as some published files have.
+    Path(f"{prefix}.epi").write_text("\n".join(
+        f"{chromosome}\t{probe}\t0\t{500 + n}\tGENE{chromosome}{n}\t+" for n, probe in enumerate(probes)))
+    offsets, rows, values = [0], [], []
+    for found in probes.values():
+        index = [row for row, _, _ in found]
+        rows += index + index
+        values += [beta for _, beta, _ in found] + [se for _, _, se in found]
+        offsets += [offsets[-1] + len(found), offsets[-1] + 2 * len(found)]
+    Path(f"{prefix}.besd").write_bytes(
+        struct.pack("<I", 3) + b"\0" * 60 + struct.pack("<Q", len(values))
+        + np.array(offsets, "<i8").tobytes() + np.array(rows, "<u4").tobytes()
+        + np.array(values, "<f4").tobytes())
+    return prefix
+
+
+def sha(path: str) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+class BesdProviderTest(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.tmp = Path(directory.name)
+        self.parts = [
+            write(self.tmp / "source" / "chr1", "1", ["rs1", "rs2", "rs3"], {
+                "ENSG00000000001.5": [(0, 0.5, 0.1), (2, -0.3, 0.2)], "ENSG00000000002.1": [(1, 0.7, 0.15)]}),
+            write(self.tmp / "source" / "chr2", "2", ["rs4", "rs5"], {"ENSG00000000003": [(1, 0.2, 0.3)]}),
+        ]
+        self.joined, self.manifest = self.tmp / "joined" / "full", self.tmp / "acquisition.tsv"
+
+    def join(self) -> None:
+        acquire(self.parts, self.joined, self.manifest, source_url="https://example.org/data")
+
+    def test_each_probe_keeps_its_values_and_its_own_snps(self) -> None:
+        self.join()
+        snps, probes = read_esi(f"{self.joined}.esi"), read_epi(f"{self.joined}.epi")
+        reader = BESDReader(f"{self.joined}.besd", len(probes))
+        found = {}
+        for probe in probes:
+            index, betas, ses = reader.get_probe_associations(probe.row_idx)
+            found[probe.probe_id] = [
+                (snps[i].chromosome, snps[i].snp_id, round(float(b), 5), round(float(s), 5))
+                for i, b, s in zip(index, betas, ses)
+            ]
+        self.assertEqual(found, {
+            "ENSG00000000001.5": [("1", "rs1", 0.5, 0.1), ("1", "rs3", -0.3, 0.2)],
+            "ENSG00000000002.1": [("1", "rs2", 0.7, 0.15)],
+            "ENSG00000000003": [("2", "rs5", 0.2, 0.3)],
+        })
+
+    def test_each_row_names_the_file_its_probe_came_from(self) -> None:
+        self.join()
+        entries = load_acquisition_manifest(self.manifest).entries
+        self.assertEqual(
+            [(e.source_probe_id, e.lineage.original_location, e.lineage.original_sha256) for e in entries],
+            [(probe, str(part), sha(f"{part}.besd")) for probe, part in (
+                ("ENSG00000000001.5", self.parts[0]), ("ENSG00000000002.1", self.parts[0]),
+                ("ENSG00000000003", self.parts[1]))])
+        self.assertEqual({(e.location, e.sha256) for e in entries},
+                         {(str(self.joined), sha(f"{self.joined}.besd"))})
+        record = yaml.safe_load(pass_lineage_path(self.manifest).read_text())
+        self.assertEqual(record["joined"]["counts"], {"probes": 3, "snps": 5, "associations": 4})
+        self.assertEqual([o["counts"]["associations"] for o in record["joined_from"]], [3, 1])
+
+    def test_a_source_that_cannot_be_joined_is_refused(self) -> None:
+        besd = Path(f"{self.parts[1]}.besd")
+        good = besd.read_bytes()
+        for bad, said in (
+            (struct.pack("<I", 5) + good[4:], "file type 5"), (good[:-4], "do not fill"),
+            # The one association's row index, past the .esi's two SNPs.
+            (good[:-16] + struct.pack("<II", 2, 2) + good[-8:], "past its .esi"),
+        ):
+            besd.write_bytes(bad)
+            with self.assertRaisesRegex(AcquisitionError, said):
+                self.join()
+            for suffix in (".besd", ".epi", ".esi"):
+                Path(f"{self.joined}{suffix}").unlink(missing_ok=True)
+        besd.write_bytes(good)
+        with self.assertRaisesRegex(AcquisitionError, "more than one file: ENSG00000000003"):
+            acquire([self.parts[1]] * 2, self.joined, self.manifest, source_url="")
+        self.assertFalse(self.manifest.exists())
+
+    def test_a_recorded_acquisition_is_not_rewritten(self) -> None:
+        self.join()
+        before = Path(f"{self.joined}.besd").read_bytes()
+        with self.assertRaisesRegex(AcquisitionError, "is not rewritten"):
+            self.join()
+        self.assertEqual(Path(f"{self.joined}.besd").read_bytes(), before)
+
+    def test_chromosome_names(self) -> None:
+        self.assertEqual(chromosome_names("1-3,X"), ["1", "2", "3", "X"])
+
+    def convert(self, **changed) -> int:
+        study = {"sample_size": 2443, "tissue": "brain_cortex", "first_author": "Qi", "publication_pmid": "35982161"}
+        return convert(self.parts[0], self.tmp / "table.tsv", **{**study, **changed})
+
+    def test_a_probe_keeps_its_version_as_the_analysis_and_not_as_the_target(self) -> None:
+        self.assertEqual(self.convert(), 2)
+        row = load_source_metadata_table(self.tmp / "table.tsv").rows[0]
+        self.assertEqual(
+            [row[c] for c in ("source_analysis_id", "source_probe_id", "target_ensembl_gene_id",
+                              "source_trait_label", "sample_size", "target_chromosome", "target_start", "tissue")],
+            ["ENSG00000000001.5", "ENSG00000000001.5", "ENSG00000000001", "GENE10", "2443", "1", "500",
+             "brain_cortex"])
+
+    def test_an_epi_that_cannot_be_described_is_refused(self) -> None:
+        good = "1\tENSG00000000001\t0\t5\tG\t+"
+        for lines, said in (
+            ("1\tintron_1\t0\t5\tG\t+", "is no Ensembl gene"), (f"{good}\n{good}", "line 2: probe .* repeated"),
+            (good.replace("1\t", "chr1\t", 1), "not in the vocabulary"), (good.replace("\t5\t", "\t0\t"), "base pair"),
+            (good + "\tx", "7 column"), ("", "no probes"),
+        ):
+            Path(f"{self.parts[0]}.epi").write_text(lines)
+            with self.assertRaisesRegex(AdapterError, said):
+                self.convert()
+        with self.assertRaisesRegex(AdapterError, "tissue"):
+            self.convert(tissue=" ")
+        self.assertFalse((self.tmp / "table.tsv").exists())
+
+
+class IndelReferenceTest(unittest.TestCase):
+    """A deletion read both ways: ``DEL`` if a2 is the reference, ``INS`` if a1 is."""
+
+    DEL, INS = Reading("CA", "C", "1:10:CA:C", 0.3), Reading("C", "CA", "1:10:C:CA", 0.7)
+
+    def decided(self, common=(), panel=None, first=None, second=None):
+        chosen, how = decide(first or self.DEL, second or self.INS, set(common), panel or {})
+        return chosen and chosen.cpra, how
+
+    def test_each_rule_and_each_reason(self) -> None:
+        deletion, insertion = self.DEL.cpra, self.INS.cpra
+        nowhere = Reading("C", "CA", "", 0.7)
+        for evidence, said in (
+            ({"common": [deletion]}, (deletion, "common_variant")),
+            ({"common": [insertion]}, (insertion, "common_variant")),
+            ({"panel": {insertion: 0.65}}, (insertion, "panel_frequency")),
+            # Both known: the frequency decides.
+            ({"common": [deletion, insertion], "panel": {deletion: 0.31}}, (deletion, "panel_frequency")),
+            ({"common": [deletion], "panel": {insertion: 0.7}}, (None, "conflict")),
+            ({"common": [deletion], "panel": {deletion: 0.55}}, (None, "frequency_disagrees")),
+            ({"common": [deletion, insertion]}, (None, "undecided")),
+            ({}, (None, "undecided")),
+            # GRCh38 alone refuses one reading: not evidence (opengwasdb ADR 0108).
+            ({"second": nowhere}, (None, "genome_only")),
+        ):
+            with self.subTest(evidence=evidence):
+                self.assertEqual(self.decided(**evidence), said)
+
+    def test_only_indels_of_known_bases_with_a_frequency_are_read(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            esi = Path(directory) / "x.esi"
+            rows = ["1 rs1 0 10 C CA 0.3", "1 rs2 0 11 A G 0.3", "1 rs3 0 12 * CA 0.3",
+                    "1 rs4 0 13 C CA NA", "2 rs5 0 14 TTT CTT 0.3", "2 rs6 0 15 GA G 0.1"]
+            esi.write_text("".join(row.replace(" ", "\t") + "\n" for row in rows))
+            self.assertEqual({c: [i.snp_id for i in found] for c, found in read_indels(esi).items()},
+                             {"1": ["rs1"], "2": ["rs6"]})
+            esi.write_text("1\trs1\t0\t10\tC\tCA\n")
+            with self.assertRaisesRegex(IndelReferenceError, "6 column"):
+                read_indels(esi)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -896,6 +896,29 @@ config names as a Reference Resource (#292).
 
 **Verification** is of the member files, not the prefix: see the [release metadata schema](../release-metadata-schema.md#besd-file-sets) for the one definition of a BESD file set's identity and how preflight and the record check hold it.
 
+### QTL studies published as per-chromosome BESD files
+
+`src/manifest_generation/providers/besd/` has three modules for a gene-level QTL study
+whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the first user:
+`resources/generators/brainmeta-cis-eqtl/README.md` has its commands).
+
+- **`acquire`** joins the file sets into the one `build-ragged-besd` reads and writes the
+  Acquisition Manifest. Every `.epi` and `.esi` line, beta and SE is the original's; only
+  the SNP indices move. A probe's lineage is the chromosome file set it came from. A probe
+  in two files, a file that is not SPARSE_FILE_TYPE_3 and one its own counts do not fill
+  are refused, and an existing output is never rewritten.
+- **`source_metadata_adapter`** writes the Source Metadata Table from the `.epi`, one row
+  per Ensembl gene. The Analysis id is the probe as the file spells it, with any version;
+  the target gene is unversioned; the label is the `.epi`'s gene symbol. The sample size,
+  tissue and publication are the operator's statements, the same on every row.
+- **`indel_references`** writes the table `build-ragged-besd --indel-references` reads
+  (opengwasdb ADR 0129). A BESD file does not say which allele of an indel is the
+  reference, so each indel is read both ways on GRCh38. The reading kept is the one that is
+  a common variant of the study's population, or else the one whose LD panel frequency
+  matches the `.esi`'s. An indel is left out where neither settles it, where the two
+  disagree, where the chosen variant's panel frequency is more than 0.2 away, and where only
+  the genome sequence would settle it. The counts are in `<table>.provenance.yaml`.
+
 ## Selection
 
 A release config declares exactly one form in its `selection` block:
