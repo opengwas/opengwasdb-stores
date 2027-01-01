@@ -21,6 +21,16 @@ PYTHONPATH=src python3 -m manifest_generation.providers.besd.interval_values --w
   --published-pattern "$T/INTERVAL_${S}_nominal_chr{}.tsv" \
   --summary $T/INTERVAL_${S}_phenotype_summary.tsv --sample-size 4732 --out $R/published-values/$L
 
+# Which allele of each indel is GRCh38's.
+D=/data/opengwasdb/reference V=$R/published-values/$L
+PYTHONPATH=src python3 -m manifest_generation.providers.besd.indel_references --source-build GRCh38 \
+  --prefix $V --byte-genome $D/grch38/GRCh38.primary.bytes --workers 16 \
+  --common-variants $D/gnomad-v4-common-hg38-cpra/EUR-variants.cpra.txt.gz \
+  --panel $D/panukb-hgdp1kgp-cpra-eur-ld-f22266a1/panel/EUR --out $V.indel-evidence.tsv.gz
+PYTHONPATH=src python3 -m manifest_generation.providers.besd.indel_directions \
+  --declared $V.indel-declared.tsv.gz --evidence $V.indel-evidence.tsv.gz \
+  --dbsnp $D/dbsnp/157/derived/cpra-rsids-v4b --out $V.indel-references.tsv.gz
+
 PYTHONPATH=src python3 -m manifest_generation.providers.besd.acquire \
   --source-pattern "$R/published-values/$L{}" --chromosomes '' --out-prefix $R/$L \
   --source-url https://zenodo.org/records/10354433 --out $C/interval-blood-$L.acquisition-manifest.tsv
@@ -41,14 +51,26 @@ PYTHONPATH=src python3 -m manifest_generation.providers.besd.source_metadata_ada
 | In the file set | 118,387,323 | 344,051,600 |
 
 Both file sets were read back with separate code and joined to the study's tables by phenotype,
-position and alleles: every beta, SE and frequency is the published one.
+position and alleles: every beta, SE and frequency is the published one. Writing took 19 and 57
+seconds and at most 15 and 31 GiB of memory over all its processes; each other step, under 25
+seconds and 12 GiB. A Store has slightly fewer associations than its file set, because the build
+drops variants whose alleles GRCh38 does not bear out.
 
 ## What was checked about the study's tables
 
 - **Alleles.** The effect allele is GRCh38's base at 7,210,898 of 7,216,318 single-letter eQTL
-  variants (99.92%) and 5,763,023 of 5,766,316 sQTL ones; the other allele is at 922 and 485. The
-  indel table takes the effect allele as the reference for the same reason. Of the indels where
-  GRCh38 fits one allele only, that is the effect allele at 62,583 of 62,677 and 50,753 of 50,838.
+  variants (99.92%) and 5,763,023 of 5,766,316 sQTL ones; the other allele is at 922 and 485.
+- **Indels.** The same rule holds for nearly every indel, but the sequence cannot show where it
+  fails: in a repeat both alleles fit. Two sources can, and they agree with each other: of the
+  eQTL indels that gnomAD and the LD panel settle as the study has them, dbSNP gives the study's
+  own rsid to that reading at 297,728 and to the reverse at 2.
+
+  | Settled by | eQTL | turned round | sQTL | turned round |
+  |---|---|---|---|---|
+  | a known variant at the study's frequency | 648,689 | 347 | 522,886 | 301 |
+  | the study's rsid in dbSNP | 6,952 | 11 | 5,667 | 11 |
+  | neither: as the study has it | 5,884 | | 4,926 | |
+  | left out: the two disagree | 3 | | 3 | |
 - **Direction.** Against GTEx v10 whole blood on chromosome 22, 99.2% of 19,273 associations
   strong in both go the same way, and the allele frequencies correlate at 0.998.
 - **gpmap's copy.** Its effects and frequencies are the published ones. 1,308,497 eQTL and 1,245,438

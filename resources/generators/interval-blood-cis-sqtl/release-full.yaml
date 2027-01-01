@@ -26,23 +26,32 @@ notes: >
   had worked its standard errors out again from the P values (up to 3.7% too large) and lost the
   associations of variants at round positions.
 
-  The effect scale is SD units of the intron's excision ratio, declared and not estimated, and it is
-  approximate. The phenotypes are LeafCutter's, whose script standardises each intron across people
+  The effect scale is approximately SD units of the intron's excision ratio, declared and not
+  estimated: original_effect_scale says approximately_sd. The phenotypes are LeafCutter's, whose script standardises each intron across people
   and then applies an inverse normal transformation within each person, so an intron's SD is near 1 and
-  not exactly 1: in the introns sampled the SEs imply 0.73 to 1.19 after the covariates (5% to 95%).
-  The covariates include 10 splicing components and 19 blood cell traits.
+  not exactly 1. The study does not publish it, so no effect can be rescaled by it. What the SEs imply is the
+  SD left after the covariates, a different and smaller quantity: 0.73 to 1.19 in the introns sampled (5% to
+  95%). Z-scores and P values are not affected. The covariates include 10 splicing components and 19 blood cell traits.
 
   An Analysis is one intron. Its id is the study's name for it with no colon or plus sign, which an
   Analysis id cannot hold: 15:74590003:74591151:clu_111723_+ is 15_74590003_74591151_clu_111723_plus. The
   study's own name is its target_assay_id, and its target is the intron's span. 7,262 introns lie in more than one gene: their symbols are all given, and no single
   Ensembl gene is.
 
-  sample_size is the study's 4,732 for every Analysis. The allele frequency is the study's own,
-  stored per association, oriented to the effect allele and checked once against the UK Biobank
-  "United Kingdom" frequencies. The study's effect allele is the genome's reference allele, so the
-  indel-reference table (opengwasdb ADR 0129) names all 533,482 indels from it, and the build drops any
-  that GRCh38 does not bear out. The table's sha256 is
-  2715797257d03a11bf15d2170d4677d7ffd632218d30a55c1cfc19d87135e259; the Store's provenance
+  sample_size is the study's 4,732 for every Analysis. The allele frequency is the study's own, one
+  for each variant, so a variant has the same frequency in every Analysis. It is stored with each
+  association, oriented to the effect allele, and checked once against the UK Biobank
+  "United Kingdom" frequencies.
+
+  The study's effect allele is usually GRCh38's reference allele, but not always: the genotypes were
+  imputed on GRCh37, and in a repeat both alleles of an indel fit the sequence. So
+  manifest_generation.providers.besd.indel_directions checked the direction of all 533,482. Known
+  variants at the study's frequency settled 522,886, and turned 301 of them round; the study's own
+  rsid in dbSNP settled 5,667 more and turned 11; 4,926 that nothing settles are as the study
+  has them. 3 are left out because the two rules disagree. The build drops those, and any variant that
+  GRCh38 does not bear out, so the Store will have slightly fewer associations than the file set.
+  The indel-reference table (opengwasdb ADR 0129) has the sha256
+  252f7e92003b08171abc68837eb3cd371ffbaaa7212989821b59e44ddf58dcec; the Store's provenance
   records the one its build read, and the two must agree before the Store is accepted.
 
   Ancestry is one measurement, not 111,890, because every splicing event shares one .esi. The build writes
@@ -85,7 +94,7 @@ defaults:
   by_study_design:
     quantitative:
       stored_effect_scale: sd
-      original_effect_scale: sd
+      original_effect_scale: approximately_sd  # see the notes
       original_sd_method: declared_standardised
       sample_size_kind: total
 

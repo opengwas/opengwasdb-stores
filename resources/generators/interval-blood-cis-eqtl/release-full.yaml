@@ -31,12 +31,20 @@ notes: >
   in no gene sampled do they imply an expression SD above 1 after the covariates, which include 35 PEER
   factors and 19 blood cell traits. The effects are of genotype on expression given those cell traits.
 
-  sample_size is the study's 4,732 for every Analysis. The allele frequency is the study's own,
-  stored per association, oriented to the effect allele and checked once against the UK Biobank
-  "United Kingdom" frequencies. The study's effect allele is the genome's reference allele, so the
-  indel-reference table (opengwasdb ADR 0129) names all 661,528 indels from it, and the build drops any
-  that GRCh38 does not bear out. The table's sha256 is
-  a0fdcac18cf0a4d8443b76f7d2cde11ff1b1ed3d37d80829bd87a0abd3cdbf7b; the Store's provenance
+  sample_size is the study's 4,732 for every Analysis. The allele frequency is the study's own, one
+  for each variant, so a variant has the same frequency in every Analysis. It is stored with each
+  association, oriented to the effect allele, and checked once against the UK Biobank
+  "United Kingdom" frequencies.
+
+  The study's effect allele is usually GRCh38's reference allele, but not always: the genotypes were
+  imputed on GRCh37, and in a repeat both alleles of an indel fit the sequence. So
+  manifest_generation.providers.besd.indel_directions checked the direction of all 661,528. Known
+  variants at the study's frequency settled 648,689, and turned 347 of them round; the study's own
+  rsid in dbSNP settled 6,952 more and turned 11; 5,884 that nothing settles are as the study
+  has them. 3 are left out because the two rules disagree. The build drops those, and any variant that
+  GRCh38 does not bear out, so the Store will have slightly fewer associations than the file set.
+  The indel-reference table (opengwasdb ADR 0129) has the sha256
+  853adf4b7616fdac4683e8266c98f3796dc7799a5cd91f60301a4155395d988b; the Store's provenance
   records the one its build read, and the two must agree before the Store is accepted.
 
   Ancestry is one measurement, not 19,166, because every gene shares one .esi. The build writes

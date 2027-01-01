@@ -18,9 +18,9 @@ HEADER = ["phenotype_id", "variant_id", "tss_distance", "af", "ma_samples", "ma_
           "chr", "pos_b38", "effect_allele", "other_allele", "", "pos_b37", ""]
 
 
-def row(gene, position, effect, other, slope, se, af="0.9", tss=1000, chromosome="1", distance=None):
+def row(gene, position, effect, other, slope, se, af="0.9", tss=1000, chromosome="1", distance=None, rsid="rs1"):
     distance = position - tss if distance is None else distance
-    return [gene, "rs1", str(distance), af, "5", "5", "0", str(slope), str(se), chromosome, str(position), effect, other, "", "1", ""]
+    return [gene, rsid, str(distance), af, "5", "5", "0", str(slope), str(se), chromosome, str(position), effect, other, "", "1", ""]
 
 
 class IntervalValues(unittest.TestCase):
@@ -76,10 +76,14 @@ class IntervalValues(unittest.TestCase):
         self.assertEqual(Path(f"{self.out}.epi").read_text().splitlines(),
                          ["1\tG1\t0\t1000\tONE\tNA", "1\tG2\t0\t5000\tNA\tNA", "2\tG3\t0\t60\tTHREE\tNA"])
         self.assertEqual(Path(f"{self.out}.esi").read_text().splitlines()[0], "1\t1:900_AC_A\t0\t900\tAC\tA\t0.97")
-        with gzip.open(f"{self.out}.indel-references.tsv.gz", "rt") as lines:
-            self.assertEqual(lines.read(), "chromosome\tposition\tref\talt\n1\t900\tAC\tA\n")
+        with gzip.open(f"{self.out}.indel-declared.tsv.gz", "rt") as lines:
+            self.assertEqual(lines.read(), "chromosome\tposition\tref\talt\tstudy_id\n1\t900\tAC\tA\trs1\n")
         record = yaml.safe_load(Path(f"{self.out}.published-values.yaml").read_text())
         self.assertEqual((record["sample_size"], [c["associations"] for c in record["chromosomes"]]), (4732, [3, 1]))
+
+    def test_an_se_that_float32_makes_nothing_of_is_none(self) -> None:
+        self.rows["1"] += [row("G1", 999, "C", "T", 1, 1e-60), row("G1", 998, "C", "T", 1, 1e300)]
+        self.assertEqual(self.run_it()["without_an_se"], 3)
 
     def test_an_introns_probe_is_an_analysis_id(self) -> None:
         name = "2:50:70:clu_9_-"
@@ -100,6 +104,10 @@ class IntervalValues(unittest.TestCase):
             ("chromosome", row("G1", 999, "C", "T", 1, 1, chromosome="3"), "its rows are on chromosome"),
             ("frequency", row("G1", 16000000, "A", "G", 1, 1, af="0.8"), "two frequencies"),
             ("repeat", first, "a variant twice"),
+            ("repeat without an SE", row("G1", 950, "C", "T", 1, 1, af="0.8"), "a variant twice"),
+            ("frequency out of range", row("G1", 999, "C", "T", 1, 1, af="1.5"), "between 0 and 1"),
+            ("two ids", row("G1", 16000000, "A", "G", 1, 1, rsid="rs2"), "two ids"),
+            ("slope past float32", row("G1", 999, "C", "T", 1e300, 1), "no slope"),
             ("slope", row("G1", 999, "C", "T", "NA", 1), "no slope"),
             ("allele", row("G1", 999, "C", "N", 1, 1), "ACGT"),
             ("same allele", row("G1", 999, "C", "C", 1, 1), "ACGT"),

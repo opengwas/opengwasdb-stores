@@ -1,6 +1,6 @@
 snapshot_id: interval-blood-cis-sqtl-2027-01-01
 source_collection_id: interval-blood-cis-sqtl
-frozen_at: '2027-01-01T22:40:28Z'
+frozen_at: '2027-01-01T23:12:32Z'
 frozen_by: manifest_generation.freeze
 selection:
   all: true
@@ -19,13 +19,13 @@ inventory_tsv_sha256: 27045fef7c99a6d2e570d6f31c20d16855906250a33706c94b6b2d5c09
 source_metadata_table:
   frozen:
     path: interval-blood-cis-sqtl-2027-01-01.source-metadata.tsv
-    sha256: 44122f6dde8575a0a7f25677cb5e579dbb2daeb8daa2fa51be593608d62a2b63
-    bytes: 25955448
+    sha256: 5f906a89334325ee6e2113ed28622b8e9c415c305779cce1be5700017c8329cc
+    bytes: 25156935
     rows: 111890
   original:
     path: resources/generators/interval-blood-cis-sqtl/connectors/interval-blood-cis-sqtl.source-metadata.tsv
-    sha256: 44122f6dde8575a0a7f25677cb5e579dbb2daeb8daa2fa51be593608d62a2b63
-    bytes: 25955448
+    sha256: 5f906a89334325ee6e2113ed28622b8e9c415c305779cce1be5700017c8329cc
+    bytes: 25156935
     rows: 111890
 acquisition_manifest:
   frozen:

@@ -1,6 +1,6 @@
 snapshot_id: interval-blood-cis-eqtl-2027-01-01
 source_collection_id: interval-blood-cis-eqtl
-frozen_at: '2027-01-01T22:15:40Z'
+frozen_at: '2027-01-01T23:12:27Z'
 frozen_by: manifest_generation.freeze
 selection:
   all: true

@@ -8,11 +8,11 @@ them: no other copy of the results is read. (A copy SMR wrote has SEs worked out
 the P values, loses variants at round positions, and has one indel where two share a place.)
 
 Positions are GRCh38's. The published ``effect_allele`` is the ``.esi``'s first allele, and
-``af`` its frequency. It is the genome's reference allele, so ``<out>.indel-references.tsv.gz``,
-which ``opengwasdb build-ragged-besd --indel-references`` reads, names it as each indel's;
-the build checks that against GRCh38 and drops the indel where it is not so. Two published
+``af`` its frequency. It was the reference allele of the genotypes the study imputed, and with few
+exceptions is GRCh38's, so ``<out>.indel-declared.tsv.gz`` names it as each indel's, beside the
+study's own id for the variant; ``indel_directions`` checks each one. Two published
 variants with the same place and alleles, one the other's reverse, are an insertion and a
-deletion that the table cannot tell apart: both are left out and counted, as is a row with
+deletion that an indel table cannot tell apart: both are left out and counted, as is a row with
 no usable SE. A phenotype's position is its variants' less their published distance from it. An intron's
 probe is its name as an Analysis id can spell it (``source_metadata_adapter.intron_probe``).
 
@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import io
 import shutil
 import sys
 import tempfile
@@ -49,10 +50,10 @@ from manifest_generation.source_inventory import InventoryError, atomic_write, s
 
 #: ``af`` was worked out again for each phenotype, so its last float32 digits vary.
 FREQUENCY_ROUNDING = 1e-6
-SUFFIXES = (".besd", ".esi", ".epi", ".indel-references.tsv.gz", ".published-values.yaml")
+SUFFIXES = (".besd", ".esi", ".epi", ".indel-declared.tsv.gz", ".published-values.yaml")
 #: The distance column's name in the eQTL and the sQTL files.
 DISTANCES = ("tss_distance", "splicemid_distance")
-NAMES = ("phenotype_id", "chr", "effect_allele", "other_allele")
+NAMES = ("phenotype_id", "chr", "effect_allele", "other_allele", "variant_id")
 
 
 class IntervalValuesError(InventoryError):
@@ -98,9 +99,14 @@ def number_variants(numbers: dict[str, np.ndarray], names: dict[str, tuple[np.nd
     frequency = numbers["af"][first]
     if not (np.abs(frequency[variant] - numbers["af"]) <= FREQUENCY_ROUNDING).all():
         raise IntervalValuesError("a variant has two frequencies")
+    if not ((frequency > 0) & (frequency < 1)).all():
+        raise IntervalValuesError("a frequency is not between 0 and 1")
+    ids, known_as = names["variant_id"]
+    if not (ids[first][variant] == ids).all():
+        raise IntervalValuesError("a variant has two ids")
     return variant, pd.DataFrame({
         "position": numbers["pos_b38"][first], "effect": alleles[effect[first]], "other": alleles[other[first]],
-        "frequency": frequency, "reversed": np.isin(reverse, keys),
+        "study_id": known_as[ids[first]], "frequency": frequency, "reversed": np.isin(reverse, keys),
     })
 
 
@@ -121,10 +127,15 @@ def convert(chromosome: str, *, published: str, held: Path) -> dict[str, Any]:
     place[probe] = numbers["pos_b38"] - numbers["distance"]
     if not (place[probe] == numbers["pos_b38"] - numbers["distance"]).all():
         raise IntervalValuesError(f"{path}: a phenotype has two positions")
-    has_se = np.isfinite(numbers["slope_se"]) & (numbers["slope_se"] > 0)
+    with np.errstate(over="ignore"):  # as they are stored: one out of a float32's range is not finite, or is 0
+        slope, slope_se = numbers["slope"].astype("<f4"), numbers["slope_se"].astype("<f4")
+    has_se = np.isfinite(slope_se) & (slope_se > 0)
+    pair = np.sort(probe * len(variants) + variant)
+    if (pair[1:] == pair[:-1]).any():
+        raise IntervalValuesError(f"{path}: a phenotype has a variant twice")
     kept_variant = ~variants["reversed"].to_numpy()
     kept = has_se & kept_variant[variant]
-    if not np.isfinite(numbers["slope"][kept]).all():
+    if not np.isfinite(slope[kept]).all():
         raise IntervalValuesError(f"{path}: a row has an SE and no slope")
     # Probes by position and variants by position, each numbered from 0 on this chromosome.
     order = np.lexsort((probes.astype(str), place))
@@ -134,8 +145,6 @@ def convert(chromosome: str, *, published: str, held: Path) -> dict[str, Any]:
     number, row = rank[probe[kept]], row_of[variant[kept]]
     by = np.argsort(number * len(variants) + row, kind="stable")
     number, row = number[by], row[by]
-    if ((np.diff(number) == 0) & (np.diff(row) == 0)).any():
-        raise IntervalValuesError(f"{path}: a phenotype has a variant twice")
     counts = np.bincount(number, minlength=len(probes))
     if not counts.all():
         raise IntervalValuesError(f"{path}: phenotype {probes[order][counts == 0][0]} has no usable row")
@@ -143,7 +152,7 @@ def convert(chromosome: str, *, published: str, held: Path) -> dict[str, Any]:
     other = at + np.repeat(counts, counts)
     index, values = np.empty(2 * len(number), "<u4"), np.empty(2 * len(number), "<f4")
     index[at], index[other] = row, row
-    values[at], values[other] = numbers["slope"][kept][by], numbers["slope_se"][kept][by]
+    values[at], values[other] = slope[kept][by], slope_se[kept][by]
     index.tofile(held / f"{chromosome}.index")
     values.tofile(held / f"{chromosome}.values")
     variants = variants[kept_variant].assign(chromosome=chromosome, cm=0)
@@ -154,13 +163,20 @@ def convert(chromosome: str, *, published: str, held: Path) -> dict[str, Any]:
     long = variants["effect"].str.len() != variants["other"].str.len()
     return {
         "probes": [(chromosome, name, at) for name, at in zip(probes[order], place[order].tolist())],
-        "blocks": counts, "variants": len(variants), "indels": variants.loc[long, ["chromosome", "position", "effect", "other"]],
+        "blocks": counts, "variants": len(variants), "indels": variants.loc[long, ["chromosome", "position", "effect", "other", "study_id"]],
         "record": {
             "chromosome": chromosome, "published": str(path), "published_sha256": sha256_file(path), "probes": len(probes),
             "variants": len(variants), "published_rows": len(has_se),
             "without_an_se": int((~has_se).sum()), "of_an_indel_and_its_reverse": int((has_se & ~kept).sum()), "associations": len(number),
         },
     }
+
+
+def write_gzip(path: Path, table: pd.DataFrame) -> None:
+    """``table`` at ``path``, the same bytes for the same rows: no time of writing in them."""
+    with open(path, "xb") as raw, gzip.GzipFile("", "wb", compresslevel=6, fileobj=raw, mtime=0) as packed:
+        with io.TextIOWrapper(packed, encoding="utf-8", newline="") as text:
+            table.to_csv(text, sep="\t", index=False)
 
 
 def read_labels(summary: Path) -> dict[str, str]:
@@ -205,15 +221,14 @@ def write(published: str, summary: Path, chromosomes: Sequence[str], sample_size
                         shutil.copyfileobj(part, handle, 1 << 24)
         Path(f"{staged}.epi").write_text("".join(
             f"{chromosome}\t{intron_probe(probe)}\t0\t{position}\t{labels[probe] or 'NA'}\tNA\n" for chromosome, probe, position in probes), encoding="utf-8")
-        indels = pd.concat([part["indels"] for part in parts]).set_axis(["chromosome", "position", "ref", "alt"], axis=1)
-        with gzip.open(f"{staged}.indel-references.tsv.gz", "wt", compresslevel=6) as handle:
-            indels.to_csv(handle, sep="\t", index=False)
+        indels = pd.concat([part["indels"] for part in parts]).set_axis(["chromosome", "position", "ref", "alt", "study_id"], axis=1)
+        write_gzip(Path(f"{staged}.indel-declared.tsv.gz"), indels)
         records = [part["record"] for part in parts]
         document = {
             "written_by": f"manifest_generation.providers.besd.interval_values sha256:{sha256_file(Path(__file__))}",
             "summary": str(summary), "summary_sha256": sha256_file(summary), "sample_size": sample_size,
             **{f"{suffix.split('.')[1].replace('-', '_')}_sha256": sha256_file(Path(f"{staged}{suffix}")) for suffix in SUFFIXES[:-1]},
-            "indels_named": len(indels),
+            "indels_declared": len(indels),
             "totals": {key: sum(record[key] for record in records)
                        for key in ("probes", "variants", "published_rows", "without_an_se", "of_an_indel_and_its_reverse", "associations")},
             "chromosomes": records,

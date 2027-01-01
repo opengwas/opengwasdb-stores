@@ -4,14 +4,14 @@ association_coverage: cis
 access_posture: public
 status: candidate
 derived_from: null
-created_at: '2027-01-01T22:53:14Z'
+created_at: '2027-01-01T23:15:11Z'
 source_snapshot_id: interval-blood-cis-eqtl-2027-01-01
 source_snapshot:
   inventory_snapshot_id: interval-blood-cis-eqtl-2027-01-01
   inventory_tsv_sha256: fe088888cba60606e7c9d5b70fba8df76b8cc4dac721a6d0e3967bcf1b925de5
   preflight_report: /data/opengwasdb/work/interval-blood-cis-eqtl/OGS-00038/preflight/interval-blood-cis-eqtl-2027-01-01.json
-  resolver_receipt: /data/opengwasdb/work/resolution/interval-blood-cis-eqtl/evidence/59e4fef90aa058e7161bd95276933f889b9c9d7144d82963904dffb62a4f8c37.json
-  resolver_receipt_sha256: 59e4fef90aa058e7161bd95276933f889b9c9d7144d82963904dffb62a4f8c37
+  resolver_receipt: /data/opengwasdb/work/resolution/interval-blood-cis-eqtl/evidence/d4a4e4d7946fb3e766d30f6e501930279c7b30d223e667d3cd7cd79c204b56f2.json
+  resolver_receipt_sha256: d4a4e4d7946fb3e766d30f6e501930279c7b30d223e667d3cd7cd79c204b56f2
   resolver_opengwasdb_version: 0.59.2
   besd_prefix: /data/opengwasdb/raw/interval-rnaseq/cis-eqtl
   source_genome_build: hg38
@@ -47,12 +47,18 @@ notes: 'Every gene of Tokolyi et al., Nature Genetics 2025 (PMID 40038547, DOI 1
   gene sampled do they imply an expression SD above 1 after the covariates, which include 35 PEER factors
   and 19 blood cell traits. The effects are of genotype on expression given those cell traits.
 
-  sample_size is the study''s 4,732 for every Analysis. The allele frequency is the study''s own, stored
-  per association, oriented to the effect allele and checked once against the UK Biobank "United Kingdom"
-  frequencies. The study''s effect allele is the genome''s reference allele, so the indel-reference table
-  (opengwasdb ADR 0129) names all 661,528 indels from it, and the build drops any that GRCh38 does not
-  bear out. The table''s sha256 is a0fdcac18cf0a4d8443b76f7d2cde11ff1b1ed3d37d80829bd87a0abd3cdbf7b; the
-  Store''s provenance records the one its build read, and the two must agree before the Store is accepted.
+  sample_size is the study''s 4,732 for every Analysis. The allele frequency is the study''s own, one
+  for each variant, so a variant has the same frequency in every Analysis. It is stored with each association,
+  oriented to the effect allele, and checked once against the UK Biobank "United Kingdom" frequencies.
+
+  The study''s effect allele is usually GRCh38''s reference allele, but not always: the genotypes were
+  imputed on GRCh37, and in a repeat both alleles of an indel fit the sequence. So manifest_generation.providers.besd.indel_directions
+  checked the direction of all 661,528. Known variants at the study''s frequency settled 648,689, and
+  turned 347 of them round; the study''s own rsid in dbSNP settled 6,952 more and turned 11; 5,884 that
+  nothing settles are as the study has them. 3 are left out because the two rules disagree. The build
+  drops those, and any variant that GRCh38 does not bear out, so the Store will have slightly fewer associations
+  than the file set. The indel-reference table (opengwasdb ADR 0129) has the sha256 853adf4b7616fdac4683e8266c98f3796dc7799a5cd91f60301a4155395d988b;
+  the Store''s provenance records the one its build read, and the two must agree before the Store is accepted.
 
   Ancestry is one measurement, not 19,166, because every gene shares one .esi. The build writes the Top-Hit
   Index itself; `top_hits: false` only schedules no second one. No Clumps are declared: they can be added
@@ -65,8 +71,8 @@ notes: 'Every gene of Tokolyi et al., Nature Genetics 2025 (PMID 40038547, DOI 1
 
   Evidence: frozen Source Inventory interval-blood-cis-eqtl-2027-01-01 (sha256 fe088888cba60606e7c9d5b70fba8df76b8cc4dac721a6d0e3967bcf1b925de5);
   preflight report /data/opengwasdb/work/interval-blood-cis-eqtl/OGS-00038/preflight/interval-blood-cis-eqtl-2027-01-01.json;
-  resolution receipt /data/opengwasdb/work/resolution/interval-blood-cis-eqtl/evidence/59e4fef90aa058e7161bd95276933f889b9c9d7144d82963904dffb62a4f8c37.json
-  (sha256 59e4fef90aa058e7161bd95276933f889b9c9d7144d82963904dffb62a4f8c37).
+  resolution receipt /data/opengwasdb/work/resolution/interval-blood-cis-eqtl/evidence/d4a4e4d7946fb3e766d30f6e501930279c7b30d223e667d3cd7cd79c204b56f2.json
+  (sha256 d4a4e4d7946fb3e766d30f6e501930279c7b30d223e667d3cd7cd79c204b56f2).
 
 
   Policy: full-reference AF ancestry assignment and source-AF-only quantitative phenotype-SD estimation

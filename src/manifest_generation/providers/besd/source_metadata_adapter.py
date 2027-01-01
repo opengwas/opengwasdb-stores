@@ -14,8 +14,8 @@ LeafCutter names an intron ``15:74590003:74591151:clu_111723_+``. An Analysis id
 ``:`` or ``+``, so its probe is ``15_74590003_74591151_clu_111723_plus`` (``intron_probe``) and
 the study's name is its ``target_assay_id``. With ``--introns``, the study's own table of them (``phenotype_id``,
 ``gene_id``, ``gene_name``, the genes comma-separated), each Analysis is an intron: the target
-span is the intron's, the symbols are its genes', the label says both, and the target gene is
-given only where there is one.
+span is the intron's, the label says that and its genes' symbols, and the target gene is given
+only where there is one. (A target symbol would become the label, the same for a gene's every intron.)
 
 Any probe the table cannot describe fails the adapter, by line: one that is no Ensembl
 gene, a chromosome outside the vocabulary, a position that is not a whole number from 1,
@@ -50,7 +50,7 @@ OUTPUT_COLUMNS: tuple[str, ...] = (
     "target_start", "target_end",
 )
 #: The columns an intron's row adds.
-INTRON_COLUMNS: tuple[str, ...] = ("target_assay_id", "target_symbol")
+INTRON_COLUMNS: tuple[str, ...] = ("target_assay_id",)
 EPI_COLUMNS = 6
 _GENE = re.compile(r"\A(ENSG\d{11})(?:\.\d+)?\Z")
 _INTRON = re.compile(r"\A([^:]+):([1-9]\d*):([1-9]\d*):(clu_\d+)_([+-])\Z")
@@ -129,7 +129,7 @@ def _intron(name: str, genes: str, symbols: str) -> dict[str, str]:
     chromosome, start, end = _INTRON.match(name).groups()[:3]
     return {
         "target_assay_id": name,
-        "source_trait_label": f"{symbols} intron {chromosome}:{start}-{end}", "target_symbol": symbols,
+        "source_trait_label": f"{symbols} intron {chromosome}:{start}-{end}",
         "target_ensembl_gene_id": "" if "," in genes else genes, "target_start": start, "target_end": end,
     }
 
@@ -173,7 +173,7 @@ def _problems(fields: Sequence[str], seen: set[str], introns: Mapping[str, tuple
         named = (_GENE.match(probe) is None, f"probe {probe!r} is no Ensembl gene")
     else:
         intron = _INTRON.match(introns[probe][0]) if probe in introns else None
-        fits = intron and intron[1] == chromosome and int(intron[2]) <= int(intron[3])
+        fits = intron and intron[1] == chromosome and position.isdigit() and int(intron[2]) <= int(position) <= int(intron[3])
         named = (not fits, f"probe {probe!r} is no intron of {chromosome!r} that the study's table names")
     checks = (
         named,

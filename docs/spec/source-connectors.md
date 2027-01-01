@@ -898,7 +898,7 @@ config names as a Reference Resource (#292).
 
 ### QTL studies published as per-chromosome BESD files
 
-`src/manifest_generation/providers/besd/` has six modules for a QTL study
+`src/manifest_generation/providers/besd/` has seven modules for a QTL study
 whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the first user:
 `resources/generators/brainmeta-cis-eqtl/README.md` has its commands).
 
@@ -922,10 +922,11 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   a published row with no SE is left out. GTEx's `variant_id` names the reference allele, so
   the indel table comes from it. The counts are in `<out>.published-values.yaml`.
 - **`interval_values`** writes a whole file set from the INTERVAL blood RNA study's own
-  tables, eQTL or sQTL, and reads no BESD copy of them. The study's effect allele is the
-  genome's reference allele, so the indel table comes from it. An insertion and a deletion
-  of the same bases at one place are both left out, because that table cannot tell them
-  apart, and so is a row with no SE. The counts are in `<out>.published-values.yaml`.
+  tables, eQTL or sQTL, and reads no BESD copy of them. The study's effect allele is usually
+  GRCh38's reference allele, so `<out>.indel-declared.tsv.gz` names it as each indel's, for
+  `indel_directions` to check. An insertion and a deletion of the same bases at one place
+  are both left out, because an indel table cannot tell them apart, and so is a row with no
+  SE. The counts are in `<out>.published-values.yaml`.
 - **`source_metadata_adapter`** writes the Source Metadata Table from the `.epi`, one row
   per Ensembl gene. The Analysis id is the probe as the file spells it, with any version;
   the target gene is unversioned; the label is the `.epi`'s gene symbol. The tissue and
@@ -940,6 +941,12 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   disagree, where the chosen variant's panel frequency is more than 0.2 away, and where only
   the genome sequence would settle it. It is also left out where the chosen reference allele
   is not the source build's own sequence. A GRCh38 file set is read with `--source-build GRCh38`, with no lift. The counts are in `<table>.provenance.yaml`.
+- **`indel_directions`** is for a study whose own tables say which allele is the reference, but
+  which imputed on GRCh37, whose reference allele is sometimes GRCh38's other one. It sets
+  the study's declaration against the table `indel_references` writes, and then against the
+  reading to which dbSNP gives the study's rsid. Either turns the declaration round, an
+  indel where the two disagree is left out, and where neither says anything the
+  declaration stands. The counts are in `<table>.provenance.yaml`.
 
 ## Selection
 
