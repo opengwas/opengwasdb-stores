@@ -10,7 +10,8 @@ Responsibilities:
      planned argv contains `store.opengwasdb`.
    - Legitimate divergence: `complete-dense-resume` substituted for a planned `complete-dense`,
      or `complete-hybrid-resume` for a planned `complete-hybrid` (#627)
-     is accepted and recorded as `resumed: true` in `validation.yaml`.
+     is accepted and recorded as `resumed: true` in `validation.yaml`. So is a planned
+     `build-hybrid` with `--resume` added, which its `build` record alone shows.
 3. Harvests observed measurements from step records:
    `format_version`, `n_variants`, `n_analyses`, `n_associations`,
    `association_coverage`, `reference_assembly`, `store_bytes` (a stat of the
@@ -280,6 +281,12 @@ def check_argv_drift(
     norm_executed = normalize_executed_argv_for_variant_reference(
         norm_executed, planned_step
     )
+
+    # A Hybrid build continued from its checkpoint ran the planned command and this flag,
+    # under which the engine refuses any parameter that differs from the first run's.
+    if planned_step.name == "build" and planned_argv[1:2] == ["build-hybrid"] and norm_executed == [
+            *planned_argv, run.CONTINUE_BUILD]:
+        return True, False
 
     # A `build` record written before #428 names no Admission record; the plan
     # differs from it by the composed pair alone, which changes no Store data

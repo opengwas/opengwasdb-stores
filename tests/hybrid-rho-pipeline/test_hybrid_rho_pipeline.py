@@ -26,7 +26,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
 import yaml
+import zarr
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "workflow"))
@@ -38,7 +40,7 @@ from test_workflow import (  # noqa: E402
     release_argv,
 )
 
-from ogstores import bundle, manifest, paths, run  # noqa: E402
+from ogstores import bundle, manifest, paths, recomplete, run  # noqa: E402
 from ogstores.plan import plan  # noqa: E402
 from ogstores.register import register_release  # noqa: E402
 
@@ -126,6 +128,76 @@ class HybridRhoPipelineTest(unittest.TestCase):
         self.assertIs(self.observed["has_rho"], True)
         written = yaml.safe_load((self.registry / STORE_ID / "validation.yaml").read_text(encoding="utf-8"))
         self.assertIs(written["observed"]["has_rho"], True)
+
+
+#: `opengwasdb`, killed as a lost host would leave it, right after it records the phase argv[1] names.
+KILLED_AFTER = """
+import os, signal, sys
+from opengwasdb.cli.main import app
+from opengwasdb.layouts.hybrid import build
+phase, record = sys.argv.pop(1), build.mark_phase
+def mark(checkpoint, name):
+    record(checkpoint, name)
+    if name == phase:
+        os.kill(os.getpid(), signal.SIGKILL)
+build.mark_phase = mark
+app()
+"""
+
+
+class KilledBuildTest(unittest.TestCase):
+    """`recomplete` continues a killed `build-hybrid` with the engine's own resume (opengwas/opengwasdb#367).
+
+    The engine refuses a killed build's checkpoint until the release it was writing is put back in it;
+    where it looks for that is the engine's, so the real one is asked.
+    """
+
+    def test_a_killed_build_continues_to_the_store_an_unbroken_one_writes(self) -> None:
+        pipeline = HybridRhoPipelineTest
+        pipeline.setUpClass()
+        self.addCleanup(pipeline.doClassCleanups)
+        source = paths.build_manifest_path(STORE_ID, root=pipeline.root)
+        flags = pipeline.steps[0].argv[4:]
+        admission = flags.index("--admission-record") + 1
+
+        def argv(name: str) -> tuple[Path, list[str]]:
+            here = pipeline.td / name
+            here.mkdir()
+            own = [*flags[:admission], str(here / "admission"), *flags[admission + 1:], "--checkpoint"]
+            return here / "store", ["build-hybrid", str(source), str(here / "store"), *own]
+
+        def content(store: Path) -> dict[str, tuple[object, ...]]:
+            """Every array's values (its compressed bytes vary from run to run), and the Analyses."""
+            found: dict[str, tuple[object, ...]] = {"analyses": ((store / "analyses.tsv").read_bytes(),)}
+            for group in (store / "data.zarr", store / "dense" / "data.zarr"):
+                for name, member in zarr.open_group(group, mode="r").members(max_depth=None):
+                    if isinstance(member, zarr.Array):
+                        found[f"{group.relative_to(store)}/{name}"] = (
+                            member.shape, str(member.dtype), np.asarray(member[...]).tobytes())
+            return found
+
+        whole, command = argv("whole")
+        subprocess.run(["opengwasdb", *command], check=True, capture_output=True)
+        built = content(whole)
+        self.assertGreater(len(built), 10)
+        for phase in ("pass2", "dense_bands"):
+            with self.subTest(phase=phase):
+                store, command = argv(phase)
+                checkpoint = paths.checkpoint_beside(store)
+                killed = subprocess.run([sys.executable, "-c", KILLED_AFTER, phase, *command], capture_output=True)
+                self.assertEqual(killed.returncode, -9, killed.stderr[-2000:])
+                refused = subprocess.run(["opengwasdb", *command, "--resume"], capture_output=True, text=True)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("holds no staged release", refused.stderr)
+
+                recomplete._keep_staged_release(checkpoint, store)
+                resumed = subprocess.run(["opengwasdb", *command, "--resume"], capture_output=True, text=True)
+
+                self.assertEqual(resumed.returncode, 0, resumed.stderr[-2000:])
+                left = content(store)
+                self.assertEqual(sorted(left), sorted(built))
+                self.assertEqual([name for name in built if left[name] != built[name]], [])
+                self.assertFalse(checkpoint.exists())
 
 
 class HybridCompletionRhoTest(unittest.TestCase):

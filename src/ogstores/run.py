@@ -156,6 +156,8 @@ INCREMENT_COMMANDS: Mapping[str, tuple[str, ...]] = {
 }
 #: The Increment build that keeps a checkpoint. A Dense build keeps none, so an interrupted one starts again.
 _CHECKPOINTED_BUILD: str = "build-hybrid"
+#: The flag that makes it continue from that checkpoint, which no plan names.
+CONTINUE_BUILD: str = "--resume"
 
 UNAVAILABLE: str = engine.UNAVAILABLE
 is_exact_commit_hash = engine.is_exact_commit_hash
@@ -418,7 +420,7 @@ def increment_resume_argv(step: Step, destination: Path) -> list[str]:
     """
     command = step.argv[1]
     if command == _CHECKPOINTED_BUILD:
-        return [*step.argv, "--resume"]
+        return [*step.argv, CONTINUE_BUILD]
     if command in INCREMENT_COMMANDS["complete"]:
         resume = [step.argv[0], RESUMES[command], str(paths.checkpoint_beside(destination))]
         for i, token in enumerate(step.argv):
@@ -426,6 +428,13 @@ def increment_resume_argv(step: Step, destination: Path) -> list[str]:
                 resume.extend([token] if "=" in token else step.argv[i:i + 2])
         return resume
     raise ValueError(f"{step.name}: {command} keeps no checkpoint to resume; it starts again")
+
+
+def continued_build_argv(step: Step, argv: list[str]) -> list[str]:
+    """`argv`, a Store's `build-hybrid`, continuing from its checkpoint: the engine refuses a changed parameter or input."""
+    if step.name != "build" or argv[1:2] != [_CHECKPOINTED_BUILD]:
+        raise ValueError(f"{step.name}: {' '.join(argv[1:2])} keeps no checkpoint to continue from")
+    return [*argv, CONTINUE_BUILD]
 
 
 def increment_resumes(step: Step) -> bool:
@@ -1954,6 +1963,7 @@ def execute_step(
     release_run: str | None = None,
     increment_resume: bool = False,
     increment_start: tuple[Path, Mapping[str, Any]] | None = None,
+    continue_build: bool = False,
 ) -> StepResult:
     """Execute one Step in a staged release transaction and record it atomically.
 
@@ -1978,6 +1988,9 @@ def execute_step(
             `increment_execution` decides it from the start record (#647).
         increment_start: `(path, record)`: the start record a fresh Increment build,
             completion or splice writes before its engine launches (#647).
+        continue_build: A Store's `build-hybrid` continues from the checkpoint beside its staged
+            Store (`continued_build_argv`). `recomplete` decides it, once its attempt's record
+            holds the plan and the engine to the ones that started it.
     """
     if store_id is None:
         if bundle is not None:
@@ -2187,6 +2200,8 @@ def execute_step(
             executed_argv = rewrite_argv_for_staging(step, store_id, artifact_root=resolved_root)
             executed_argv = resume_argv_for_completion(step, executed_argv, store_id, resolved_root, env=env,
                                                        inputs=started_inputs)
+            if continue_build:
+                executed_argv = continued_build_argv(step, executed_argv)
     except ResumeRefusedError:
         # A refused resume writes nothing: the interrupted run's record is the
         # evidence a later resume is judged by, so it stays as it was (#410).
