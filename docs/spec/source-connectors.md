@@ -940,12 +940,13 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   matches the `.esi`'s. An indel is left out where neither settles it, where the two
   disagree, where the chosen variant's panel frequency is more than 0.2 away, and where only
   the genome sequence would settle it. It is also left out where the chosen reference allele
-  is not the source build's own sequence. A GRCh38 file set is read with `--source-build GRCh38`, with no lift. The counts are in `<table>.provenance.yaml`.
+  is not the source build's own sequence. A GRCh38 file set is read with `--source-build GRCh38`, with no lift. The counts are in `<table>.provenance.yaml`, and each
+  indel left out, with the reason, in `<table>.unsettled.tsv.gz`.
 - **`indel_directions`** is for a study whose own tables say which allele is the reference, but
   which imputed on GRCh37, whose reference allele is sometimes GRCh38's other one. It sets
   the study's declaration against the table `indel_references` writes, and then against the
-  reading to which dbSNP gives the study's rsid. Either turns the declaration round, an
-  indel where the two disagree is left out, and where neither says anything the
+  reading to which dbSNP gives the study's rsid. Either turns the declaration round. An
+  indel whose evidence conflicts is left out, and where neither says anything the
   declaration stands. The counts are in `<table>.provenance.yaml`.
 
 ## Selection

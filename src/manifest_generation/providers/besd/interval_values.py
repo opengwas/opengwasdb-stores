@@ -99,7 +99,7 @@ def number_variants(numbers: dict[str, np.ndarray], names: dict[str, tuple[np.nd
     frequency = numbers["af"][first]
     if not (np.abs(frequency[variant] - numbers["af"]) <= FREQUENCY_ROUNDING).all():
         raise IntervalValuesError("a variant has two frequencies")
-    if not ((frequency > 0) & (frequency < 1)).all():
+    if not ((numbers["af"] > 0) & (numbers["af"] < 1)).all():
         raise IntervalValuesError("a frequency is not between 0 and 1")
     ids, known_as = names["variant_id"]
     if not (ids[first][variant] == ids).all():

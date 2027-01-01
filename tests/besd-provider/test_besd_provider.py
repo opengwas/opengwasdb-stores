@@ -321,7 +321,7 @@ class IndelReferenceTest(unittest.TestCase):
             return mock.Mock(returncode=0)
 
         with mock.patch("manifest_generation.providers.besd.indel_references.subprocess.run", to_cpra):
-            lines, _ = settle_chromosome([Indel("1", "rs1", 10, "CA", "C", 0.3)], frozenset(), resources)
+            lines, _, _ = settle_chromosome([Indel("1", "rs1", 10, "CA", "C", 0.3)], frozenset(), resources)
         return lines, ran[0]
 
     def test_the_common_variants_are_read_once_and_by_chromosome(self) -> None:

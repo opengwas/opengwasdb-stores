@@ -10,10 +10,13 @@ repeat both alleles fit the sequence, so the build's own check cannot tell. Two 
 2. dbSNP: which reading has the rsid the study gives the variant, or one it was merged into.
 
 Where either settles an indel, that is its reference allele. Where they disagree the indel is
-left out, and so dropped by the build. Where neither settles it the study's declaration stands.
+left out, and so dropped by the build. Where ``indel_references`` found evidence for both
+readings (``conflict``) dbSNP decides, and the indel is left out if it cannot; where it found the
+frequency too far from the population's, or a reference allele the source's genome does not have,
+the indel is left out. Where nothing is said either way the study's declaration stands.
 
 ``--declared`` has ``chromosome``, ``position``, ``ref``, ``alt`` and ``study_id`` (as
-``interval_values`` writes it). The table written has the first four, which ``opengwasdb
+``interval_values`` writes it). ``<evidence>.unsettled.tsv.gz`` is read with ``--evidence``. The table written has the first four, which ``opengwasdb
 build-ragged-besd --indel-references`` reads, and ``decided_by``. ``<out>.provenance.yaml``
 records the inputs and how many indels each rule settled and turned. Nothing is overwritten.
 
@@ -35,19 +38,22 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from manifest_generation.providers.besd.indel_references import UNSETTLED_SUFFIX
 from manifest_generation.providers.besd.interval_values import write_gzip
 from manifest_generation.source_inventory import InventoryError, atomic_write, sha256_file
 
 COLUMNS = ["chromosome", "position", "ref", "alt"]
+#: Why ``indel_references`` left an indel unsettled, where that leaves the study's declaration standing.
+SILENT = {"undecided", "genome_only"}
 
 
 class IndelDirectionError(InventoryError):
     """The table cannot be written from these inputs."""
 
 
-def _keyed(path: Path, columns: Sequence[str]) -> pd.DataFrame:
+def _keyed(path: Path, columns: Sequence[str], names: dict[str, str] | None = None) -> pd.DataFrame:
     """The table at ``path``, by place and unordered alleles, each there once."""
-    table = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False)
+    table = pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False).rename(columns=names or {})
     if not set(columns) <= set(table):
         raise IndelDirectionError(f"{path} has not the columns {', '.join(columns)}")
     first = table["ref"] < table["alt"]
@@ -71,7 +77,7 @@ def by_rsid(declared: pd.DataFrame, rsids: Any) -> tuple[np.ndarray, np.ndarray]
     return tuple((rsid == current) & (current > 0) for rsid in found)
 
 
-def decide(declared: pd.DataFrame, evidence: pd.DataFrame, rsids: Any) -> pd.DataFrame:
+def decide(declared: pd.DataFrame, evidence: pd.DataFrame, unsettled: pd.DataFrame, rsids: Any) -> pd.DataFrame:
     """``declared`` with ``decided_by`` and ``turned``, its alleles in the direction decided."""
     known = evidence["ref"].reindex(declared.index)
     stands, turns = by_rsid(declared, rsids)
@@ -79,7 +85,10 @@ def decide(declared: pd.DataFrame, evidence: pd.DataFrame, rsids: Any) -> pd.Dat
     population = np.where(known.isna(), 0, np.where(known == declared["ref"], 1, -1))
     dbsnp = stands.astype("i8") - turns.astype("i8")
     way = np.where(population != 0, population, dbsnp)
-    conflict = population * dbsnp == -1
+    reason = unsettled["reason"].reindex(declared.index)
+    torn = (reason == "conflict").to_numpy()
+    against = (reason.notna() & ~reason.isin(SILENT)).to_numpy() & ~torn
+    conflict = (population * dbsnp == -1) | (torn & (dbsnp == 0)) | against
     turned = (way == -1) & ~conflict
     return declared.assign(
         ref=declared["ref"].where(~turned, declared["alt"]), alt=declared["alt"].where(~turned, declared["ref"]), turned=turned,
@@ -95,10 +104,12 @@ def write(declared: Path, evidence: Path, dbsnp: Path, out: Path) -> dict[str, A
     for path in (out, record):
         if path.exists():
             raise IndelDirectionError(f"{path} exists: recorded inputs are not rewritten")
+    rest = Path(f"{evidence}{UNSETTLED_SUFFIX}")
     ours, theirs = _keyed(declared, [*COLUMNS, "study_id"]), _keyed(evidence, COLUMNS)
-    if not theirs.index.isin(ours.index).all():
-        raise IndelDirectionError(f"{evidence} names an indel that {declared} does not: they are of different file sets")
-    table = decide(ours, theirs, DbsnpRsids(dbsnp))
+    unsettled = _keyed(rest, ["chromosome", "position", "ref", "alt", "reason"], {"a1": "ref", "a2": "alt"})
+    if set(theirs.index) & set(unsettled.index) or set(theirs.index) | set(unsettled.index) != set(ours.index):
+        raise IndelDirectionError(f"{evidence} and {rest} have not the indels of {declared}: they are of different file sets")
+    table = decide(ours, theirs, unsettled, DbsnpRsids(dbsnp))
     kept = table[table["decided_by"] != "conflict"]
     counts = {
         "declared": len(table), "named": len(kept), "left_out_as_conflicting": len(table) - len(kept),
@@ -111,6 +122,7 @@ def write(declared: Path, evidence: Path, dbsnp: Path, out: Path) -> dict[str, A
             "written_by": f"manifest_generation.providers.besd.indel_directions sha256:{sha256_file(Path(__file__))}",
             "declared": {"path": str(declared), "sha256": sha256_file(declared)},
             "evidence": {"path": str(evidence), "sha256": sha256_file(evidence)},
+            "unsettled": {"path": str(rest), "sha256": sha256_file(rest)},
             "dbsnp": {"path": str(dbsnp), "provenance_sha256": sha256_file(dbsnp / "provenance.json")},
             "table": {"path": str(out), "sha256": sha256_file(out)}, "counts": counts,
         }, sort_keys=False, width=100))

@@ -47,11 +47,11 @@ notes: >
   imputed on GRCh37, and in a repeat both alleles of an indel fit the sequence. So
   manifest_generation.providers.besd.indel_directions checked the direction of all 533,482. Known
   variants at the study's frequency settled 522,886, and turned 301 of them round; the study's own
-  rsid in dbSNP settled 5,667 more and turned 11; 4,926 that nothing settles are as the study
-  has them. 3 are left out because the two rules disagree. The build drops those, and any variant that
+  rsid in dbSNP settled 5,667 more and turned 11; 4,263 that nothing speaks to are as the
+  study has them. 666 are left out because the evidence conflicts. The build drops those, and any variant that
   GRCh38 does not bear out, so the Store will have slightly fewer associations than the file set.
   The indel-reference table (opengwasdb ADR 0129) has the sha256
-  252f7e92003b08171abc68837eb3cd371ffbaaa7212989821b59e44ddf58dcec; the Store's provenance
+  e94cf8ef24b5ba1e1d8e88ffa8ca2e81817d73e91956623dcde9569a54bc09d4; the Store's provenance
   records the one its build read, and the two must agree before the Store is accepted.
 
   Ancestry is one measurement, not 111,890, because every splicing event shares one .esi. The build writes

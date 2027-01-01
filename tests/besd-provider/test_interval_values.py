@@ -120,6 +120,10 @@ class IntervalValues(unittest.TestCase):
                 self.refused(message)
                 self.rows["1"].pop()
 
+    def test_every_rows_frequency_is_tested_and_not_only_a_variants_first(self) -> None:
+        self.rows["1"] += [row("G1", 999, "C", "T", 1, 1, af="0.9999999"), row("G2", 999, "C", "T", 1, 1, af="1.0", tss=5000)]
+        self.refused("between 0 and 1")
+
     def test_an_allele_spelt_na_is_not_missing(self) -> None:
         self.rows["1"].append(row("G1", 999, "NA", "C", 1, 1))
         self.refused("ACGT")

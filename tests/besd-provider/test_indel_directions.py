@@ -41,10 +41,14 @@ class IndelDirections(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def run_it(self, declared, evidence):
-        for name, header, rows in (("declared", "study_id", declared), ("evidence", "decided_by", evidence)):
+    def run_it(self, declared, evidence, unsettled=None):
+        if unsettled is None:  # what the evidence does not name, it is undecided about
+            unsettled = [[*r[:2], r[3], r[2], "undecided"] for r in declared if r[:2] not in [e[:2] for e in evidence]]
+        for name, header, rows in (("declared", "study_id", declared), ("evidence", "decided_by", evidence),
+                                   ("evidence.gz.unsettled.tsv", "reason", unsettled)):
+            alleles = ["a1", "a2"] if header == "reason" else ["ref", "alt"]
             with gzip.open(self.root / f"{name}.gz", "wt") as out:
-                out.write("\t".join(["chromosome", "position", "ref", "alt", header]) + "\n" + "".join("\t".join(r) + "\n" for r in rows))
+                out.write("\t".join(["chromosome", "position", *alleles, header]) + "\n" + "".join("\t".join(r) + "\n" for r in rows))
         out = self.root / "out.tsv.gz"
         counts = write(self.root / "declared.gz", self.root / "evidence.gz", self.root, out)
         with gzip.open(out, "rt") as lines:
@@ -71,6 +75,18 @@ class IndelDirections(unittest.TestCase):
         with self.assertRaisesRegex(IndelDirectionError, "not rewritten"):
             self.run_it([], [])
 
+    def test_evidence_that_was_rejected_is_not_silence(self) -> None:
+        places = [("10", "rs1"), ("20", "rs2"), ("50", "rs5"), ("60", "rs6"), ("70", "rs7")]
+        counts, rows = self.run_it([["1", place, "AC", "A", rsid] for place, rsid in places], [], [
+            ["1", "10", "AC", "A", "conflict"], ["1", "20", "A", "AC", "conflict"], ["1", "50", "AC", "A", "conflict"],
+            ["1", "60", "AC", "A", "frequency_disagrees"], ["1", "70", "AC", "A", "genome_only"]])
+        self.assertEqual(rows, [
+            ["1", "10", "AC", "A", "dbsnp_rsid"],
+            ["1", "20", "A", "AC", "dbsnp_rsid"],
+            # 50: dbSNP cannot settle it. 60: it may not.
+            ["1", "70", "AC", "A", "study"]])
+        self.assertEqual(counts["left_out_as_conflicting"], 2)
+
     def test_tables_that_do_not_belong_together_are_refused(self) -> None:
         good = ["1", "10", "AC", "A", "rs1"]
         for declared, evidence, message in (
@@ -80,6 +96,8 @@ class IndelDirections(unittest.TestCase):
             with self.assertRaisesRegex(IndelDirectionError, message):
                 self.run_it(declared, evidence)
             self.assertFalse((self.root / "out.tsv.gz").exists())
+        with self.assertRaisesRegex(IndelDirectionError, "different file sets"):  # one that neither table has
+            self.run_it([good], [], [])
 
 
 if __name__ == "__main__":

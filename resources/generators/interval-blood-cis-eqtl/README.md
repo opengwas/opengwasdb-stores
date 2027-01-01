@@ -52,7 +52,7 @@ PYTHONPATH=src python3 -m manifest_generation.providers.besd.source_metadata_ada
 
 Both file sets were read back with separate code and joined to the study's tables by phenotype,
 position and alleles: every beta, SE and frequency is the published one. Writing took 19 and 57
-seconds and at most 15 and 31 GiB of memory over all its processes; each other step, under 25
+seconds (48 and 98 on a busy server) and at most 15 and 31 GiB of memory over all its processes; each other step, under 25
 seconds and 12 GiB. A Store has slightly fewer associations than its file set, because the build
 drops variants whose alleles GRCh38 does not bear out.
 
@@ -69,8 +69,8 @@ drops variants whose alleles GRCh38 does not bear out.
   |---|---|---|---|---|
   | a known variant at the study's frequency | 648,689 | 347 | 522,886 | 301 |
   | the study's rsid in dbSNP | 6,952 | 11 | 5,667 | 11 |
-  | neither: as the study has it | 5,884 | | 4,926 | |
-  | left out: the two disagree | 3 | | 3 | |
+  | no evidence either way: as the study has it | 5,162 | | 4,263 | |
+  | left out: the evidence conflicts | 725 | | 666 | |
 - **Direction.** Against GTEx v10 whole blood on chromosome 22, 99.2% of 19,273 associations
   strong in both go the same way, and the allele frequencies correlate at 0.998.
 - **gpmap's copy.** Its effects and frequencies are the published ones. 1,308,497 eQTL and 1,245,438
