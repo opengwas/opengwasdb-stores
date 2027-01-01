@@ -109,7 +109,8 @@ def to_bytes(silhouettes: Silhouettes, manifest: bytes, analyses: bytes) -> byte
 
 
 def current(content: bytes | None, manifest: bytes | None, analyses: bytes | None) -> Silhouettes | None:
-    """The file's rows when it was read from the Store with these two files, in this layout; else None.
+    """The file's rows when it was read from the Store with these two files, in this layout
+    and with every part; else None.
 
     An unreadable file raises `ValueError`: it is a fault, not a Store without silhouettes.
     """
@@ -121,7 +122,9 @@ def current(content: bytes | None, manifest: bytes | None, analyses: bytes | Non
                 return None
             found = Silhouettes(held["analysis_ids"].tolist(), held["bins"], held["leads"], held["observed"],
                                 bool(held["drawn"]))
-    except (OSError, KeyError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
+    except KeyError:  # written before the file held all of these
+        return None
+    except (OSError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
         raise ValueError(f"not a silhouettes file: {exc}") from exc
     for name, held in (("bins", found.bins), ("leads", found.leads)):
         if held.dtype != np.uint8 or held.shape != (len(found.analysis_ids), N_BINS):

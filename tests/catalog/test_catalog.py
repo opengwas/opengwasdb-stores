@@ -2151,6 +2151,17 @@ class SilhouetteTest(TempDirCase):
             code, said = self.make("--stage")
         self.assertEqual((code, "refused" in said, list(served.iterdir())), (1, True, []))
 
+    def test_a_file_without_every_part_is_out_of_date(self) -> None:
+        self.store()
+        self.make()
+        path = silhouettes.path_of(self.root, "OGS-00001")
+        with np.load(path) as held:
+            parts = {name: held[name] for name in held.files if name != "observed"}
+        np.savez_compressed(path, **parts)
+        self.build()
+        self.assertEqual(self.rows(), {})
+        self.assertNotIn("up to date", self.make()[1])
+
     def test_a_damaged_file_refuses_the_build(self) -> None:
         self.store()
         self.make()
