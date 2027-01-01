@@ -218,7 +218,9 @@ class MapTraitsTest(unittest.TestCase):
         (queue,) = self.resource.glob("review-queue-*.tsv")
         header, row = (line.split("\t") for line in queue.read_text(encoding="utf-8").splitlines())
         cells = dict(zip(header, row)) | {"review_decision": "accept", "curator": "C", "curated_at": "2027-01-02"}
-        for quoting, note in ((csv.QUOTE_NONE, '"[from the source]"'), (csv.QUOTE_MINIMAL, "a note")):
+        for quoting, note in ((csv.QUOTE_NONE, '"[from the source]"'), (csv.QUOTE_MINIMAL, "a note"), (csv.QUOTE_MINIMAL, "blank")):
+            if note == "blank":  # no JSON cell to tell by
+                cells |= {"candidates": "[]", "probabilities": ""}
             with queue.open("w", encoding="utf-8", newline="") as handle:
                 out = csv.writer(handle, delimiter="\t", quoting=quoting, quotechar=None if quoting else '"',
                                  lineterminator="\n")
@@ -243,6 +245,10 @@ class ForkedShortlistsTest(unittest.TestCase):
         threads = len(os.listdir("/proc/self/task"))
         self.assertEqual(round_mod._in_a_fork(lambda: {"a": [("EFO:1", 0.5)]}), {"a": [("EFO:1", 0.5)]})
         self.assertEqual(len(os.listdir("/proc/self/task")), threads)
+
+    def test_a_process_that_dies_is_an_error(self) -> None:
+        with self.assertRaisesRegex(round_mod.RoundStateError, "died"):
+            round_mod._in_a_fork(lambda: os._exit(137))
 
     def test_several_processes_give_the_serial_result_in_order(self) -> None:
         items = list(range(200))

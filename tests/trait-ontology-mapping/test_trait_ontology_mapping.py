@@ -225,7 +225,7 @@ class AssessedByDefaultTests(_TableCase):
 
     def test_a_label_without_an_outcome_is_refused(self) -> None:
         for text in ("label\toutcome\nnew\treview\n", "trait_label\nnew\n", "trait_label\toutcome\nnew\n",
-                     "trait_label\toutcome\nnew\tmaybe\n"):
+                     "trait_label\toutcome\nnew\tmaybe\n", "trait_label\toutcome\tround_id\nnew\treview\n"):
             with self.subTest(text), self.assertRaisesRegex(TraitOntologyMappingError, "outcome"):
                 self.unassessed(SourceTrait("A1", "New", "", ""), assessed=text)
 

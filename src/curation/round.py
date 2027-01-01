@@ -52,6 +52,8 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import concurrent.futures.process
+import contextlib
 import csv
 import hashlib
 import math
@@ -64,7 +66,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 import yaml
 
@@ -939,6 +941,17 @@ def _call_forked(item: Any) -> Any:
     return _forked_call(item)
 
 
+@contextlib.contextmanager
+def _forked_pool(workers: int) -> Iterator[concurrent.futures.ProcessPoolExecutor]:
+    """Forked processes; one that dies is an error, not a wait for ever."""
+    try:
+        with concurrent.futures.ProcessPoolExecutor(
+                workers, mp_context=multiprocessing.get_context("fork")) as pool:
+            yield pool
+    except concurrent.futures.process.BrokenProcessPool as exc:
+        raise RoundStateError("a process searching for candidates died; run this again") from exc
+
+
 def _map_forked(call: Any, items: Sequence[Any], workers: int) -> list[Any]:
     """``[call(item) for item in items]``, in order, over ``workers`` forked processes.
 
@@ -950,8 +963,8 @@ def _map_forked(call: Any, items: Sequence[Any], workers: int) -> list[Any]:
     first = [call(items[0])]
     _forked_call = call
     try:
-        with multiprocessing.get_context("fork").Pool(workers) as pool:
-            return first + pool.map(_call_forked, items[1:], chunksize=8)
+        with _forked_pool(workers) as pool:
+            return first + list(pool.map(_call_forked, items[1:], chunksize=8))
     finally:
         _forked_call = None
 
@@ -961,8 +974,8 @@ def _in_a_fork(call: Any) -> Any:
     global _forked_call
     _forked_call = lambda _: call()
     try:
-        with multiprocessing.get_context("fork").Pool(1) as pool:
-            return pool.apply(_call_forked, (None,))
+        with _forked_pool(1) as pool:
+            return pool.submit(_call_forked, None).result()
     finally:
         _forked_call = None
 

@@ -23,8 +23,8 @@ resource's ``resource.yaml`` under ``assessment``. Labels are embedded in this
 process; the one thing that leaves the host is each label with its shortlist of
 ontology terms, to the chooser. With nothing to assess, nothing is read or sent.
 
-A stopped run resumes wherever it stopped: ``<snapshot>.pending`` names its round
-directory until the run ends, and each answer already paid for is kept there.
+A stopped run resumes wherever it stopped: ``<snapshot>-<table>.pending`` names its
+round directory until the run ends, and each answer already paid for is kept there.
 """
 
 from __future__ import annotations
@@ -170,7 +170,7 @@ def _round_name(snapshot: str, labels: Iterable[str], pins: Mapping[str, Any], r
 
 
 def _unfinished_round(
-    pending: Path, queue: Iterable[str], pins: Mapping[str, Any], resource_dir: Path,
+    pending: Path, snapshot: str, queue: Iterable[str], pins: Mapping[str, Any], resource_dir: Path,
 ) -> Path | None:
     """The round an earlier run stopped in, if it asks this question of these labels and perhaps more.
 
@@ -183,7 +183,6 @@ def _unfinished_round(
     if not (round_dir / QUEUE_FILENAME).is_file():
         return None
     labels = [entry.trait_label for entry in round_mod._queue_entries_from_tsv(round_dir / QUEUE_FILENAME)]
-    snapshot = pending.name.removesuffix(".pending")
     asked = set(map(gap_scan.normalize_trait_label, labels))
     if round_dir.name != _round_name(snapshot, labels, pins, resource_dir) or not (
             asked >= set(map(gap_scan.normalize_trait_label, queue))):
@@ -259,8 +258,9 @@ def map_traits(
         return Outcome(None, 0, 0, 0, 0, 0, 0.0)
     pins = _pins(resource_dir)
     snapshot = provenance_path.name.removesuffix(".meta.yaml")
-    pending = Path(rounds_root) / f"{snapshot}.pending"
-    round_dir = _unfinished_round(pending, queue, pins, resource_dir)
+    table = hashlib.sha256(str(Path(resource_dir).resolve()).encode()).hexdigest()[:8]
+    pending = Path(rounds_root) / f"{snapshot}-{table}.pending"
+    round_dir = _unfinished_round(pending, snapshot, queue, pins, resource_dir)
     if round_dir is None:
         round_dir = Path(rounds_root) / _round_name(snapshot, queue, pins, resource_dir)
         promotion._write_text_atomically(gap_scan.format_queue_tsv([

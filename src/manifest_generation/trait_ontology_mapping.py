@@ -248,9 +248,9 @@ def _assessed_labels(path: Path) -> frozenset[str]:
         if not {"trait_label", "outcome"} <= set(reader.fieldnames or []):
             raise TraitOntologyMappingError(f"{path} has no trait_label or no outcome column")
     for number, row in enumerate(rows, start=2):
-        if not row["trait_label"] or row["outcome"] not in ASSESSED_OUTCOMES:
+        if not row["trait_label"] or row["outcome"] not in ASSESSED_OUTCOMES or None in row.values():
             raise TraitOntologyMappingError(
-                f"{path} line {number}: a label needs an outcome, one of {', '.join(ASSESSED_OUTCOMES)}")
+                f"{path} line {number}: a whole row needs a label and an outcome, one of {', '.join(ASSESSED_OUTCOMES)}")
     return frozenset(_normalise_label(row["trait_label"]) for row in rows)
 
 
