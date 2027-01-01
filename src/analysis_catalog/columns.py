@@ -222,13 +222,21 @@ def quoted(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
-def _create(table: str, columns: dict[str, str], suffix: str = "") -> str:
-    body = ",\n    ".join(f"{quoted(name)} {kind}" for name, kind in columns.items())
+def _create(table: str, columns: dict[str, str], suffix: str = "", key: str = "") -> str:
+    """`key` is the primary key of a table whose key is more than one column."""
+    body = ",\n    ".join([*(f"{quoted(name)} {kind}" for name, kind in columns.items()), *([f"PRIMARY KEY ({key})"] if key else [])])
     return f"CREATE TABLE {table} (\n    {body}\n){suffix}"
 
 
 EXCLUSIONS_COLUMNS: dict[str, str] = {
     "store_id": "TEXT NOT NULL REFERENCES stores(store_id)", "reason": "TEXT NOT NULL", "n_analyses": "INTEGER NOT NULL",
+}
+
+#: An Analysis's imputed associations in one band of the panel's minor allele frequency (`analysis_catalog.imputation`, #424).
+IMPUTATION_COLUMNS: dict[str, str] = {
+    "id": "TEXT NOT NULL REFERENCES analyses(id)", "maf_from": "REAL NOT NULL", "maf_to": "REAL NOT NULL",
+    "n": "INTEGER NOT NULL", "r2_mean": "REAL NOT NULL", "r2_p5": "REAL NOT NULL", "r2_p25": "REAL NOT NULL",
+    "r2_p50": "REAL NOT NULL", "r2_p75": "REAL NOT NULL", "r2_p95": "REAL NOT NULL",
 }
 
 DDL: tuple[str, ...] = (
@@ -241,6 +249,7 @@ DDL: tuple[str, ...] = (
     # genome, its height and its Clump Leads, drawn as `catalog_meta.silhouette_layout` says (`analysis_catalog.silhouettes`, #424).
     _create("silhouettes", {"id": "TEXT PRIMARY KEY REFERENCES analyses(id)", "bins": "BLOB NOT NULL",
                             "leads": "BLOB NOT NULL"}, " WITHOUT ROWID"),
+    _create("imputation_quality", IMPUTATION_COLUMNS, " WITHOUT ROWID", key="id, maf_from"),
     # The Analyses each listed Store left out, by reason (`analysis_catalog.corrections`, #424).
     _create("exclusions", EXCLUSIONS_COLUMNS),
     _create("selection", {

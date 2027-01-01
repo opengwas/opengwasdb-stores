@@ -1,4 +1,4 @@
-"""`pixi run silhouettes`: read each built Store's Manhattan silhouettes for the Analysis Catalog (#424).
+"""`pixi run silhouettes`: read what the Analysis Catalog draws from each built Store (#424).
 
     pixi run silhouettes [--registry stores] [--artifact-root PATH] [--store OGS-00011 ...]
 
@@ -6,7 +6,10 @@ Writes `<artifact-root>/catalog/silhouettes/<store_id>.npz` (`analysis_catalog.s
 registered Store that has none for the release on disk, and leaves the others alone. Run it before
 `pixi run catalog`. It reads two arrays of the loosest Top-Hit tier and the clumps of the strictest, never
 an association plane but one, the Z that counts the observed associations, which is most of the time it takes.
-It writes nothing else. A Store that covers only cis regions gets the counts and no silhouette: it would be one bar.
+A Store that covers only cis regions gets the counts and no silhouette: it would be one bar.
+
+For a Reference-Completed Store it also writes `<store_id>.imputation.npz` (`analysis_catalog.imputation`), from
+the `r2_pred` plane, on the same terms: each file is made when it is missing or out of date. It writes nothing else.
 """
 
 from __future__ import annotations
@@ -18,9 +21,10 @@ import json
 import os
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import ModuleType
 
 import numpy as np
 import zarr
@@ -28,7 +32,7 @@ from ogquery.hybrid import dense_component_path, dense_to_shared_path
 from ogquery.stats import log10_p_two_sided, z_critical
 from ogquery.top_hits import index_group, threshold_key
 
-from analysis_catalog import publish, silhouettes
+from analysis_catalog import imputation, publish, silhouettes
 from analysis_catalog.build import registered_store_ids
 from analysis_catalog.errors import CatalogError
 from ogstores import paths
@@ -191,6 +195,61 @@ def observed_counts(store: Path, layout: str, imputed: np.ndarray, workers: int)
     return held - imputed
 
 
+def score_counts(store: Path, layout: str, imputed: np.ndarray, workers: int) -> np.ndarray:
+    """How many of each Analysis's imputed associations have each `r2_pred` code, by band of panel frequency."""
+    # A Hybrid's overflow is never imputed.
+    component = dense_component_path(store) if layout == "hybrid" else store
+    group = zarr.open_group(component / "data.zarr", mode="r")
+    ragged = "ragged" in group
+    plane = group["ragged"] if ragged else group
+    if "r2_pred" not in plane or "eaf_reference" not in plane:
+        raise CatalogError(f"{component}: it holds imputed associations, and no r2_pred or eaf_reference")
+    score = plane["r2_pred"]
+    if score.dtype != np.uint8 or score.fill_value != imputation.R2_NONE:
+        raise CatalogError(f"{component}: its r2_pred is {score.dtype} filled with {score.fill_value}")
+    bands = imputation.band_of(plane["eaf_reference"][:])
+    codes, n_bands = imputation.R2_NONE + 1, imputation.N_BANDS + 1  # the last of each is none
+    found = np.zeros((len(imputed), n_bands, codes), dtype=np.int64)
+    if ragged:
+        offsets, variant_index = plane["offsets"][:].astype(np.int64), plane["variant_index"]
+        if len(offsets) != len(imputed) + 1 or offsets[0] != 0 or not offsets[-1] == score.shape[0] == variant_index.shape[0]:
+            raise CatalogError(f"{component}: its offsets do not fit its associations")
+        band_rows = max(1, BAND_ROWS // score.chunks[0]) * score.chunks[0]
+        parts = [(first,) for first in range(0, score.shape[0], band_rows)]
+
+        def count(first: int) -> tuple[int, np.ndarray]:
+            code = score[first:first + band_rows]
+            scored = np.flatnonzero(code != imputation.R2_NONE)
+            analysis = np.searchsorted(offsets, first + scored, side="right") - 1
+            band = bands[variant_index[first:first + band_rows][scored]]
+            key = (analysis * n_bands + band) * codes + code[scored]
+            return 0, np.bincount(key, minlength=found.size).reshape(found.shape)
+    else:
+        if score.shape != (len(bands), len(imputed)):
+            raise CatalogError(f"{component}: its r2_pred is {score.shape}, not {(len(bands), len(imputed))}")
+        rows, columns = score.shards or score.chunks
+        parts = [(row, column) for row in range(0, score.shape[0], rows) for column in range(0, score.shape[1], columns)]
+
+        def count(row: int, column: int) -> tuple[int, np.ndarray]:
+            part = np.ascontiguousarray(score[row:row + rows, column:column + columns].T)
+            key = bands[row:row + rows] * codes
+
+            def of(code: np.ndarray) -> np.ndarray:
+                scored = np.flatnonzero(code != imputation.R2_NONE)  # most are not
+                return np.bincount(key[scored] + code[scored], minlength=n_bands * codes)
+
+            return column, np.stack([of(code) for code in part]).reshape(-1, n_bands, codes)
+    with ThreadPoolExecutor(workers) as pool:
+        for first, part in pool.map(lambda part: count(*part), parts):
+            found[first:first + len(part)] += part
+    found = found[:, :, :-1]
+    if np.any(found.sum(axis=(1, 2)) != imputed):
+        raise CatalogError(f"{store}: its r2_pred scores are not the completion_n_imputed_total of its analyses.tsv")
+    if found[:, -1].any():
+        raise CatalogError(f"{store}: an imputed association has no panel frequency")
+    return found[:, :-1]
+
+
 def _metadata(store: Path) -> tuple[bytes, bytes]:
     return (store / "manifest.json").read_bytes(), (store / "analyses.tsv").read_bytes()
 
@@ -229,12 +288,43 @@ def read_store(store: Path, metadata: tuple[bytes, bytes], workers: int) -> silh
                                    np.minimum(leads, 255).astype(np.uint8), observed, drawn=not cis)
 
 
-def _held(output: Path, store_id: str, metadata: tuple[bytes, bytes]) -> bool:
+def read_imputation(store: Path, metadata: tuple[bytes, bytes], workers: int) -> imputation.Imputation | None:
+    """A Store's imputation summaries, or None where nothing in it was imputed or its format is too old."""
+    manifest = json.loads(metadata[0])
+    if _older(manifest["format_version"]):
+        return None
+    rows = analysis_rows(metadata[1])
+    imputed = np.array([int(row.get("completion_n_imputed_total") or 0) for row in rows], dtype=np.int64)
+    if not imputed.any():
+        return None
+    counts = score_counts(store, manifest["primary_layout"], imputed, workers)
+    if _metadata(store) != metadata:
+        raise CatalogError(f"{store} was replaced while it was read; run this again")
+    return imputation.summarise([row["analysis_id"] for row in rows], counts)
+
+
+def _held(kind: ModuleType, output: Path, store_id: str, metadata: tuple[bytes, bytes]) -> bool:
     """Whether the file there is up to date. A damaged one is not, and is written again."""
     try:
-        return silhouettes.current(silhouettes.read(output, store_id), *metadata) is not None
+        return kind.current(kind.read(output, store_id), *metadata) is not None
     except ValueError:
         return False
+
+
+def _make(kind: ModuleType, reader: Callable, store: Path, output: Path, store_id: str, workers: int, force: bool) -> str:
+    """Write one Store's file of one kind unless it is up to date, and say what was done."""
+    metadata = _metadata(store)
+    if not force and _held(kind, output, store_id, metadata):
+        return "up to date"
+    found = reader(store, metadata, workers)
+    if found is None:
+        return f"not made: nothing was imputed, or a format before {OLDEST}"
+    target = kind.path_of(output, store_id)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_suffix(f".{os.getpid()}.partial")
+    partial.write_bytes(kind.to_bytes(found, *metadata))
+    os.replace(partial, target)
+    return f"read for {len(found.analysis_ids)} Analyses"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -269,29 +359,18 @@ def main(argv: list[str] | None = None) -> int:
             failed += 1
             continue
         store = paths.store_path(store_id, root=root)
-        target = silhouettes.path_of(output, store_id)
-        began = time.monotonic()
-        try:
-            if not (store / "manifest.json").is_file():
-                print(f"{store_id}: not built here")
-                continue
-            metadata = _metadata(store)
-            if not args.force and _held(output, store_id, metadata):
-                print(f"{store_id}: up to date")
-                continue
-            found = read_store(store, metadata, args.workers)
-            if found is None:
-                print(f"{store_id}: a format before {OLDEST}, so nothing to read")
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            partial = target.with_suffix(f".{os.getpid()}.partial")
-            partial.write_bytes(silhouettes.to_bytes(found, *metadata))
-            os.replace(partial, target)
-        except (CatalogError, OSError, ValueError, KeyError) as exc:
-            print(f"{store_id}: failed: {exc}", file=sys.stderr)
-            failed += 1
+        if not (store / "manifest.json").is_file():
+            print(f"{store_id}: not built here")
             continue
-        print(f"{store_id}: {len(found.analysis_ids)} Analyses in {time.monotonic() - began:.1f} s", flush=True)
+        for name, kind, reader in (("silhouettes", silhouettes, read_store), ("imputation", imputation, read_imputation)):
+            began = time.monotonic()
+            try:
+                said = _make(kind, reader, store, output, store_id, args.workers, args.force)
+            except (CatalogError, OSError, ValueError, KeyError) as exc:
+                print(f"{store_id}: {name} failed: {exc}", file=sys.stderr)
+                failed += 1
+                continue
+            print(f"{store_id}: {name} {said}, {time.monotonic() - began:.1f} s", flush=True)
     return 1 if failed else 0
 
 
