@@ -2,7 +2,7 @@ store_id: OGS-00034
 label: brainmeta-cis-eqtl
 association_coverage: cis
 access_posture: embargoed
-status: accepted
+status: validated
 accepted_at: '2027-01-01T14:56:25Z'
 derived_from: null
 created_at: '2027-01-01T14:18:39Z'
@@ -62,8 +62,12 @@ notes: 'Every probe of BrainMeta v2''s 22 per-chromosome cis-eQTL BESD file sets
   so nothing resolves it there.
 
 
-  Candidate status: human review required before acceptance (issue #153). 16743 included, 0 excluded of
-  16743 frozen inventory rows.
+  16743 included, 0 excluded of 16743 frozen inventory rows.
+
+
+  2027-01-01: accepted by the owner, built with opengwasdb 0.59.2 and validated. The Store holds 268,908,033
+  of the 283,666,305 source associations; resources/generators/brainmeta-cis-eqtl/README.md accounts for
+  the rest, and says what was checked about the standard errors of strong signals.
 
 
   Evidence: frozen Source Inventory brainmeta-cis-eqtl-2027-01-01b (sha256 6c72fe45ae49466864ee372e1752d8c8718be928b4432cf4be606f3447b08cb3);

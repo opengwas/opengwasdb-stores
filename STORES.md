@@ -30,7 +30,7 @@ Generated master list of Store Releases in this registry.
 | `OGS-00027` | eqtlgen-full | false | ragged | observed_only | validated | 0.4.0 | 19,250 | 0 | 8,924,994 | 127,040,133 | true | passed |
 | `OGS-00032` | eas-hybrid-full | false | hybrid | reference_completed | validated | 0.4.0 | 369 | 340 | 17,923,854 | - | true | passed_with_warnings |
 | `OGS-00033` | afr-hybrid-full | false | hybrid | reference_completed | validated | 0.4.0 | 193 | 165 | 34,516,273 | - | true | passed_with_warnings |
-| `OGS-00034` | brainmeta-cis-eqtl | false | ragged | observed_only | candidate | - | 16,743 | 0 | - | - | - | passed |
+| `OGS-00034` | brainmeta-cis-eqtl | false | ragged | observed_only | validated | 0.4.0 | 16,743 | 0 | 11,056,345 | 268,908,033 | - | passed |
 
 ## Derived membership summaries
 

@@ -286,3 +286,15 @@ OGS-00033:
   assigned_ancestry: NA
   sample_size: 87-210093
   source_url: http://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/
+OGS-00034:
+  n_manifest: 16743
+  n_admitted: 16743
+  n_excluded: 0
+  n_analyses: 16743
+  first_author: Qi
+  publication_pmid: '35982161'
+  tissue: brain_cortex
+  context: NA
+  assigned_ancestry: EUR
+  sample_size: '2443'
+  source_url: https://yanglab.westlake.edu.cn/data/brainmeta
