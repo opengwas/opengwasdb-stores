@@ -1,0 +1,80 @@
+store_id: OGS-00037
+label: interval-blood-cis-sqtl
+association_coverage: cis
+access_posture: public
+status: candidate
+derived_from: null
+created_at: '2027-01-01T22:55:52Z'
+source_snapshot_id: interval-blood-cis-sqtl-2027-01-01
+source_snapshot:
+  inventory_snapshot_id: interval-blood-cis-sqtl-2027-01-01
+  inventory_tsv_sha256: 27045fef7c99a6d2e570d6f31c20d16855906250a33706c94b6b2d5c0903575a
+  preflight_report: /data/opengwasdb/work/interval-blood-cis-sqtl/OGS-00037/preflight/interval-blood-cis-sqtl-2027-01-01.json
+  resolver_receipt: /data/opengwasdb/work/resolution/interval-blood-cis-sqtl/evidence/3f125f381087645a8077c93ac3a99ce6162f64abe871c13c83c8c847cc699798.json
+  resolver_receipt_sha256: 3f125f381087645a8077c93ac3a99ce6162f64abe871c13c83c8c847cc699798
+  resolver_opengwasdb_version: 0.59.2
+  besd_prefix: /data/opengwasdb/raw/interval-rnaseq/cis-sqtl
+  source_genome_build: hg38
+generator:
+  version: sha256:b3ae259ae5c7bcd876ebaf2f2d202d6677ecfe3f80655182230ef56d36f3e439
+  commands:
+  - python3 -m manifest_generation.generate_candidate OGS-00037 --config resources/generators/interval-blood-cis-sqtl/release-full.yaml
+    --cores 24
+  - opengwasdb resolve-analyses /data/opengwasdb/work/interval-blood-cis-sqtl/OGS-00037/resolver/analyses.tsv
+    /data/opengwasdb/work/resolution/interval-blood-cis-sqtl/checkpoint/3b2dc9c3eb9b73dd5d9ed2c0c2cd8c76aa93737bd009d4eeb5fc83b6ed3f4340
+    --ancestry-reference /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz --ancestry-groups
+    /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv --reference-build GRCh38 --chain-file
+    /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz --default-source-reader-capability opengwasdb.besd
+    --maf-floor 0.01 --tau 0.5 --delta 0.2 --n-min 5000 --residual-max 0.06 --n-workers 24 --resume
+description: 'The full cis-sQTL results of the INTERVAL study in whole blood (Tokolyi et al. 2025): 111,890
+  introns, in 4,732 English blood donors, with the published effects and standard errors and ancestry
+  measured from the study''s own allele frequencies. A Ragged Observed-Only candidate.
+
+  '
+notes: 'Every splicing event of Tokolyi et al., Nature Genetics 2025 (PMID 40038547, DOI 10.1038/s41588-025-02096-3),
+  one Analysis each, with every variant tested within 500 kb of the middle of the intron. The data are
+  published under CC BY 4.0 (https://zenodo.org/records/10354433). Genotypes were imputed on GRCh37 and
+  lifted to GRCh38 by the study; nothing is lifted here.
+
+  Everything is from the study''s own tables, written as one BESD file set by manifest_generation.providers.besd.interval_values:
+  344,051,600 of the 344,062,757 published rows. 5 rows have no SE and 11,152 are of an insertion and
+  a deletion of the same bases at one place, which the indel table cannot tell apart; they are left out.
+  gpmap''s copy of these results is not used: SMR had worked its standard errors out again from the P
+  values (up to 3.7% too large) and lost the associations of variants at round positions.
+
+  The effect scale is SD units of the intron''s excision ratio, declared and not estimated, and it is
+  approximate. The phenotypes are LeafCutter''s, whose script standardises each intron across people and
+  then applies an inverse normal transformation within each person, so an intron''s SD is near 1 and not
+  exactly 1: in the introns sampled the SEs imply 0.73 to 1.19 after the covariates (5% to 95%). The covariates
+  include 10 splicing components and 19 blood cell traits.
+
+  An Analysis is one intron. Its id is the study''s name for it with no colon or plus sign, which an Analysis
+  id cannot hold: 15:74590003:74591151:clu_111723_+ is 15_74590003_74591151_clu_111723_plus. The study''s
+  own name is its target_assay_id, and its target is the intron''s span. 7,262 introns lie in more than
+  one gene: their symbols are all given, and no single Ensembl gene is.
+
+  sample_size is the study''s 4,732 for every Analysis. The allele frequency is the study''s own, stored
+  per association, oriented to the effect allele and checked once against the UK Biobank "United Kingdom"
+  frequencies. The study''s effect allele is the genome''s reference allele, so the indel-reference table
+  (opengwasdb ADR 0129) names all 533,482 indels from it, and the build drops any that GRCh38 does not
+  bear out. The table''s sha256 is 2715797257d03a11bf15d2170d4677d7ffd632218d30a55c1cfc19d87135e259; the
+  Store''s provenance records the one its build read, and the two must agree before the Store is accepted.
+
+  Ancestry is one measurement, not 111,890, because every splicing event shares one .esi. The build writes
+  the Top-Hit Index itself; `top_hits: false` only schedules no second one. No Clumps are declared: they
+  can be added to the published Store later.
+
+
+  Candidate status: human review required before acceptance (issue #153). 111890 included, 0 excluded
+  of 111890 frozen inventory rows.
+
+
+  Evidence: frozen Source Inventory interval-blood-cis-sqtl-2027-01-01 (sha256 27045fef7c99a6d2e570d6f31c20d16855906250a33706c94b6b2d5c0903575a);
+  preflight report /data/opengwasdb/work/interval-blood-cis-sqtl/OGS-00037/preflight/interval-blood-cis-sqtl-2027-01-01.json;
+  resolution receipt /data/opengwasdb/work/resolution/interval-blood-cis-sqtl/evidence/3f125f381087645a8077c93ac3a99ce6162f64abe871c13c83c8c847cc699798.json
+  (sha256 3f125f381087645a8077c93ac3a99ce6162f64abe871c13c83c8c847cc699798).
+
+
+  Policy: full-reference AF ancestry assignment and source-AF-only quantitative phenotype-SD estimation
+  (issue #152); case-control rows use log_or/binary_trait; non-target/unassigned ancestry, orientation
+  failures, unusable source AF and ordinary resolution failures are controlled exclusions (sidecars/exclusions.tsv).'

@@ -1,5 +1,5 @@
 status: passed
-validated_at: '2027-01-01T22:19:20Z'
+validated_at: '2027-01-01T22:55:52Z'
 validator:
   name: manifest_generation.generate_candidate
   version: null
@@ -24,12 +24,12 @@ checks:
 reference_overlap:
   low_overlap_threshold: 0.05
   max_off_reference_share: 0.25
-  included_measured: 19166
-  ancestry_median_rate: 0.45366699028245305
-  ancestry_p05_rate: 0.45366699028245305
+  included_measured: 111890
+  ancestry_median_rate: 0.4487685790191714
+  ancestry_p05_rate: 0.4487685790191714
   ancestry_low_overlap_analyses: &id001 []
-  median_rate: 0.45366699028245305
-  p05_rate: 0.45366699028245305
+  median_rate: 0.4487685790191714
+  p05_rate: 0.4487685790191714
   p10_rate: null
   low_overlap_count: 0
   low_overlap_analyses: *id001
@@ -39,7 +39,7 @@ reference_overlap:
 store_composition:
   require_maf_filtered: false
   maf_floor: null
-  unfiltered_included: 19166
+  unfiltered_included: 111890
   unfiltered_included_off_reference_rows: null
   unfiltered_routed: 0
   unfiltered_routed_off_reference_rows: null
@@ -53,7 +53,7 @@ quality_checks:
     default_threshold: 1
     overridden: false
     results:
-      passed: 19166
+      passed: 111890
       failed: 0
       not_applicable: 0
       unmeasured: 0
@@ -69,7 +69,7 @@ quality_checks:
     default_threshold: null
     overridden: false
     results:
-      passed: 19166
+      passed: 111890
       failed: 0
       not_applicable: 0
       unmeasured: 0
@@ -85,7 +85,7 @@ quality_checks:
     default_threshold: null
     overridden: false
     results:
-      passed: 19166
+      passed: 111890
       failed: 0
       not_applicable: 0
       unmeasured: 0
@@ -101,7 +101,7 @@ quality_checks:
     default_threshold: null
     overridden: false
     results:
-      passed: 19166
+      passed: 111890
       failed: 0
       not_applicable: 0
       unmeasured: 0
@@ -119,7 +119,7 @@ quality_checks:
     results:
       passed: 0
       failed: 0
-      not_applicable: 19166
+      not_applicable: 111890
       unmeasured: 0
       invalid: 0
       warning: 0
@@ -134,7 +134,7 @@ trait_ontology_mapping:
   method_counts:
     source_provided: 0
     canonical_table_lookup: 0
-    unmapped: 19166
+    unmapped: 111890
   source_id_without_label: 0
   rejected_source_terms: []
 reports:
