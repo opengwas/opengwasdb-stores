@@ -118,6 +118,8 @@ def current(content: bytes | None, manifest: bytes | None, analyses: bytes | Non
         return None
     try:
         with np.load(io.BytesIO(content), allow_pickle=False) as held:
+            if not {"layout", "store"} <= set(held.files):
+                raise ValueError("not a silhouettes file: it does not name its layout and Store")
             if str(held["layout"]) != layout() or str(held["store"]) != store_digest(manifest, analyses):
                 return None
             found = Silhouettes(held["analysis_ids"].tolist(), held["bins"], held["leads"], held["observed"],

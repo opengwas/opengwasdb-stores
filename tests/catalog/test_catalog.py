@@ -2162,6 +2162,12 @@ class SilhouetteTest(TempDirCase):
         self.assertEqual(self.rows(), {})
         self.assertNotIn("up to date", self.make()[1])
 
+    def test_an_unrelated_file_is_refused(self) -> None:
+        unrelated = io.BytesIO()
+        np.savez_compressed(unrelated, other=np.zeros(3))
+        with self.assertRaisesRegex(ValueError, "not a silhouettes file"):
+            silhouettes.current(unrelated.getvalue(), b"", b"")
+
     def test_a_damaged_file_refuses_the_build(self) -> None:
         self.store()
         self.make()
