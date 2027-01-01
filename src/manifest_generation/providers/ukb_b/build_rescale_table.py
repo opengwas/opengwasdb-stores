@@ -255,7 +255,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     fields = (showcase_fields(args.showcase, needed) if args.showcase
               else {row["field_id"]: row for row in read(args.inputs / FIELDS)})
     added = {row["analysis_id"] for table in sorted(args.registered.parent.glob("increments/*/analyses.tsv"))
-             for row in read(table)}
+             for row in read(table)} - {t["analysis_id"] for t in traits}
     registered = [row["analysis_id"] for row in read(args.registered) if row["analysis_id"] not in added]
     built = tables(traits, fields, phesant_rules(args.inputs / PHESANT), registered)
     columns = {"rescale-ogs-00009.tsv": TABLE_COLUMNS, "unchanged-ogs-00009.tsv": UNCHANGED_COLUMNS,
