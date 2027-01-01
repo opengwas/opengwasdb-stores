@@ -1976,10 +1976,41 @@ def record_release_ids(bundle: Bundle, record: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
+#: The measurements a generator writes as null for the Store it has not built.
+CANDIDATE_OBSERVED: frozenset[str] = frozenset({
+    "format_version", "n_analyses", "n_variants", "n_associations", "store_bytes", "build_elapsed_s", "validate_status",
+})
+#: What only a record about a built Store carries at its top level.
+_BUILT_STORE_BLOCKS: tuple[str, ...] = (
+    "acceptance", "completion_state", "corrections", "increments", "post_additions", "recompletion", "rewrite",
+)
+
+
+def is_candidate_record(record: Mapping[str, Any]) -> bool:
+    """Whether a Validation Record describes a candidate, before any Store was built.
+
+    A candidate's `status` can be `passed` too: it is the verdict on the
+    evidence. Only the shape a generator emits counts: its module as the
+    `validator`, without a version, and every `CANDIDATE_OBSERVED`
+    measurement present and null, with nothing else measured. A record that
+    states anything about a Store is never taken for a candidate's.
+    """
+    validator, observed, checks = (record.get(k) for k in ("validator", "observed", "checks"))
+    if not (isinstance(validator, Mapping) and isinstance(observed, Mapping)):
+        return False
+    name = validator.get("name")
+    return (isinstance(name, str) and name.startswith("manifest_generation.") and validator.get("version") is None
+            and set(observed) == CANDIDATE_OBSERVED and all(v is None for v in observed.values())
+            and not (isinstance(checks, Mapping) and "store" in checks)
+            and not any(k in record for k in _BUILT_STORE_BLOCKS))
+
+
 def registered_release_id(bundle: Bundle) -> str | None:
     """The `release_id` the bundle's registered Validation Record published, or None when it served none (#627)."""
     record = bundle.validation
     if not isinstance(record, Mapping) or record.get("status") not in VALIDATED_RECORD_STATUSES:
+        return None
+    if is_candidate_record(record):
         return None
     return record_release_ids(bundle, record)[0]
 
@@ -3086,6 +3117,8 @@ __all__ = [
     "TRAIT_ONTOLOGY_ID_SEPARATOR",
     "ToleratedGap",
     "VALIDATED_RECORD_STATUSES",
+    "CANDIDATE_OBSERVED",
+    "is_candidate_record",
     "VALID_STATUSES",
     "build_refusal",
     "check",

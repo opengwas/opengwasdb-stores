@@ -476,9 +476,42 @@ class TestRegisterRefusesAServedIdentity(Fixture):
         registered(b, status="candidate", observed={"release_id": "OGS-00042"})
         self.assertEqual(self.register(b)["observed"]["release_id"], "OGS-00042")
 
+    def generated(self, **blocks: Any) -> dict[str, Any]:
+        """What `generate-candidate` writes: a passing verdict on the evidence, and no Store measured."""
+        return {"status": "passed",
+                "validator": {"name": "manifest_generation.generate_candidate", "version": None},
+                "observed": dict.fromkeys(sorted(bundle.CANDIDATE_OBSERVED)),
+                "checks": {"schema": "passed"}, **blocks}
+
+    def test_a_generated_candidates_passing_record_served_nothing(self) -> None:
+        for status in ("passed", "passed_with_warnings"):
+            with self.subTest(status=status):
+                self.setUp()
+                b = self.staged()
+                registered(b, **self.generated(status=status))
+                self.assertEqual(self.register(b)["observed"]["release_id"], "OGS-00042")
+
+    def test_a_record_that_states_a_store_is_never_a_candidates(self) -> None:
+        nulls = dict.fromkeys(sorted(bundle.CANDIDATE_OBSERVED))
+        for blocks in ({"observed": {**nulls, "n_analyses": 3}}, {"observed": {}}, {"observed": None},
+                       {"observed": {**nulls, "release_id": "OGS-00042"}},
+                       {"checks": {"store": "passed"}},
+                       {"validator": {"name": "opengwasdb validate", "version": None}},
+                       {"completion_state": "reference_completed"},
+                       {"rewrite": {"release_id": "OGS-00042"}},
+                       {"increments": [{"release_id": "OGS-00042"}]},
+                       {"post_additions": [{"release_id": "OGS-00042"}]}):
+            with self.subTest(blocks=blocks):
+                self.setUp()
+                b = self.staged()
+                before = registered(b, **self.generated(**blocks))
+                with self.assertRaisesRegex(register.RegisterError, "already served"):
+                    self.register(b)
+                self.assert_nothing_published(b, before)
+
     def test_the_live_store_claims_its_id_when_no_record_says_so(self) -> None:
         # The registry's record is missing, or only a candidate: the Store being served still says what it is.
-        for record in (None, {"status": "candidate", "observed": {"release_id": "OGS-00042-r9"}}):
+        for record in (None, {"status": "candidate", "observed": {"release_id": "OGS-00042-r9"}}, self.generated()):
             with self.subTest(record=record):
                 self.setUp()
                 b = self.staged()
