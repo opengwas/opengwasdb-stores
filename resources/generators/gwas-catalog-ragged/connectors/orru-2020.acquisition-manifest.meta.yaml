@@ -1,0 +1,25 @@
+acquisition_manifest: resources/generators/gwas-catalog-ragged/connectors/orru-2020.acquisition-manifest.tsv
+written_by: manifest_generation.region_filtered_acquisition
+originals:
+  path: resources/generators/gwas-catalog-ragged/connectors/orru-2020.lifted.acquisition-manifest.tsv
+  sha256: dae676d96278c9baa2047492f47996f2589ff9bb344a5d89dc9cc836e8f2605b
+filter_tool: manifest_generation.region_filter sha256:a28a69d508b5c5ca809c10d885402d601410ee66d2bc39010cb066b0102062d0
+region_policy:
+  region_policy_id: sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
+  association_coverage: signals_only
+  trans_flank_bp: 1000000
+  significant_p: 5.0e-08
+  suggestive_p: 1.0e-05
+  suggestive_lead_min_distance_bp: 100000
+  qc_panel:
+    resource_id: qc-panel-hg38
+    sha256: 0bfe49c9f8083b7f8a3c9bb79b40b7540e8eb47f3e5e9524dbd0d591dc5bca88
+  suggestive_flank_bp: 1000000
+  suggestive_min_maf: 0.01
+evidence:
+  filter_summary:
+    path: resources/generators/gwas-catalog-ragged/connectors/orru-2020.acquisition-manifest.filter-summary.tsv
+    sha256: f955dbb2315a9d00ebc33c91127ee39f8d1493ba0a61b04f8cce3e3fc71751cd
+  sparse_regions:
+    path: resources/generators/gwas-catalog-ragged/connectors/orru-2020.acquisition-manifest.sparse-regions.tsv
+    sha256: 5ea7c58b46baa44383dfdad3544fb4b4cd45f1b8c3f3ab60c5495905823466a3

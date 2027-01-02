@@ -11,7 +11,8 @@ their recorded commands as history.
 |---|---|---|
 | `release-chen-2023-european.yaml` | OGS-00006 (1,400 Analyses) | `signals_only`: significant-trans flanks and suggestive leads |
 | `release-sun-2018-pilot-10.yaml` | OGS-00007 (10 Analyses) | `cis_and_signals`: also a 1 Mb flank around each target gene |
-| `release-qin-2022.yaml` | OGS-00036 (469 Analyses, candidate) | `signals_only`, and also 1 Mb around every P < 1e-5 row at MAF >= 1%, for later fine-mapping |
+| `release-qin-2022.yaml` | OGS-00036 (469 Analyses) | `signals_only`, and also 1 Mb around every P < 1e-5 row at MAF >= 1%, for later fine-mapping |
+| `release-orru-2020.yaml` | OGS-00039 (731 Analyses, candidate) | The same policy as Qin; the sources are lifted from GRCh37 first (`lifted_originals`) |
 
 Both keep the QC panel (`qc-panel-hg38`), so Analysis Resolution can measure
 ancestry and phenotype SD from the filtered rows.
@@ -76,6 +77,23 @@ pixi run python3 -m manifest_generation.region_filtered_acquisition \
   --out resources/generators/gwas-catalog-ragged/connectors/qin-2022.acquisition-manifest.tsv \
   --workers 32 --keep-originals
 ```
+
+Orru et al. 2020 is on GRCh37, so its originals are downloaded in the same way (`--pattern
+'{id}_buildGRCh37\.tsv\.gz'`), then lifted, and the lifted files are filtered:
+
+```bash
+pixi run -e gwas-vcf gwas-vcf-to-ssf --max-coded-alleles 0.12 --jobs 10 \
+  --grch37 /data/opengwasdb/reference/grch37/GRCh37.primary.fa \
+  --grch38 /data/opengwasdb/reference/grch38/GRCh38.primary.fa.gz \
+  --chain /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz \
+  --out-dir /data/opengwasdb/raw/ebi-legacy-ragged/grch38/orru-2020 <the 731 originals>
+pixi run python3 -m manifest_generation.lifted_originals \
+  --originals resources/generators/gwas-catalog-ragged/connectors/orru-2020.originals.acquisition-manifest.tsv \
+  --lifted-dir /data/opengwasdb/raw/ebi-legacy-ragged/grch38/orru-2020 \
+  --out resources/generators/gwas-catalog-ragged/connectors/orru-2020.lifted.acquisition-manifest.tsv
+```
+
+The filter then reads `orru-2020.lifted.acquisition-manifest.tsv` as its `--originals`.
 
 ## Generate a candidate
 
