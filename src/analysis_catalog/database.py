@@ -15,7 +15,7 @@ import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
-from analysis_catalog import BUILDER_VERSION, imputation, silhouettes
+from analysis_catalog import BUILDER_VERSION, coverage, imputation, silhouettes
 from analysis_catalog.columns import (
     ANALYSIS_COLUMNS, COUNT_DIMENSIONS, DDL, EXCLUSIONS_COLUMNS, IMPUTATION_COLUMNS, INDEXES, LD_RESOURCES_COLUMNS, SEARCH,
     STORE_COLUMNS, quoted,
@@ -31,7 +31,7 @@ PAGE_SIZE = 32768
 
 
 #: What is read from a built Store beforehand, by `pixi run silhouettes` (#424).
-Drawing = silhouettes.Silhouettes | imputation.Imputation
+Drawing = silhouettes.Silhouettes | imputation.Imputation | coverage.Coverage
 
 
 def write_database(
@@ -49,7 +49,7 @@ def write_database(
     Each Store's rows are inserted as its decision arrives, so no more than one
     Store's manifest is held. A Store whose rows turn out to hold a value the
     columns cannot store is rolled back whole and recorded as refused. `drawn` is each
-    Store's silhouettes and imputation summaries (`build.drawings_of`) with the release they were read from (#424).
+    Store's silhouettes, imputation summaries and coverage (`build.drawings_of`) with the release they were read from (#424).
     """
     connection = sqlite3.connect(path, isolation_level=None)
     try:
@@ -70,6 +70,8 @@ def write_database(
             store_id = name.partition("/")[2]
             if isinstance(found, imputation.Imputation):
                 _write_imputation(connection, store_id, release_id, found)
+            elif isinstance(found, coverage.Coverage):
+                _write_coverage(connection, store_id, release_id, found)
             else:
                 _write_silhouettes(connection, store_id, release_id, found)
         _derive(connection)
@@ -143,6 +145,18 @@ def _write_imputation(
         "WHERE a.id = ? AND (s.release_id IS NULL OR s.release_id = ?)",
         ((*values, f"{store_id}:{analysis_id}", release_id) for analysis_id, *values in found.rows()),
     )
+
+
+def _write_coverage(connection: sqlite3.Connection, store_id: str, release_id: str | None, found: coverage.Coverage) -> None:
+    """A Store's gaps, under the same conditions as its silhouettes. An Analysis without any still has its row."""
+    n_blocks = len(coverage.blocks().share)
+    for analysis_id, in_gaps, uneven, gaps in found.rows():
+        key = f"{store_id}:{analysis_id}"
+        written = connection.execute(
+            "INSERT INTO coverage SELECT a.id, ?, ?, ? FROM analyses a JOIN stores s USING (store_id) "
+            "WHERE a.id = ? AND (s.release_id IS NULL OR s.release_id = ?)", (n_blocks, in_gaps, uneven, key, release_id))
+        if written.rowcount:
+            connection.executemany("INSERT INTO coverage_gaps VALUES (?, ?, ?, ?)", ((key, *gap) for gap in gaps))
 
 
 def _derive(connection: sqlite3.Connection) -> None:

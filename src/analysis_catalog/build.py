@@ -24,7 +24,7 @@ from ld_registry.record import LD_ROOT, InvalidRecords
 from ogstores import bundle as release_bundle
 from ogstores import licences, paths
 
-from analysis_catalog import ancestry_estimates, database, descriptions, imputation, publish, report, silhouettes, summary, years
+from analysis_catalog import ancestry_estimates, coverage, database, descriptions, imputation, publish, report, silhouettes, summary, years
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import Decision, decide
 from analysis_catalog.store_snapshot import StoreSnapshot, read_store_snapshots
@@ -236,15 +236,15 @@ def ld_resource_rows(registry: Path) -> list[Mapping]:
 def drawings_of(
     snapshots: Mapping[str, StoreSnapshot], store_root: Path
 ) -> dict[str, tuple[bytes, str | None, database.Drawing]]:
-    """Each Store's silhouettes and imputation files, its release and their rows, where a file is of the Store on
-    disk, by `silhouettes/<store_id>` or `imputation/<store_id>`.
+    """Each Store's silhouettes, imputation and coverage files, its release and their rows, where a file is of the
+    Store on disk, by `silhouettes/<store_id>`, `imputation/<store_id>` or `coverage/<store_id>`.
 
-    A Store with none, or with one of an earlier release, is left out: its Analyses have neither until
+    A Store with none, or with one of an earlier release, is left out: its Analyses have none until
     `pixi run silhouettes` runs again. Each file is read once, for the version and the rows alike (#616).
     """
     held = {}
     for store_id, snapshot in snapshots.items():
-        for name, kind in (("silhouettes", silhouettes), ("imputation", imputation)):
+        for name, kind in (("silhouettes", silhouettes), ("imputation", imputation), ("coverage", coverage)):
             content = kind.read(store_root, store_id)
             try:
                 found = kind.current(content, snapshot.manifest, snapshot.analyses)
