@@ -2,7 +2,7 @@ store_id: OGS-00039
 label: 2020-orru-immune-cells
 association_coverage: signals_only
 access_posture: public
-status: accepted
+status: validated
 accepted_at: '2027-01-02T08:46:50Z'
 derived_from: null
 created_at: '2027-01-02T04:39:31Z'
@@ -41,8 +41,21 @@ notes: 'The cohort is Sardinian and its Assigned Ancestry is European. The store
   the rows lost, by reason.
 
 
-  Candidate status: human review required before acceptance (issue #153). 731 included, 0 excluded of
-  731 frozen inventory rows.
+  The authors give effect allele frequency to four decimal places. For rare variants it
+  reads 0 in 5,747,476 of the rows the filter kept and 1 in 23,177, which means within 0.00005 of 0 or 1,
+  not that the cohort has one allele only.
+
+
+  731 included of 731 frozen inventory rows.
+
+
+  2027-01-02: accepted by the owner, built with opengwasdb 0.57.2 and validated. The Store holds
+  315,954,569 of the 315,954,917 rows the region filter kept. The other 348 are in 120 analyses. Most are
+  pairs of GRCh37 variants that lift to one GRCh38 variant with different results, which the build leaves
+  out; the rest are variants it could not place. Validation warns for 648 analyses that the orientation of
+  effect allele frequency is unverified, because fewer than 500 of their variants fall in the 20,000-site
+  sample of the Store that it compares them with. All 731 passed the separate check against the ancestry
+  reference, made on the filtered files.
 
 
   Evidence: frozen Source Inventory gwas-catalog-ssf-orru-2020-2027-01-02 (sha256 4543fdce12d15223345ef27a0027eef9fa3952f86ad267706ebd587079609800);
