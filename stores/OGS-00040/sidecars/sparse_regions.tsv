@@ -22512,68 +22512,6 @@ GCST90240497	GCST90240497__qc_panel__019	qc_panel	19	462991	58374958	GRCh38					
 GCST90240497	GCST90240497__qc_panel__020	qc_panel	20	80457	64155575	GRCh38					211	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90240497	GCST90240497__qc_panel__021	qc_panel	21	13293652	46465414	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90240497	GCST90240497__qc_panel__022	qc_panel	22	16367301	50524895	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__cis__001	cis	17	35088256	37090169	GRCh38	ENSG00000277632	CCL3			6087	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__001	suggestive_trans	1	24843185	26843185	GRCh38				1e-05	5555	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__002	suggestive_trans	1	52526566	54526566	GRCh38				1e-05	7576	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__003	suggestive_trans	1	100235556	102235556	GRCh38				1e-05	7511	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__004	suggestive_trans	10	16548654	18548654	GRCh38				1e-05	9140	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__005	suggestive_trans	10	78924081	80924319	GRCh38				1e-05	9381	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__006	suggestive_trans	11	70776384	72776384	GRCh38				1e-05	7101	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__007	suggestive_trans	12	71308795	73308795	GRCh38				1e-05	7337	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__008	suggestive_trans	12	92651708	94651708	GRCh38				1e-05	7630	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__009	suggestive_trans	14	19089651	21093182	GRCh38				1e-05	6259	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__010	suggestive_trans	16	8702781	10702781	GRCh38				1e-05	11012	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__011	suggestive_trans	16	56843482	58853036	GRCh38				1e-05	9192	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__012	suggestive_trans	17	3567294	5567294	GRCh38				1e-05	8654	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__013	suggestive_trans	17	18994132	21002292	GRCh38				1e-05	4818	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__014	suggestive_trans	18	59576324	61576324	GRCh38				1e-05	8222	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__015	suggestive_trans	19	5933850	7933850	GRCh38				1e-05	9697	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__016	suggestive_trans	2	5964035	7966082	GRCh38				1e-05	7788	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__017	suggestive_trans	2	22417158	24458782	GRCh38				1e-05	7561	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__018	suggestive_trans	2	41158011	43235790	GRCh38				1e-05	9222	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__019	suggestive_trans	20	20076698	22099613	GRCh38				1e-05	5728	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__020	suggestive_trans	22	49687485	51687485	GRCh38				1e-05	5633	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__021	suggestive_trans	3	57588990	59603020	GRCh38				1e-05	6779	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__022	suggestive_trans	3	183242171	185242171	GRCh38				1e-05	7453	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__023	suggestive_trans	4	7490411	9490411	GRCh38				1e-05	7632	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__024	suggestive_trans	4	10907841	12907841	GRCh38				1e-05	9895	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__025	suggestive_trans	4	120349017	122349017	GRCh38				1e-05	8830	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__026	suggestive_trans	5	158535934	160535934	GRCh38				1e-05	7203	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__027	suggestive_trans	6	93662216	95706670	GRCh38				1e-05	6168	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__028	suggestive_trans	7	7770939	9770939	GRCh38				1e-05	11180	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__029	suggestive_trans	7	45663190	47663190	GRCh38				1e-05	8796	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__030	suggestive_trans	7	120431247	122433707	GRCh38				1e-05	6828	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__031	suggestive_trans	9	10993580	12993580	GRCh38				1e-05	10506	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__032	suggestive_trans	9	83178204	85178204	GRCh38				1e-05	7871	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__033	suggestive_trans	9	127801371	129801371	GRCh38				1e-05	6227	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__034	suggestive_trans	2	50640935	50640935	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__035	suggestive_trans	2	51007004	51007004	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__036	suggestive_trans	10	31393663	31393663	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__037	suggestive_trans	10	31511883	31511883	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__038	suggestive_trans	15	50819249	50819249	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__suggestive__039	suggestive_trans	16	4240374	4240374	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__001	qc_panel	1	600715	248730427	GRCh38					781	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__002	qc_panel	2	11320	242112585	GRCh38					838	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__003	qc_panel	3	18918	198000611	GRCh38					692	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__004	qc_panel	4	11961	189872692	GRCh38					675	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__005	qc_panel	5	10693	181156074	GRCh38					630	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__006	qc_panel	6	619293	170519792	GRCh38					595	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__007	qc_panel	7	20608	159208802	GRCh38					547	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__008	qc_panel	8	95782	144921687	GRCh38					509	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__009	qc_panel	9	14889	138172038	GRCh38					397	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__010	qc_panel	10	15029	133740573	GRCh38					462	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__011	qc_panel	11	103253	134999144	GRCh38					467	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__012	qc_panel	12	12906	133095749	GRCh38					465	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__013	qc_panel	13	18446487	114130484	GRCh38					346	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__014	qc_panel	14	18353596	106780451	GRCh38					312	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__015	qc_panel	15	19795285	101799503	GRCh38					273	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__016	qc_panel	16	10291	90207222	GRCh38					267	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__017	qc_panel	17	151035	83056133	GRCh38					267	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__018	qc_panel	18	16444	80232641	GRCh38					269	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__019	qc_panel	19	462991	58374958	GRCh38					195	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__020	qc_panel	20	80457	64155575	GRCh38					211	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__021	qc_panel	21	13293652	46465414	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240498	GCST90240498__qc_panel__022	qc_panel	22	16367301	50524895	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90240499	GCST90240499__cis__001	cis	17	35194869	37196758	GRCh38	ENSG00000276085	CCL3L3			6019	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90240499	GCST90240499__sig_trans__001	significant_trans	5	39972109	41972109	GRCh38				5e-08	8030	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90240499	GCST90240499__suggestive__001	suggestive_trans	1	68212509	70212509	GRCh38				1e-05	6858	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
@@ -22705,61 +22643,6 @@ GCST90240500	GCST90240500__qc_panel__019	qc_panel	19	462991	58374958	GRCh38					
 GCST90240500	GCST90240500__qc_panel__020	qc_panel	20	80457	64155575	GRCh38					211	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90240500	GCST90240500__qc_panel__021	qc_panel	21	13293652	46465414	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90240500	GCST90240500__qc_panel__022	qc_panel	22	16367301	50524895	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__cis__001	cis	17	33270221	35272242	GRCh38	ENSG00000108688	CCL7			7621	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__001	suggestive_trans	1	83542001	85542001	GRCh38				1e-05	7579	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__002	suggestive_trans	1	244443579	246457038	GRCh38				1e-05	9619	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__003	suggestive_trans	11	19766245	21767774	GRCh38				1e-05	8857	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__004	suggestive_trans	11	69131809	71131809	GRCh38				1e-05	7182	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__005	suggestive_trans	12	3859321	5859321	GRCh38				1e-05	7485	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__006	suggestive_trans	14	50397467	52397467	GRCh38				1e-05	8839	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__007	suggestive_trans	16	6865675	8865675	GRCh38				1e-05	15707	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__008	suggestive_trans	16	9424756	11424756	GRCh38				1e-05	10292	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__009	suggestive_trans	16	70298906	72445844	GRCh38				1e-05	6270	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__010	suggestive_trans	17	77125477	79125477	GRCh38				1e-05	9368	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__011	suggestive_trans	18	41265757	43313047	GRCh38				1e-05	6932	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__012	suggestive_trans	18	75695953	77695953	GRCh38				1e-05	10841	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__013	suggestive_trans	2	233867029	235867029	GRCh38				1e-05	9192	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__014	suggestive_trans	22	48094523	50097368	GRCh38				1e-05	12320	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__015	suggestive_trans	4	63675852	65675852	GRCh38				1e-05	8893	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__016	suggestive_trans	5	140152828	142152828	GRCh38				1e-05	6658	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__017	suggestive_trans	6	73730918	75730918	GRCh38				1e-05	7583	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__018	suggestive_trans	6	100586718	102586718	GRCh38				1e-05	7752	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__019	suggestive_trans	6	134098167	136111745	GRCh38				1e-05	6899	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__020	suggestive_trans	8	18218665	20221774	GRCh38				1e-05	11432	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__021	suggestive_trans	8	66996042	68996042	GRCh38				1e-05	6700	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__022	suggestive_trans	9	16987748	18993591	GRCh38				1e-05	9911	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__023	suggestive_trans	9	26352022	28352422	GRCh38				1e-05	9058	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__024	suggestive_trans	9	105577669	107583016	GRCh38				1e-05	7347	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__025	suggestive_trans	3	130393102	130393102	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__026	suggestive_trans	9	11328484	11328484	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__027	suggestive_trans	9	11679564	11679564	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__028	suggestive_trans	9	11862107	11862107	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__029	suggestive_trans	9	11974795	11974795	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__030	suggestive_trans	12	83264923	83264923	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__031	suggestive_trans	16	81330626	81330626	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__suggestive__032	suggestive_trans	21	13509765	13509765	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__001	qc_panel	1	600715	248730427	GRCh38					781	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__002	qc_panel	2	11320	242112585	GRCh38					838	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__003	qc_panel	3	18918	198000611	GRCh38					692	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__004	qc_panel	4	11961	189872692	GRCh38					675	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__005	qc_panel	5	10693	181156074	GRCh38					630	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__006	qc_panel	6	619293	170519792	GRCh38					595	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__007	qc_panel	7	20608	159208802	GRCh38					547	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__008	qc_panel	8	95782	144921687	GRCh38					509	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__009	qc_panel	9	14889	138172038	GRCh38					397	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__010	qc_panel	10	15029	133740573	GRCh38					462	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__011	qc_panel	11	103253	134999144	GRCh38					467	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__012	qc_panel	12	12906	133095749	GRCh38					465	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__013	qc_panel	13	18446487	114130484	GRCh38					346	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__014	qc_panel	14	18353596	106780451	GRCh38					312	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__015	qc_panel	15	19795285	101799503	GRCh38					273	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__016	qc_panel	16	10291	90207222	GRCh38					267	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__017	qc_panel	17	151035	83056133	GRCh38					267	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__018	qc_panel	18	16444	80232641	GRCh38					269	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__019	qc_panel	19	462991	58374958	GRCh38					195	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__020	qc_panel	20	80457	64155575	GRCh38					211	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__021	qc_panel	21	13293652	46465414	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90240501	GCST90240501__qc_panel__022	qc_panel	22	16367301	50524895	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90240502	GCST90240502__cis__001	cis	17	33319435	35321402	GRCh38	ENSG00000108700	CCL8			7642	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90240502	GCST90240502__suggestive__001	suggestive_trans	1	154964018	156964018	GRCh38				1e-05	4649	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90240502	GCST90240502__suggestive__002	suggestive_trans	10	95336939	97336939	GRCh38				1e-05	7270	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
@@ -95648,7 +95531,6 @@ GCST90241736	GCST90241736__qc_panel__019	qc_panel	19	462991	58374958	GRCh38					
 GCST90241736	GCST90241736__qc_panel__020	qc_panel	20	80457	64155575	GRCh38					211	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90241736	GCST90241736__qc_panel__021	qc_panel	21	13293652	46465414	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90241736	GCST90241736__qc_panel__022	qc_panel	22	16367301	50524895	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90241737	GCST90241737__cis__001	cis	9	114019575	116118257	GRCh38	ENSG00000041982	TNC			8637	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90241737	GCST90241737__sig_trans__001	significant_trans	1	181968925	184198040	GRCh38				5e-08	7878	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90241737	GCST90241737__sig_trans__002	significant_trans	20	61169344	63408917	GRCh38				5e-08	11296	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90241737	GCST90241737__sig_trans__003	significant_trans	9	132266456	134279427	GRCh38				5e-08	9195	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
@@ -121939,65 +121821,6 @@ GCST90242180	GCST90242180__qc_panel__019	qc_panel	19	462991	58374958	GRCh38					
 GCST90242180	GCST90242180__qc_panel__020	qc_panel	20	80457	64155575	GRCh38					211	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90242180	GCST90242180__qc_panel__021	qc_panel	21	13293652	46465414	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90242180	GCST90242180__qc_panel__022	qc_panel	22	16367301	50524895	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__cis__001	cis	12	9156240	11172143	GRCh38	ENSG00000173391	OLR1			9257	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__sig_trans__001	significant_trans	19	52816370	54824615	GRCh38				5e-08	11252	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__001	suggestive_trans	1	59986472	61986472	GRCh38				1e-05	6699	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__002	suggestive_trans	1	165421764	167450012	GRCh38				1e-05	8000	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__003	suggestive_trans	11	38868755	40922378	GRCh38				1e-05	7860	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__004	suggestive_trans	11	46070004	48641037	GRCh38				1e-05	7037	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__005	suggestive_trans	12	50655002	52655002	GRCh38				1e-05	7316	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__006	suggestive_trans	12	61737217	63737217	GRCh38				1e-05	8281	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__007	suggestive_trans	12	110333959	112333959	GRCh38				1e-05	4220	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__008	suggestive_trans	14	54700216	56700216	GRCh38				1e-05	8258	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__009	suggestive_trans	15	30129521	32136939	GRCh38				1e-05	5603	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__010	suggestive_trans	15	79987365	82026628	GRCh38				1e-05	7075	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__011	suggestive_trans	16	51762028	53808600	GRCh38				1e-05	7174	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__012	suggestive_trans	17	38989575	41059442	GRCh38				1e-05	6894	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__013	suggestive_trans	2	31976844	34072862	GRCh38				1e-05	10059	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__014	suggestive_trans	2	101372600	103446780	GRCh38				1e-05	6939	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__015	suggestive_trans	20	57121231	59123969	GRCh38				1e-05	8080	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__016	suggestive_trans	20	62647991	64647991	GRCh38				1e-05	8159	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__017	suggestive_trans	21	15833019	17913493	GRCh38				1e-05	7299	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__018	suggestive_trans	3	95582897	97654413	GRCh38				1e-05	6422	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__019	suggestive_trans	3	140345111	142374443	GRCh38				1e-05	7290	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__020	suggestive_trans	3	196776032	198776032	GRCh38				1e-05	5806	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__021	suggestive_trans	4	161618032	163618032	GRCh38				1e-05	8685	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__022	suggestive_trans	5	72184101	74184101	GRCh38				1e-05	6505	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__023	suggestive_trans	6	30372393	32380276	GRCh38				1e-05	20889	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__024	suggestive_trans	6	131452417	133481563	GRCh38				1e-05	7684	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__025	suggestive_trans	6	140426438	142426438	GRCh38				1e-05	6053	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__026	suggestive_trans	7	16380073	18380073	GRCh38				1e-05	8488	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__027	suggestive_trans	7	26034125	28034125	GRCh38				1e-05	7388	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__028	suggestive_trans	8	63010479	65010479	GRCh38				1e-05	5929	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__029	suggestive_trans	8	87802123	89831338	GRCh38				1e-05	7155	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__030	suggestive_trans	3	124239312	124239312	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__031	suggestive_trans	4	101589640	101589640	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__032	suggestive_trans	5	118771747	118771747	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__033	suggestive_trans	6	30250883	30250883	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__034	suggestive_trans	7	152914589	152914589	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__suggestive__035	suggestive_trans	13	63512354	63512354	GRCh38				1e-05	1	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__001	qc_panel	1	600715	248730427	GRCh38					781	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__002	qc_panel	2	11320	242112585	GRCh38					838	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__003	qc_panel	3	18918	198000611	GRCh38					692	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__004	qc_panel	4	11961	189872692	GRCh38					675	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__005	qc_panel	5	10693	181156074	GRCh38					630	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__006	qc_panel	6	619293	170519792	GRCh38					595	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__007	qc_panel	7	20608	159208802	GRCh38					547	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__008	qc_panel	8	95782	144921687	GRCh38					509	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__009	qc_panel	9	14889	138172038	GRCh38					397	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__010	qc_panel	10	15029	133740573	GRCh38					462	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__011	qc_panel	11	103253	134999144	GRCh38					467	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__012	qc_panel	12	12906	133095749	GRCh38					465	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__013	qc_panel	13	18446487	114130484	GRCh38					346	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__014	qc_panel	14	18353596	106780451	GRCh38					312	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__015	qc_panel	15	19795285	101799503	GRCh38					273	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__016	qc_panel	16	10291	90207222	GRCh38					267	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__017	qc_panel	17	151035	83056133	GRCh38					267	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__018	qc_panel	18	16444	80232641	GRCh38					269	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__019	qc_panel	19	462991	58374958	GRCh38					195	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__020	qc_panel	20	80457	64155575	GRCh38					211	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__021	qc_panel	21	13293652	46465414	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90242181	GCST90242181__qc_panel__022	qc_panel	22	16367301	50524895	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90242182	GCST90242182__cis__001	cis	11	19355910	21384272	GRCh38	ENSG00000109854	HTATIP2			8342	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90242182	GCST90242182__sig_trans__001	significant_trans	14	64191606	66821203	GRCh38				5e-08	10229	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90242182	GCST90242182__suggestive__001	suggestive_trans	1	7756114	9777890	GRCh38				1e-05	6854	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
