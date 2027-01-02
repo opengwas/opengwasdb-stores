@@ -69,6 +69,7 @@ from manifest_generation.source_metadata_table import (
     SOURCE_METADATA_TABLE,
     load_source_metadata_table,
 )
+from ogstores import record_files
 
 #: The publication the Source Collection is.
 PUBMED_ID: str = "39024449"
@@ -201,7 +202,7 @@ def convert_mapping(
     try:
         load_source_metadata_table(out)
     except InventoryError:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
 
 

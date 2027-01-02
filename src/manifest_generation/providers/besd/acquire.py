@@ -47,6 +47,7 @@ from manifest_generation.acquisition_manifest import (
 from manifest_generation.connector_tsv import FreezeError, write_connector
 from manifest_generation.providers.eqtlgen.acquire import member_identity
 from manifest_generation.source_inventory import atomic_write, duplicate_values, sha256_file
+from ogstores import record_files
 
 READY_STATUS = "ok"
 SPARSE_3 = 3
@@ -224,7 +225,7 @@ def _write_pass_lineage(
     n_rows = sum(len(part.kept_probes) for part in parts)
     document = {
         "acquisition_manifest": str(out),
-        "sha256": sha256_file(out),
+        "sha256": record_files.sha256(out),
         "rows": n_rows,
         "readiness_counts": {READY_STATUS: n_rows},
         "written_by": tool,

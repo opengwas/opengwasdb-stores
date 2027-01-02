@@ -72,6 +72,7 @@ from manifest_generation.providers.eqtlgen.subset_besd import write_besd_subset
 from manifest_generation.selection import SelectionError, load_selection, select
 from manifest_generation.source_inventory import atomic_write, sha256_file
 from manifest_generation.source_metadata_table import load_source_metadata_table
+from ogstores import record_files
 
 #: The writer a subset's lineage names: the module that changes the file set.
 TOOL_MODULE = "manifest_generation.providers.eqtlgen.subset_besd"
@@ -168,7 +169,7 @@ def acquire(
 
     original = member_identity(source_prefix)
     tool = tool_identity()
-    if out.is_file():
+    if record_files.stored(out).is_file():
         members = _resume_members(
             out, prefix, rows, source_prefix, original, tool, selection.as_dict(), source_url
         )
@@ -330,7 +331,7 @@ def _write_pass_lineage(
     sidecar = pass_lineage_path(out)
     document = {
         "acquisition_manifest": str(out),
-        "sha256": sha256_file(out),
+        "sha256": record_files.sha256(out),
         "rows": len(probes),
         "readiness_counts": {READY_STATUS: len(probes)},
         "written_by": __spec__.name,

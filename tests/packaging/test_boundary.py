@@ -53,10 +53,11 @@ RESOLUTION_AREA_NAMES = re.compile(r"resolution[_ -]?(root|area|receipt)", re.IG
 # folds one by it. The atomic directory exchange is a shared filesystem
 # primitive for Manifest Generation and Increment publication (#560). `licences`
 # reads each study's licence table (#647), which generation writes `license` from
-# and the Analysis Catalog shows, so both read one reader.
+# and the Analysis Catalog shows, so both read one reader. `record_files`, stdlib only, reads and
+# writes a record's table plain or zipped (ADR 0048).
 CONTRACT_AND_SHARED_LAYOUT = {
     "ogstores", "ogstores.bundle", "ogstores.increment", "ogstores.paths", "ogstores.index", "ogstores.engine",
-    "ogstores.directory_exchange", "ogstores.licences",
+    "ogstores.directory_exchange", "ogstores.licences", "ogstores.record_files",
 }
 
 
@@ -64,8 +65,11 @@ CONTRACT_AND_SHARED_LAYOUT = {
 # and the registry layout, and nothing else of `ogstores`. Nothing imports it, so
 # it can move to the API's repository.
 CATALOG_PACKAGE = "analysis_catalog"
-# And the licence tables' reader, stdlib only, for each row's licence and commercial use (#647).
-CATALOG_OGSTORES_SURFACE = {"ogstores", "ogstores.bundle", "ogstores.paths", "ogstores.licences"}
+# And the licence tables' reader, stdlib only, for each row's licence and commercial use (#647); and `record_files`,
+# stdlib only, which reads a table plain or zipped (ADR 0048).
+CATALOG_OGSTORES_SURFACE = {
+    "ogstores", "ogstores.bundle", "ogstores.paths", "ogstores.licences", "ogstores.record_files",
+}
 # It also reads the LD Store Registry's records for its `ld_resources` table (#537, ADR 0042):
 # the index's one list of rows (`ld_registry.index.resource_rows`), the record loader's errors and the
 # column types (`ld_registry.rows.COLUMN_TYPES`). Of the panel reader it takes one function for its

@@ -77,6 +77,7 @@ from manifest_generation.providers.opengwas.write_acquisition_manifest import (
     write_acquisition_manifest,
 )
 from manifest_generation.source_inventory import InventoryError
+from ogstores import record_files
 
 CONFIG = GENERATOR_DIR / "release-legacy-eur-hybrid.yaml"
 RAW_ROOT = Path("/data/opengwasdb/raw")
@@ -235,7 +236,7 @@ def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path | None = N
         ids = [row["source_analysis_id"] for row in derived.rows]
         acquired, _ = write_acquisition_manifest(snapshot, ids, manifest, workers=workers, hash_cache=hash_cache)
         snapshot_id = (f"{collection}-"
-                       f"{_digest(inputs_key, legacy_inputs.sha256_file(table), legacy_inputs.sha256_file(manifest))[:12]}")
+                       f"{_digest(inputs_key, record_files.sha256(table), record_files.sha256(manifest))[:12]}")
         connectors = connectors_root / snapshot_id
         if connectors.is_dir():
             shutil.rmtree(connectors_stage)  # the same connectors, already written
@@ -452,7 +453,7 @@ def _short(refusal: str, analysis_id: str) -> str:
 def _derivations(provenance_path: Path) -> dict[str, list[dict[str, Any]]]:
     """The pass lineage's derivations, through the frozen inventory's provenance, or ``{}``."""
     try:
-        provenance = yaml.safe_load(provenance_path.read_text(encoding="utf-8")) or {}
+        provenance = yaml.safe_load(record_files.read_text(provenance_path)) or {}
         lineage = provenance["acquisition_manifest"]["original"]["pass_lineage"]
         return (yaml.safe_load(Path(lineage["path"]).read_text(encoding="utf-8")) or {}).get("derivations", {})
     except (OSError, KeyError, TypeError):

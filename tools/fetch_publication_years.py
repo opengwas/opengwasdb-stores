@@ -23,6 +23,7 @@ import urllib.request
 from pathlib import Path
 
 from analysis_catalog import years
+from ogstores import record_files
 
 ROOT = Path(__file__).resolve().parent.parent
 ESUMMARY = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
@@ -32,8 +33,11 @@ BATCH = 200
 def cited(registry: Path) -> set[str]:
     """Every PubMed ID in a Release Manifest."""
     found = set()
-    for path in sorted(registry.glob("OGS-*/analyses.tsv")):
-        with open(path, encoding="utf-8", newline="") as handle:
+    for folder in sorted(registry.glob("OGS-*")):
+        path = record_files.stored(folder / "analyses.tsv")
+        if not path.is_file():
+            continue
+        with record_files.open_text(path) as handle:
             for row in csv.DictReader(handle, delimiter="\t"):
                 found.add((row.get("publication_pmid") or "").strip())
     return found - {""}

@@ -43,6 +43,7 @@ from manifest_generation.source_metadata_table import (
     TARGET_CHROMOSOMES,
     load_source_metadata_table,
 )
+from ogstores import record_files
 
 OUTPUT_COLUMNS: tuple[str, ...] = (
     "source_analysis_id", "source_probe_id", "source_trait_label", "study_design", "sample_size",
@@ -72,7 +73,7 @@ def convert(
 ) -> int:
     """Write the Source Metadata Table for the file set at ``prefix``, load it back, and return its rows."""
     epi, out = Path(f"{prefix}.epi"), Path(out)
-    if out.exists():
+    if record_files.stored(out).exists():
         raise AdapterError(f"{out} exists: a recorded table is not rewritten")
     if not epi.is_file():
         raise AdapterError(f".epi not found: {epi}")
@@ -113,7 +114,7 @@ def convert(
     try:
         load_source_metadata_table(out)
     except InventoryError:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
     return len(rows)
 

@@ -53,7 +53,7 @@ from typing import Any
 import yaml
 
 from ogstores.directory_exchange import exchange as _exchange
-from ogstores import bundle, increment, index, paths
+from ogstores import bundle, increment, index, paths, record_files
 from manifest_generation import REPO_ROOT, generation_rules
 
 #: The registry subdirectory candidates are staged under. Hidden, so
@@ -410,7 +410,7 @@ def emit_increment(
                     f"{store_id}: increment rows {twins} share one file's checksum: the same study under two "
                     "ids is sent to alias review, not admitted twice"
                 )
-            bundle_sums = _checksums(loaded.analyses_path.read_text(encoding="utf-8"))
+            bundle_sums = _checksums(record_files.read_text(loaded.analyses_path))
             for checksum, analysis_id in _checksums(candidate.analyses_tsv).items():
                 # The same id from the same file is a re-admission, not another Analysis (ADR 0046 §8).
                 if checksum in bundle_sums and bundle_sums[checksum] != analysis_id:
@@ -428,11 +428,11 @@ def emit_increment(
             staged = staged_bundle / increment.INCREMENTS_DIRNAME / name
             staged.mkdir(parents=True)
             if candidate.analyses_tsv is not None:
-                (staged / increment.ANALYSES_FILE).write_text(candidate.analyses_tsv, encoding="utf-8")
+                record_files.write_text(staged / increment.ANALYSES_FILE, candidate.analyses_tsv)
             if candidate.sidecars:
                 (staged / increment.SIDECARS_DIRNAME).mkdir()
                 for sidecar, text in candidate.sidecars.items():
-                    (staged / increment.SIDECARS_DIRNAME / sidecar).write_text(text, encoding="utf-8")
+                    record_files.write_text(staged / increment.SIDECARS_DIRNAME / sidecar, text)
             (staged / increment.INCREMENT_FILE).write_text(
                 render_yaml(_increment_document(candidate, number)), encoding="utf-8"
             )
@@ -443,7 +443,7 @@ def emit_increment(
             if staged_increment.superseding_ids:
                 for relative, text in increment.superseded(staged_loaded, staged_increment).items():
                     (staged / relative).parent.mkdir(parents=True, exist_ok=True)
-                    (staged / relative).write_text(text, encoding="utf-8")
+                    record_files.write_text(staged / relative, text)
             errors = list(generation_rules.check_with_contract(
                 staged_loaded, registry_root=registry_root, resolution_root=resolution_root))
             if candidate.analyses_tsv is not None:
@@ -667,11 +667,11 @@ def _stage(candidate: CandidateBundle, release: Mapping[str, Any], staging: Path
     """Write every file of the bundle under `staging`, `release.yaml` last."""
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
-    (staging / "analyses.tsv").write_text(candidate.analyses_tsv, encoding="utf-8")
+    record_files.write_text(staging / "analyses.tsv", candidate.analyses_tsv)
     if candidate.sidecars:
         (staging / "sidecars").mkdir()
         for name, text in candidate.sidecars.items():
-            (staging / "sidecars" / name).write_text(text, encoding="utf-8")
+            record_files.write_text(staging / "sidecars" / name, text)
     if candidate.column_maps:
         (staging / "column_maps").mkdir()
         for name, data in candidate.column_maps.items():

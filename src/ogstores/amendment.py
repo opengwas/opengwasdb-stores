@@ -102,7 +102,7 @@ from typing import Any
 from ogstores import bundle as bundle_module
 from ogstores import correction_review
 from ogstores import increment as increment_module
-from ogstores import manifest, paths, resources, run
+from ogstores import manifest, paths, record_files, resources, run
 from ogstores.bundle import Bundle
 from ogstores.plan import (
     ASSOCIATION_COVERAGE_FLAG,
@@ -938,7 +938,7 @@ def increment_changes(
             except paths.StageIsolationError as exc:
                 return [f"{store_id}: increment {name} cannot fold {relative}: {exc}"]
             destination.parent.mkdir(parents=True, exist_ok=True)  # the bundle's first sidecar
-            destination.write_text(text, encoding="utf-8")
+            record_files.write_text(destination, text)
         for relative in removed:
             # Only a not-imputed table whose last name the increment drops (#618).
             destination = folded_root / relative
@@ -1190,7 +1190,7 @@ def unapplied_corrections(b: Bundle) -> list[str]:
     since = increment_module.row_publications(published)
     try:
         rows = _built_rows(b.analyses_path)
-        repairs = _source_repairs(b.root / SOURCE_REPAIRS_SIDECAR)
+        repairs = _source_repairs(record_files.stored(b.root / SOURCE_REPAIRS_SIDECAR))
     except (OSError, ValueError) as exc:
         return [f"{b.store_id}: {exc}"]
     corrected: dict[str, dict[str, str]] = {}
@@ -1268,7 +1268,7 @@ def _factor(value: Any) -> str:
 
 def _built_rows(path: Path) -> dict[str, dict[str, str]]:
     """The bundle's ``analyses.tsv`` rows it builds, by id."""
-    with path.open(newline="", encoding="utf-8") as handle:
+    with record_files.open_text(path) as handle:
         reader = csv.DictReader(handle, delimiter="\t")
         return {r["analysis_id"]: r for r in reader
                 if (r.get("exclude_from_build") or "").strip().lower() not in {"true", "1", "yes"}}
@@ -1278,7 +1278,7 @@ def _source_repairs(path: Path) -> dict[str, dict[str, str]]:
     """``source_repairs.tsv`` by id, or nothing when the bundle reads no repaired source."""
     if not path.is_file():
         return {}
-    with path.open(newline="", encoding="utf-8") as handle:
+    with record_files.open_text(path) as handle:
         reader = csv.DictReader(handle, delimiter="\t")
         missing = {"analysis_id", "repair", "sha256"} - set(reader.fieldnames or ())
         if missing:

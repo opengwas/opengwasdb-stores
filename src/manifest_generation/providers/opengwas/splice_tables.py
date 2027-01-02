@@ -51,6 +51,7 @@ from pathlib import Path
 from typing import Any, Collection, Mapping, Sequence
 
 from ogstores import increment as increment_module
+from ogstores import record_files
 
 #: A decision whose reason starts so rebuilds a published Analysis (`effect-scale-decisions.tsv`).
 REBUILD = "rebuild"
@@ -314,7 +315,7 @@ def write(tables: Tables, out_dir: Path) -> dict[str, Path]:
 
 
 def read_rows(path: Path, key: str = "analysis_id") -> dict[str, dict[str, str]]:
-    with Path(path).open(encoding="utf-8", newline="") as handle:
+    with record_files.open_text(path) as handle:
         return {row[key]: row for row in csv.DictReader(handle, delimiter="\t")}
 
 

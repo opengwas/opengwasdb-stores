@@ -28,6 +28,7 @@ machine-readable view and a Markdown view. See
 from __future__ import annotations
 
 import csv
+import gzip
 import io
 import subprocess
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -40,7 +41,7 @@ import yaml
 from opengwasdb.model import analyses as opengwasdb_analyses
 
 from ogstores import bundle as bundle_module
-from ogstores import engine, paths
+from ogstores import engine, paths, record_files
 from ogstores.bundle import Bundle
 from ogstores.manifest import EXCLUDE_COLUMN, classify_exclusion
 from ogstores.store_info import store_info
@@ -215,7 +216,7 @@ def release_ledger(ledger: Mapping[str, Any], store_id: str) -> dict[str, Any]:
 
 def membership_of(bundle_obj: Bundle) -> Membership:
     """Return manifest/admitted/excluded membership from ``analyses.tsv`` only."""
-    table = opengwasdb_analyses.read_analyses(bundle_obj.analyses_path)
+    table = record_files.read_with(opengwasdb_analyses.read_analyses, bundle_obj.analyses_path)
     admitted_rows, excluded_rows = bundle_module.partition_membership(table)
     manifest = tuple((row.get("analysis_id") or "").strip() for row in table.rows)
     admitted = tuple((row.get("analysis_id") or "").strip() for row in admitted_rows)
@@ -253,17 +254,23 @@ def git_admitted_ids(store_id: str, ref: str, repo_root: Path | str | None = Non
     """
     root = Path(repo_root) if repo_root else REPO_ROOT
     rel = f"stores/{store_id}/analyses.tsv"
-    result = subprocess.run(
-        ["git", "-C", str(root), "show", f"{ref}:{rel}"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if result.returncode != 0:
-        raise ValueError(
-            f"cannot read {rel} at {ref}: {result.stderr.strip() or 'git show failed'}"
+
+    def show(path: Path) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            ["git", "-C", str(root), "show", f"{ref}:{path.as_posix()}"], capture_output=True, check=False
         )
-    reader = csv.DictReader(io.StringIO(result.stdout), delimiter="\t")
+
+    result = show(Path(rel))
+    if result.returncode == 0:
+        text = result.stdout.decode("utf-8")
+    else:
+        packed = show(record_files.zipped(rel))
+        if packed.returncode != 0:
+            raise ValueError(
+                f"cannot read {rel} at {ref}: {result.stderr.decode(errors='replace').strip() or 'git show failed'}"
+            )
+        text = gzip.decompress(packed.stdout).decode("utf-8")
+    reader = csv.DictReader(io.StringIO(text, newline=""), delimiter="\t")
     admitted: list[str] = []
     for row_index, row in enumerate(reader):
         analysis_id = (row.get("analysis_id") or "").strip()

@@ -22,7 +22,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
-from manifest_generation.source_inventory import InventoryError, atomic_write
+from manifest_generation.source_inventory import InventoryError
+from ogstores import record_files
 
 #: How many individual problems or identifiers one refusal lists before summarising the rest.
 MAX_LISTED: int = 20
@@ -72,9 +73,9 @@ def read_connector(path: Path, spec: ConnectorSpec) -> tuple[tuple[str, ...], li
     header's.
     """
     path = Path(path)
-    if not path.is_file():
+    if not record_files.stored(path).is_file():
         raise spec.error(f"{spec.what} not found: {path}")
-    with path.open(newline="", encoding="utf-8") as fh:
+    with record_files.open_text(path) as fh:
         reader = csv.reader(fh, delimiter="\t", quoting=csv.QUOTE_NONE)
         try:
             header = tuple(next(reader))
@@ -134,7 +135,7 @@ def write_connector(
 ) -> str:
     """Write a connector file atomically, so a reader never sees half of one; return its text."""
     text = render_connector(spec, columns, rows)
-    atomic_write(Path(path), text)
+    record_files.write_text(path, text)
     return text
 
 

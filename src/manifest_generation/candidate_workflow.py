@@ -68,6 +68,7 @@ import yaml
 from ogstores import bundle as bundle_module
 from ogstores import engine
 from ogstores import licences
+from ogstores import record_files
 from ogstores.bundle import (
     ASSOCIATION_COVERAGES,
     NOT_IMPUTED_KEY,
@@ -2623,7 +2624,7 @@ def parent_policy_differences(
         and _pinned(key, recorded.get(key)) != _pinned(key, current.get(key))
     ]
     floors = set()
-    with analyses_tsv.open(newline="", encoding="utf-8") as handle:
+    with record_files.open_text(analyses_tsv) as handle:
         for row in csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE):
             value = (row.get("info_score_threshold") or "").strip()
             if value and value.lower() != "nan":

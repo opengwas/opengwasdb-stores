@@ -58,6 +58,7 @@ from manifest_generation.source_inventory import (
     render_preflight_summary,
     selection_partition_problems,
 )
+from ogstores import record_files
 
 
 @dataclass(frozen=True)
@@ -88,7 +89,7 @@ def freeze_release(config: ReleaseConfig, *, frozen_at: str | None = None) -> Fr
     missing inventory when the config names no connectors to freeze it from.
     """
     paths = frozen_paths(config.inventory_directory, config.inventory_snapshot_id)
-    if paths.provenance.is_file():
+    if record_files.stored(paths.provenance).is_file():
         provenance = load_provenance(paths.provenance)
         if not isinstance(provenance, dict):
             raise InventoryError(f"{paths.provenance} is not a YAML mapping")
@@ -186,7 +187,7 @@ def command_preflight(args: argparse.Namespace, repo_root: Path) -> int:
         if args.work_root:
             config = dataclasses.replace(config, work_root=Path(args.work_root))
         inventory_path = config.inventory_path
-        if not inventory_path.is_file():
+        if not record_files.stored(inventory_path).is_file():
             raise InventoryError(
                 f"frozen source inventory not found: {inventory_path}; freeze it first with "
                 "'pixi run inventory-freeze --config <release config>'"

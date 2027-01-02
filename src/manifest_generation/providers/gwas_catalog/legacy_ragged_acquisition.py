@@ -50,6 +50,7 @@ from manifest_generation.acquisition_manifest import (
 from manifest_generation.connector_tsv import write_connector
 from manifest_generation.freeze import recorded_path
 from manifest_generation.source_inventory import InventoryError, atomic_write, sha256_file
+from ogstores import record_files
 
 COLUMNS: tuple[str, ...] = (
     "source_analysis_id", "status", "location", "bytes", "sha256", "source_url",
@@ -146,7 +147,7 @@ def write_legacy_manifest(bundle: Path, store_id: str, out: Path, rematerialised
     try:
         load_acquisition_manifest(out)
     except InventoryError:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
     document = {
         "acquisition_manifest": recorded_path(out),

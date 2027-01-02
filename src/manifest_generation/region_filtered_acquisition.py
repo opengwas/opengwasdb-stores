@@ -87,6 +87,7 @@ from manifest_generation.region_filter import (
 from manifest_generation.release_config import ReleaseConfig, load_release_config
 from manifest_generation.source_metadata_table import SourceMetadataTable, load_source_metadata_table
 from manifest_generation.source_inventory import InventoryError, atomic_write, sha256_file
+from ogstores import record_files
 
 #: The columns this acquisition writes.
 COLUMNS: tuple[str, ...] = (
@@ -202,7 +203,7 @@ def acquire_region_filtered(
     }
     summaries: dict[str, dict[str, str]] = {}
     regions: dict[str, list[dict[str, str]]] = {}
-    if manifest_path.is_file():
+    if record_files.stored(manifest_path).is_file():
         recorded = load_acquisition_manifest(manifest_path)
         resumed = {
             entry.source_analysis_id: dict(row)
@@ -489,7 +490,7 @@ def _write_durably(path: Path, rows: Sequence[Mapping[str, str]]) -> None:
 
 
 def _sync(path: Path) -> None:
-    with path.open("rb") as fh:
+    with record_files.stored(path).open("rb") as fh:
         os.fsync(fh.fileno())
     directory = os.open(path.parent, os.O_RDONLY)
     try:

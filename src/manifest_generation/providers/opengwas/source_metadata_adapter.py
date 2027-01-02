@@ -52,6 +52,7 @@ from manifest_generation.source_ancestry import (
     load_source_label_translation,
 )
 from manifest_generation.source_metadata_table import SOURCE_METADATA_TABLE, load_source_metadata_table
+from ogstores import record_files
 
 #: Values the legacy tables use for "none".
 MISSING = frozenset({"", "NA", "\\N", "\\\\N", "nan", "NaN", "None"})
@@ -287,7 +288,7 @@ def write_source_metadata_table(
     try:
         load_source_metadata_table(out)
     except Exception:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
     stem = out.name.removesuffix(".tsv")
     facts_path = out.with_name(f"{stem}.facts.tsv")
@@ -300,7 +301,7 @@ def write_source_metadata_table(
         "written_by": "manifest_generation.providers.opengwas.source_metadata_adapter",
         "snapshot": {"directory": repository_path(snapshot.directory), "taken_on": snapshot.taken_on,
                      "record_sha256": snapshot.record_sha256},
-        "table": {"path": out.name, "sha256": sha256_file(out), "rows": len(derived.rows)},
+        "table": {"path": out.name, "sha256": record_files.sha256(out), "rows": len(derived.rows)},
         "facts": {"path": facts_path.name, "sha256": sha256_file(facts_path)},
         "from_catalogue": {"why": "no legacy JSON: the public catalogue's entry is used",
                            "analyses": derived.from_catalogue},

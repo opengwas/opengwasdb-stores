@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
+from ogstores import record_files
 from ogstores.bundle import (
     COUNTED_REPAIRS,
     LIFT_KEYS,
@@ -270,10 +271,11 @@ def load_acquisition_manifest(path: Path) -> AcquisitionManifest:
     problems.extend(_file_set_problems(entries))
     if problems:
         raise_problems(AcquisitionManifestError, f"Acquisition Manifest {path}", problems)
+    digest, size = record_files.digest(path)
     return AcquisitionManifest(
         path=path,
-        sha256=sha256_file(path),
-        bytes=path.stat().st_size,
+        sha256=digest,
+        bytes=size,
         columns=header,
         rows=tuple(row for _, row in numbered),
         entries=tuple(entries),

@@ -80,7 +80,7 @@ COMMON = (
 
 rule all:
     input:
-        os.path.join(str(REGISTRY_ROOT), str(STORE_ID), "analyses.tsv")
+        os.path.join(str(REGISTRY_ROOT), str(STORE_ID), "release.yaml")
 
 
 rule freeze:
@@ -139,6 +139,6 @@ rule emit:
     input:
         rules.render.output
     output:
-        os.path.join(str(REGISTRY_ROOT), str(STORE_ID), "analyses.tsv")
+        os.path.join(str(REGISTRY_ROOT), str(STORE_ID), "release.yaml")
     shell:
         COMMON + " --stage emit"

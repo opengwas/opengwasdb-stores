@@ -64,6 +64,7 @@ from manifest_generation.source_metadata_table import (
     TARGET_CHROMOSOMES,
     load_source_metadata_table,
 )
+from ogstores import record_files
 
 #: The canonical columns the adapter writes.
 OUTPUT_COLUMNS: tuple[str, ...] = (
@@ -177,7 +178,7 @@ def convert(
     try:
         load_source_metadata_table(out)
     except InventoryError:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
     labelled = sum(1 for row in rows if row["source_trait_label"] != row["source_probe_id"])
     atomic_write(

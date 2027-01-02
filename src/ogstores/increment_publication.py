@@ -14,8 +14,8 @@ from typing import Any
 import yaml
 
 from ogstores import (
-    amendment, bundle, directory_exchange, engine, increment, increment_plan, index, kept_steps, manifest, paths, register,
-    release_identity, run, staged_publication,
+    amendment, bundle, directory_exchange, engine, increment, increment_plan, index, kept_steps, manifest, paths, record_files,
+    register, release_identity, run, staged_publication,
 )
 from ogstores.increment_recovery import (
     IncrementPublicationRefused, REGISTER_STEP, bundle_files, check_target, copy_file, digest,
@@ -542,7 +542,7 @@ def _prepare_under_lock(
         for relative, text in increment.fold(b, number).items():
             dest = folded / relative
             check_target(dest, folded)
-            register.write_text_atomically(text, dest)
+            record_files.write_text(dest, text)
         # Only a not-imputed table whose last name the increment drops (#618), in the same folded copy.
         for relative in increment.fold_removals(b, number):
             dest = folded / relative
