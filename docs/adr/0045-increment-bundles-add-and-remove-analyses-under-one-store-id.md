@@ -985,11 +985,11 @@ confirmation. So:
 output as it would be: by reading the difference between them, and by measuring, on the
 Increment's own sources, whatever that reading cannot settle.
 
-## Amendment, proposed 1 January 2027: a reviewed comparison may move the resolver's variant list
+## Amendment, 2 January 2027: a reviewed comparison may move the resolver's variant list
 
-**Not decided.** This is the owner's decision, asked with OGS-00032's first Increment
-([#647](https://github.com/opengwas/opengwasdb-stores/issues/647)). Nothing uses it until the owner
-confirms a review that states it.
+**Accepted** by the owner, Gibran Hemani (`explodecomputer`), on 2 January 2027
+([#647](https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8303053684)),
+with the first review that uses it: OGS-00032's.
 
 **Why.** OGS-00032 and OGS-00033 were resolved on 5 November 2026 by opengwasdb 0.3.3, against the
 gnomAD variant lists of that time. Those lists carry no format marker, and order an indel's alleles
