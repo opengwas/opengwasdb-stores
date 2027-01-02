@@ -143,6 +143,8 @@ def write_legacy_manifest(bundle: Path, store_id: str, out: Path, rematerialised
             f"{len(unexplained)} filtered file(s) of {store_id} are neither R's recorded output nor a "
             f"re-materialisation {rematerialised} reviewed: " + "; ".join(unexplained[:10])
         )
+    rematerialised = record_files.plain(rematerialised)
+    reviewed_list = {"path": recorded_path(rematerialised), "sha256": record_files.sha256(rematerialised)}
     evidence = {
         name: {"path": recorded_path(path), "sha256": record_files.sha256(path)}
         for name, path in (
@@ -160,7 +162,7 @@ def write_legacy_manifest(bundle: Path, store_id: str, out: Path, rematerialised
         "acquisition_manifest": recorded_path(out),
         "written_by": "manifest_generation.providers.gwas_catalog.legacy_ragged_acquisition",
         "bundle": recorded_path(bundle),
-        "reviewed_rematerialisations": {"path": recorded_path(rematerialised), "sha256": sha256_file(rematerialised)},
+        "reviewed_rematerialisations": reviewed_list,
         "evidence": evidence,
     }
     atomic_write(

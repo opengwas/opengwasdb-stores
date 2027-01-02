@@ -151,6 +151,31 @@ class OneFileTests(Scratch):
             record_files.write_text(path, texts[0])
         self.assertEqual(os.listdir(self.root), ["t.tsv.gz"])
 
+    def test_a_lock_file_removed_by_its_holder_is_not_taken_for_the_lock(self) -> None:
+        path, order, waiting = self.root / "t.tsv", [], threading.Event()
+        real = record_files.fcntl.flock
+
+        def flock(held: object, how: int) -> None:
+            if threading.current_thread() is not threading.main_thread():
+                waiting.set()  # it has opened the lock file the first holder is about to remove
+            real(held, how)
+
+        def second() -> None:
+            with record_files.exclusive(f"{path}.gz"):
+                order.append(list(self.root.iterdir()))
+
+        with mock.patch.object(record_files.fcntl, "flock", side_effect=flock):
+            with record_files.exclusive(path):
+                other = threading.Thread(target=second)
+                other.start()
+                waiting.wait()
+                order.append("first")
+                with self.assertRaises(BlockingIOError), record_files.exclusive(path, wait=False):
+                    pass
+            other.join()
+        self.assertEqual(order, ["first", [self.root / ".t.tsv.lock"]])
+        self.assertEqual(os.listdir(self.root), [])
+
     def test_every_other_reader_of_a_named_table_finds_the_zipped_one(self) -> None:
         table = self.root / "stores" / "analyses.tsv"
         added = table.parent / "increments" / "0001" / "analyses.tsv"

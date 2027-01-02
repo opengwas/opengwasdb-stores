@@ -132,7 +132,7 @@ def sparse_regions_path(manifest_path: Path) -> Path:
 
 
 def _beside(manifest_path: Path, suffix: str) -> Path:
-    manifest_path = Path(manifest_path)
+    manifest_path = record_files.plain(manifest_path)
     return manifest_path.with_name(f"{manifest_path.name.removesuffix('.tsv')}.{suffix}")
 
 
@@ -187,7 +187,7 @@ def acquire_region_filtered(
     lineage names where they are kept.
     """
     builds = dict(source_genome_builds or {})
-    out_dir, manifest_path = Path(out_dir), Path(manifest_path)
+    out_dir, manifest_path = Path(out_dir), record_files.plain(manifest_path)
     ready = [entry for entry in originals.entries if entry.ready]
     if policy.association_coverage == "cis_and_signals":
         untargeted = [entry.source_analysis_id for entry in ready if entry.source_analysis_id not in targets]

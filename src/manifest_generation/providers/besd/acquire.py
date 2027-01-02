@@ -27,13 +27,11 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import contextlib
-import fcntl
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 import numpy as np
 import yaml
@@ -182,25 +180,14 @@ def join(parts: Sequence[ChromosomeBesd], out_prefix: Path) -> None:
 
 def acquire(source_prefixes: Sequence[Path], out_prefix: Path, out: Path, *, source_url: str) -> Path:
     """Join ``source_prefixes`` at ``out_prefix`` and write the manifest at ``out``."""
-    out_prefix, out = Path(out_prefix), Path(out)
-    with _reserved(out):
-        return _acquire(source_prefixes, out_prefix, out, source_url)
-
-
-@contextlib.contextmanager
-def _reserved(out: Path) -> Iterator[None]:
-    """Hold the manifest's name: a second run for it, even at another prefix, is refused before it writes."""
+    out_prefix, out = Path(out_prefix), record_files.plain(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    name = out.with_name(f".{out.name}.acquiring")
-    with name.open("a") as held:
-        try:
-            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise AcquisitionError(f"another run is acquiring {out}") from None
-        try:
-            yield
-        finally:
-            name.unlink(missing_ok=True)
+    try:
+        # Held from the guard to the cleanup, so that a second run, even at another prefix, writes nothing.
+        with record_files.exclusive(out, purpose="acquiring", wait=False):
+            return _acquire(source_prefixes, out_prefix, out, source_url)
+    except BlockingIOError:
+        raise AcquisitionError(f"another run is acquiring {out}") from None
 
 
 def _acquire(source_prefixes: Sequence[Path], out_prefix: Path, out: Path, source_url: str) -> Path:

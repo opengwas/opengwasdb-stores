@@ -83,15 +83,16 @@ COMMON = (
 # `analyses.tsv` can't be either, since a large one is emitted as `analyses.tsv.gz` (ADR 0048).
 # The receipt outlives a bundle deleted from the registry, so `all` looks for the bundle itself.
 EMITTED = os.path.join(RUN_ROOT, "emit", ".emitted")
-BUNDLE = os.path.join(str(REGISTRY_ROOT), str(STORE_ID))
 
 
 rule all:
     input:
         EMITTED
+    params:
+        release=os.path.join(str(REGISTRY_ROOT), str(STORE_ID), "release.yaml")
     shell:
-        f"test -f {BUNDLE}/release.yaml || "
-        f"{{{{ echo 'ERROR: {BUNDLE} was emitted and is gone: run again with --forcerun emit' >&2; exit 1; }}}}"
+        "test -f {params.release:q} || "
+        "{{ echo ERROR: {params.release:q} was emitted and is gone: run again with --forcerun emit >&2; exit 1; }}"
 
 
 rule freeze:

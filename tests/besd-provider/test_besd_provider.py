@@ -173,8 +173,9 @@ class BesdProviderTest(unittest.TestCase):
 
     def test_two_runs_cannot_record_one_manifest(self) -> None:
         def second_run(parts, out_prefix) -> None:
-            with self.assertRaisesRegex(AcquisitionError, "another run is acquiring"):
-                acquire([], Path(f"{self.joined}-elsewhere"), self.manifest, source_url="u")
+            for name in (self.manifest, Path(f"{self.manifest}.gz")):
+                with self.assertRaisesRegex(AcquisitionError, "another run is acquiring"):
+                    acquire([], Path(f"{self.joined}-elsewhere"), name, source_url="u")
             join(parts, out_prefix)
 
         with mock.patch("manifest_generation.providers.besd.acquire.join", second_run):

@@ -16,6 +16,7 @@ owner (a source file, say) is not a record file and has no business here.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import gzip
 import hashlib
@@ -25,7 +26,7 @@ import shutil
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, TextIO, TypeVar
 
@@ -139,6 +140,39 @@ def read_text_at(checkout: Path | str, revision: str, relative: Path | str) -> s
     raise FileNotFoundError(text.stderr.decode(errors="replace").strip() or "git show failed")
 
 
+@contextlib.contextmanager
+def exclusive(path: Path | str, *, purpose: str = "lock", wait: bool = True) -> Iterator[None]:
+    """Hold the record file's name, whichever form `path` gives, against others with the same `purpose`.
+
+    With ``wait=False``, `BlockingIOError` when another holds it. The lock is
+    on a hidden file beside the record, which NFS can lock too (a folder it
+    can't), and which goes with the lock. One opened before its holder removed
+    it locks nothing, so that is checked and tried again.
+    """
+    name = plain(path)
+    name = name.with_name(f".{name.name}.{purpose}")
+    while True:
+        with name.open("a") as held:
+            try:
+                fcntl.flock(held, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+            except BlockingIOError:  # another's file now
+                raise
+            except OSError:  # no locks here, so nobody holds it
+                name.unlink(missing_ok=True)
+                raise
+            try:
+                current = os.path.samestat(os.fstat(held.fileno()), name.stat())
+            except FileNotFoundError:
+                current = False
+            if not current:
+                continue
+            try:
+                yield
+            finally:
+                name.unlink(missing_ok=True)
+            return
+
+
 def write_text(path: Path | str, text: str) -> Path:
     """Write `text` in the form its size asks for, atomically and durably; return the file written.
 
@@ -161,13 +195,12 @@ def write_text(path: Path | str, text: str) -> Path:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        folder = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            # Two writers of different sizes must not each remove the other's file, so no lock, no write.
-            # Closing the folder releases it.
-            fcntl.flock(folder, fcntl.LOCK_EX)
+        # Two writers of different sizes must not each remove the other's file: no lock, no write.
+        with exclusive(path):
             os.replace(temporary, target)
             other.unlink(missing_ok=True)
+        folder = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
             os.fsync(folder)
         finally:
             os.close(folder)

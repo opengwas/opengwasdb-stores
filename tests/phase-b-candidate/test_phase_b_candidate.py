@@ -4185,7 +4185,8 @@ class GenerateWorkflowEmitTests(unittest.TestCase):
         """Snakemake deletes a rule's declared output first, so no file of the bundle may be one (ADR 0048)."""
         with tempfile.TemporaryDirectory(prefix="generate-smk-") as scratch:
             root = Path(scratch)
-            bundle_dir, work = root / "stores" / STORE_ID, root / "work" / STORE_ID
+            registry = root / "my stores"  # a space, as a path may have
+            bundle_dir, work = registry / STORE_ID, root / "work" / STORE_ID
             bundle_dir.mkdir(parents=True)
             for name in ("release.yaml", "build.yaml", "analyses.tsv.gz"):
                 (bundle_dir / name).write_text("kept\n", encoding="utf-8")
@@ -4195,12 +4196,12 @@ class GenerateWorkflowEmitTests(unittest.TestCase):
             # A stand-in for the command line: it records what the emit stage finds in the registry.
             (root / "bin").mkdir()
             stub = root / "bin" / "python3"
-            stub.write_text(f"#!/bin/sh\nls {bundle_dir} >> {root}/found\n", encoding="utf-8")
+            stub.write_text(f"#!/bin/sh\nls '{bundle_dir}' >> {root}/found\n", encoding="utf-8")
             stub.chmod(0o755)
             command = [
                 str(SNAKEMAKE), "--snakefile", str(REPO_ROOT / "workflow/generate.smk"), "--cores", "1",
                 "--allowed-rules", "emit", "all", "--forcerun", "emit", "--config", f"store_id={STORE_ID}", "config=c",
-                f"snapshot_id={SNAPSHOT_ID}", f"work_root={root / 'work'}", f"registry_root={root / 'stores'}",
+                f"snapshot_id={SNAPSHOT_ID}", f"work_root={root / 'work'}", f"registry_root={registry}",
             ]
             for _ in range(2):
                 run = subprocess.run(
