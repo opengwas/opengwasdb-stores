@@ -57,7 +57,7 @@ from snakemake.exceptions import WorkflowError
 
 # `ogstores` is installed editable into the pixi environment (#257).
 from ogstores import (
-    amendment, bundle, index, manifest, paths, post_additions, register, release, release_identity, resources, run,
+    amendment, bundle, index, manifest, paths, post_additions, record_files, register, release, release_identity, resources, run,
     runtime,
 )
 from ogstores.plan import (
@@ -239,6 +239,14 @@ def stage_regions_table(store_id: str, destination: Path) -> None:
         raise WorkflowError(str(exc))
 
 
+def stage_besd_file_sets(store_id: str, destination: Path) -> None:
+    """Write the table of BESD file sets a release's build reads (#742); a function as `stage_regions_table` is."""
+    try:
+        resources.stage_besd_file_sets(get_bundle(store_id), destination)
+    except resources.ReferenceResourceError as exc:
+        raise WorkflowError(str(exc))
+
+
 def carried_not_imputed(loaded: bundle.Bundle, root: Path | str, step) -> str | None:
     """The staged not-imputed path `step` reads as the bundle's carried table, or None (#618).
 
@@ -280,7 +288,8 @@ def check_staged_column_map(store_id: str, root: str, inputs) -> None:
     The `step` rule's one check before the step runs, on the bundle's
     authority. A step whose inputs name the staged not-imputed table gets the
     bundle's bound bytes there afresh (`resources.stage_not_imputed_for_step`),
-    or is refused naming the table, before the step reads it. It is done here,
+    or is refused naming the table, before the step reads it. So does one whose
+    inputs name the table of BESD file sets (#742). It is done here,
     not in the rule: Snakemake records a rule's code, so a changed `step` body
     would reschedule every release recorded before it.
     """
@@ -288,6 +297,7 @@ def check_staged_column_map(store_id: str, root: str, inputs) -> None:
     try:
         resources.verify_staged_column_map(loaded, root, inputs)
         resources.stage_not_imputed_for_step(loaded, root, inputs)
+        resources.check_besd_file_sets_for_step(loaded, root, inputs)
     except resources.ReferenceResourceError as exc:
         raise WorkflowError(str(exc))
 
@@ -471,6 +481,11 @@ onstart:
         resources.verify_regions_for_releases(scheduled, registry_root=REGISTRY_ROOT)
     except resources.RegionsTableRuntimeError as exc:
         raise WorkflowError(str(exc))
+    # And for a Store of several BESD file sets (#742): the runtime must take `--file-sets`.
+    try:
+        resources.verify_besd_file_sets_for_releases(scheduled, registry_root=REGISTRY_ROOT)
+    except resources.BesdFileSetsRuntimeError as exc:
+        raise WorkflowError(str(exc))
 
 
 # `all` is every bundle the contract lets this workflow build, not every
@@ -543,13 +558,23 @@ rule column_map:
 # (`release.stale_regions_outputs`).
 rule sparse_regions:
     input:
-        lambda wildcards: str(
+        lambda wildcards: str(record_files.stored(
             Path(get_bundle(wildcards.store_id).root) / bundle.SPARSE_REGIONS_SIDECAR
-        )
+        ))
     output:
         "{root}/{store_id}/work/sparse_regions.tsv"
     run:
         stage_regions_table(wildcards.store_id, Path(output[0]))
+
+
+# The table of BESD file sets a build of several reads, written from the list `release.yaml` records (#742).
+# It has no input: a release's status changes `release.yaml`, which must not rebuild its Store. The entry
+# point rewrites a table whose list has changed (`release.stale_besd_file_sets_outputs`).
+rule besd_file_sets:
+    output:
+        "{root}/{store_id}/work/besd_file_sets.tsv"
+    run:
+        stage_besd_file_sets(wildcards.store_id, Path(output[0]))
 
 
 rule step:
@@ -657,7 +682,7 @@ rule index:
     input:
         [str(REGISTRY_ROOT / sid / "release.yaml") for sid in ALL_STORE_IDS],
         [str(REGISTRY_ROOT / sid / "build.yaml") for sid in ALL_STORE_IDS],
-        [str(REGISTRY_ROOT / sid / "analyses.tsv") for sid in ALL_STORE_IDS],
+        [str(record_files.stored(REGISTRY_ROOT / sid / "analyses.tsv")) for sid in ALL_STORE_IDS],
         # The LD Store Registry's records (#536). The rule declares no output:
         # a rule without one always runs, so `index-ci` regenerates every view
         # on a fresh checkout instead of trusting its files' mtimes.

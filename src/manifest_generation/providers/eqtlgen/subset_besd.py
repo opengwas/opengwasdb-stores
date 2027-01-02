@@ -57,6 +57,8 @@ import numpy as np
 
 from opengwasdb.layouts.ragged.besd_reader import BESDReader, ProbeRecord, read_epi, read_esi
 
+from ogstores import record_files
+
 _MAGIC_SPARSE_3 = 3
 _RESERVED_UNITS = 16
 
@@ -78,7 +80,7 @@ def probe_ids_from_analyses(analyses_path: str | Path) -> list[str]:
     resolves: no production caller routes one through here.
     """
     analyses_path = Path(analyses_path)
-    with analyses_path.open(newline="", encoding="utf-8") as handle:
+    with record_files.open_text(analyses_path) as handle:
         reader = csv.DictReader(handle, delimiter="\t")
         if not reader.fieldnames or "analysis_id" not in reader.fieldnames:
             raise ValueError(f"{analyses_path} is missing required column 'analysis_id'")

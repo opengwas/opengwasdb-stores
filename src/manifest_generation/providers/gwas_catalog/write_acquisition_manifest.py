@@ -79,6 +79,7 @@ from manifest_generation.source_inventory import (
     read_tsv,
     sha256_file,
 )
+from ogstores import record_files
 
 #: Download-manifest column -> canonical Acquisition Manifest column.
 COLUMN_MAP: tuple[tuple[str, str], ...] = (
@@ -647,7 +648,7 @@ def write_from_passes(
     try:
         manifest = load_acquisition_manifest(out)
     except InventoryError:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
     sidecar = pass_lineage_path(out)
     document: dict[str, Any] = {

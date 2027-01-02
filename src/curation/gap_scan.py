@@ -63,6 +63,7 @@ from typing import Iterable, Sequence, TextIO
 import yaml
 
 from curation.ontology import normalize_trait_label
+from ogstores import record_files
 
 ANALYSES_FILENAME: str = "analyses.tsv"
 RELEASE_FILENAME: str = "release.yaml"
@@ -158,12 +159,13 @@ def resolve_manifest_path(path: Path | str) -> Path:
     """
     candidate = Path(path)
     if candidate.is_dir():
-        manifest = candidate / ANALYSES_FILENAME
+        manifest = record_files.stored(candidate / ANALYSES_FILENAME)
         if not manifest.is_file():
             raise MissingManifestError(
                 f"{candidate} is a directory but contains no {ANALYSES_FILENAME}"
             )
         return manifest
+    candidate = record_files.stored(candidate)
     if not candidate.is_file():
         raise MissingManifestError(f"Manifest path does not exist: {candidate}")
     return candidate
@@ -231,7 +233,7 @@ def read_analyses(manifest: Path | str) -> tuple[list[str], list[dict[str, str]]
     header's, so a ragged row cannot silently lose its trait label.
     """
     path = Path(manifest)
-    with open(path, "r", encoding="utf-8", newline="") as f:
+    with record_files.open_text(path) as f:
         reader = csv.reader(f, delimiter="\t")
         header = next(reader, None)
         columns = list(header) if header is not None else []

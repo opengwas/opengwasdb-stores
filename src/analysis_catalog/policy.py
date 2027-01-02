@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from ogstores import bundle as release_bundle
-from ogstores import licences
+from ogstores import licences, record_files
 
 from analysis_catalog import descriptions as reviewed
 from analysis_catalog import ancestry_estimates as estimated
@@ -175,7 +175,7 @@ def _admit(
     store_id = bundle.store_id
     observed = _mapping((bundle.validation or {}).get("observed"))
     expected = observed.get("n_analyses")
-    table = opengwasdb_analyses.read_analyses(bundle.analyses_path)
+    table = record_files.read_with(opengwasdb_analyses.read_analyses, bundle.analyses_path)
     admitted, left_out = release_bundle.partition_membership(table)
     if isinstance(expected, bool) or not isinstance(expected, int):
         return Decision(store_id, REFUSED, "Validation Record has no integer observed.n_analyses")

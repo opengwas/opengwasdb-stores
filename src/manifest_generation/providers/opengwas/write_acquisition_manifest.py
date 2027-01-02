@@ -1,5 +1,7 @@
 """The legacy OpenGWAS collection's Acquisition Manifest, with each file's lineage (#647, ADR 0046 §3, §8, §9).
 
+The folders named ``ieu-ab`` are the ieu-a and ieu-b studies'; Biobank Japan's are ``bbj-a``.
+
 Each legacy study on the splice list is read from one GRCh38 GWAS-SSF file, which the data
 session made from the legacy GWAS-VCF in up to four recorded steps. Each step wrote a record
 beside its output:
@@ -60,9 +62,10 @@ from manifest_generation.file_lineage import read_record as _record
 from manifest_generation.file_lineage import stem as _stem
 from manifest_generation.file_lineage import step as _step
 from manifest_generation.providers.opengwas.legacy_inputs import Snapshot, repository_path
+from ogstores import record_files
 
 #: Where the legacy GWAS-VCFs and their legacy JSON sidecars are.
-VCF_ROOT = Path("/data/opengwasdb/raw/gwas-vcf/ieu-ab")
+VCF_ROOT = Path("/data/opengwasdb/raw/gwas-vcf")
 #: The legacy site's page for a study.
 SOURCE_URL = "https://gwas.mrcieu.ac.uk/datasets/{}/"
 LIFT_TOOL = "bcftools +liftover GRCh37 to GRCh38"
@@ -72,6 +75,11 @@ COLUMNS: tuple[str, ...] = (
     "repair_parameters", "lift",
 )
 FREQUENCY_COLUMN = "effect_allele_frequency"
+
+
+def lifted_folder(analysis_id: str) -> str:
+    """The folder a legacy study's VCF and lifted file are in: ``bbj-a``, or ``ieu-ab`` for ieu-a and ieu-b."""
+    return "bbj-a" if analysis_id.startswith("bbj-a-") else "ieu-ab"
 
 
 def derivation(path: Path, sha256: str) -> list[dict[str, Any]]:
@@ -104,8 +112,8 @@ def _legacy_origin(path: Path, sha256: str) -> list[dict[str, Any]]:
         file_lineage.require_output(record, where, path, sha256)
         return [_step("lift", where, [(record["source_file"], record["source_sha256"])], (str(path), sha256))]
     if folder.name == "frequency-dropped":
-        lifted = folder.parent / "ieu-ab" / path.name
-        lifted_record = folder.parent / "ieu-ab" / f"{name}.conversion.json"
+        lifted = folder.parent / lifted_folder(name) / path.name
+        lifted_record = lifted.with_name(f"{name}.conversion.json")
         if not lifted_record.is_file():
             raise ChainError("error", f"{path}: the lifted file it was made from has no record ({lifted_record})")
         lifted_sha = _record(lifted_record).get("output_sha256", "")
@@ -226,7 +234,7 @@ def acquire_all(jobs: Sequence[tuple[str, str]], cache: HashCache, *, workers: i
     for analysis_id, source_file in jobs:
         path = Path(source_file)
         row: dict[str, str] = {"source_analysis_id": analysis_id, "source_url": SOURCE_URL.format(analysis_id)}
-        sidecar = VCF_ROOT / analysis_id / f"{analysis_id}.json"
+        sidecar = VCF_ROOT / lifted_folder(analysis_id) / analysis_id / f"{analysis_id}.json"
         if sidecar.is_file():
             row.update(sidecar_location=str(sidecar), sidecar_bytes=str(sidecar.stat().st_size))
         sha = hashes.get(source_file)
@@ -300,7 +308,7 @@ def write_acquisition_manifest(
     try:
         manifest = load_acquisition_manifest(out)
     except AcquisitionManifestError:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
     sidecar = pass_lineage_path(out)
     document = {

@@ -48,6 +48,7 @@ See ``docs/spec/store-release-workflow.md`` (Manifest Generation) and
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import json
 import math
@@ -56,6 +57,7 @@ import re
 import statistics
 import subprocess
 import time
+from collections import Counter
 from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timezone
@@ -65,8 +67,9 @@ from typing import Any, Callable, Collection, Iterable, Mapping, Sequence
 import yaml
 
 from ogstores import bundle as bundle_module
-from ogstores import engine
+from ogstores import besd_sources, engine
 from ogstores import licences
+from ogstores import record_files
 from ogstores.bundle import (
     ASSOCIATION_COVERAGES,
     NOT_IMPUTED_KEY,
@@ -142,8 +145,9 @@ from manifest_generation.freeze import (
     OriginalMissingError,
     load_collection_intent,
     load_frozen_connectors,
+    load_provenance,
 )
-from manifest_generation.region_filtered_acquisition import frozen_evidence, region_lineage_problems
+from manifest_generation.region_filtered_acquisition import frozen_evidence, frozen_pass_lineage, region_lineage_problems
 from manifest_generation.trait_ontology_mapping import (
     MOLECULAR_COLUMNS,
     CanonicalTraitMappingTable,
@@ -1853,6 +1857,27 @@ def scale_verdict_required(config: CandidateConfiguration, *, adds_to_store: boo
                 or base.effect_scale_screen_path is not None)
 
 
+def undeclared_info_refusal(
+    row: SourceInventoryRow, config: CandidateConfiguration, published: Mapping[str, tuple[str, str]],
+) -> str:
+    """Why ``row`` may not join a Store whose INFO floor its file's undeclared ``info`` column escapes, or ``""`` (#647).
+
+    The floor reads only a declared score column, so without a declaration every row passes. A file the
+    Store already admits keeps what it was admitted with, and one not on this host is another check's.
+    """
+    path = Path(row.data_file)
+    if not float(config.info_score_threshold or 0) > 0 or published.get(row.analysis_id, ("",))[0] == row.sha256 \
+            or not path.is_file():
+        return ""
+    with path.open("rb") as raw:
+        zipped = raw.read(2) == b"\x1f\x8b"
+    with (gzip.open if zipped else open)(path, "rb") as handle:
+        if b"info" not in handle.readline().rstrip(b"\r\n").split(b"\t"):
+            return ""
+    return (f"{row.analysis_id}: its file has an `info` column and no imputation score declaration "
+            "(release_policy.imputation_score_declarations), so the INFO floor would read none")
+
+
 def scale_verdict_refusal(
     row: SourceInventoryRow, declared_scale: str, config: CandidateConfiguration,
     published: Mapping[str, tuple[str, str]],
@@ -2042,7 +2067,8 @@ def derive_resolver_manifest(
     preflight failure, so it cannot reach here), the source identity comes from
     the inventory's recorded ``data_file``/``sha256``/``data_bytes`` -- never
     reconstructed from an accession -- and the total N comes from the resolved
-    metadata. ``data_file`` is used verbatim; nothing here opens it.
+    metadata. ``data_file`` is used verbatim; nothing here opens it, but for the header
+    line of a study new to a Store (:func:`undeclared_info_refusal`).
 
     Where :func:`scale_verdict_required`, a row with no scale verdict carries a refusal
     (:func:`scale_verdict_refusal`); ``published`` is ``analysis_id -> (sha256,
@@ -2086,6 +2112,8 @@ def derive_resolver_manifest(
             # The fault is this Analysis's: refused when selected, and no other run stops (#647).
             sample_size, refusal = (resolved.sample_size if resolved else ""), refusal or str(exc)
         column, kind, provenance = declarations.get(row.analysis_id, ("", "", ""))
+        if adds_to_store and not column:
+            refusal = refusal or undeclared_info_refusal(row, config, published or {})
         fill = analysis_panel_fill(row, resolved)
         eaf_source = fill.eaf_source if fill is not None else ""
         declared_ancestry = ""
@@ -2602,7 +2630,7 @@ def parent_policy_differences(
         and _pinned(key, recorded.get(key)) != _pinned(key, current.get(key))
     ]
     floors = set()
-    with analyses_tsv.open(newline="", encoding="utf-8") as handle:
+    with record_files.open_text(analyses_tsv) as handle:
         for row in csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE):
             value = (row.get("info_score_threshold") or "").strip()
             if value and value.lower() != "nan":
@@ -2620,7 +2648,8 @@ def parent_policy_differences(
 
 
 def require_build_agreement(
-    recorded: tuple[str, str | None], current: tuple[str, str | None], *, what: str, path: Path | None = None
+    recorded: tuple[str, str | None], current: tuple[str, str | None], *, what: str, path: Path | None = None,
+    lists: tuple[str | None, str | None] | None = None,
 ) -> dict[str, Any] | None:
     """``None`` when the build is unchanged; else the reviewed comparison naming both builds as agreeing.
 
@@ -2628,7 +2657,7 @@ def require_build_agreement(
     together (``manifest_generation.resolution_agreement.build_review``).
     """
     try:
-        return agreement.build_review(recorded, current, what=what, path=path)
+        return agreement.build_review(recorded, current, what=what, path=path, lists=lists)
     except agreement.AgreementError as exc:
         raise CandidateError(str(exc)) from exc
 
@@ -5410,27 +5439,90 @@ def render_build_yaml(store_id: str, config: CandidateConfiguration) -> dict[str
 
 def besd_source_snapshot(
     config: CandidateConfiguration, manifest_rows: Sequence[ResolverRow]
-) -> dict[str, str]:
-    """The ``source_snapshot`` keys ``build-ragged-besd`` reads: the file set's prefix and its build.
+) -> dict[str, Any]:
+    """The ``source_snapshot`` keys ``build-ragged-besd`` reads: the file set or sets, and their build.
 
-    ``ogstores.plan`` takes the BESD prefix from ``source_snapshot.besd_prefix``
-    (the file set is a bundle fact, not derived from the artifact root), and
-    ``bundle.check`` requires it. Every Analysis of a release reads the one file
-    set, and the build is the recipe's own ``source-build`` (#291). Empty for any
-    other build command.
+    ``ogstores.plan`` takes the BESD files from ``source_snapshot``
+    (``ogstores.besd_sources``; they are a bundle fact, not derived from the
+    artifact root), and ``bundle.check`` requires them. Every Analysis of a
+    release reads the one file set, unless the config names several in
+    ``build.besd_file_sets`` (#742). The build is the recipe's own
+    ``source-build`` (#291). Empty for any other build command.
     """
-    if config.build_command != "build-ragged-besd":
+    if config.build_command != besd_sources.BESD_COMMAND:
         return {}
-    prefixes = sorted({row.source_file for row in manifest_rows})
-    if len(prefixes) != 1:
-        raise CandidateError(
-            f"build-ragged-besd reads one BESD file set; the selected Analyses name "
-            f"{len(prefixes)}: {', '.join(prefixes[:5]) or '(none)'}"
-        )
     build = str(config.build_options.get("source-build") or "")
     if not build:
         raise CandidateError("build-ragged-besd needs the build option 'source-build' (the source's build)")
-    return {"besd_prefix": prefixes[0], "source_genome_build": build}
+    table = config.base.build.besd_file_sets
+    if table is None:
+        prefixes = sorted({row.source_file for row in manifest_rows})
+        if len(prefixes) != 1:
+            raise CandidateError(
+                f"build-ragged-besd reads one BESD file set unless build.{besd_sources.FILE_SETS_KEY} names "
+                f"several; the selected Analyses name {len(prefixes)}: {', '.join(prefixes[:5]) or '(none)'}"
+            )
+        return {besd_sources.PREFIX_KEY: prefixes[0], "source_genome_build": build}
+    sets, acquired = _acquired_file_sets(table, config.base.inventory_provenance_path)
+    snapshot = {besd_sources.FILE_SETS_KEY: sets, "source_genome_build": build}
+    if problems := besd_sources.problems(snapshot, config.build_options):
+        raise CandidateError(f"{table}: {'; '.join(problems)}")
+    tissues = {entry[besd_sources.PREFIX_KEY]: entry["tissue"] for entry in snapshot[besd_sources.FILE_SETS_KEY]}
+    # The engine builds every probe of a file set, and refuses a manifest without one of them.
+    used = Counter(row.source_file for row in manifest_rows)
+    if used != acquired:
+        raise CandidateError(
+            f"the selected Analyses are not every Analysis of the BESD file sets {table} names: "
+            + "; ".join(f"{prefix} has {acquired.get(prefix, 0)}, {used[prefix]} selected"
+                        for prefix in sorted({*used, *acquired}) if used[prefix] != acquired.get(prefix, 0))[:1000]
+        )
+    # The engine names each Analysis so, and finds its row in the manifest by that name.
+    separator = besd_sources.id_separator(config.build_options)
+    misnamed = [
+        row.analysis_id for row in manifest_rows
+        if row.analysis_id != f"{row.source_probe_id}{separator}{tissues[row.source_file]}"
+    ]
+    if misnamed:
+        raise CandidateError(
+            f"{len(misnamed)} Analysis id(s) are not <probe>{separator}<tissue> of their file set in {table}: "
+            + ", ".join(misnamed[:5])
+        )
+    return snapshot
+
+
+def _acquired_file_sets(table: Path, provenance_path: Path) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """The file sets a config's table names, with the checksums acquisition read, and how many Analyses each has.
+
+    The table must be the one acquisition read. One that named another tissue's indel table would
+    build a Store with indels the wrong way round and nothing else amiss.
+    """
+    sets = _besd_file_sets(table)
+    try:
+        run = frozen_pass_lineage(provenance_path)
+        manifest = load_provenance(provenance_path)["acquisition_manifest"]["original"]["sha256"]
+    except InventoryError as exc:
+        raise CandidateError(str(exc)) from exc
+    acquired = run.get("file_sets") or []
+    if run.get("sha256") != manifest or [
+        {key: entry[key] for key in besd_sources.COLUMNS if key in entry} for entry in acquired
+    ] != sets:
+        raise CandidateError(f"{table} is not the table of BESD file sets the Acquisition Manifest was written from")
+    return (
+        [{**named, besd_sources.SHA256_KEY: entry[besd_sources.SHA256_KEY]} for named, entry in zip(sets, acquired)],
+        {entry[besd_sources.PREFIX_KEY]: entry["analyses"] for entry in acquired},
+    )
+
+
+def _besd_file_sets(table: Path) -> list[dict[str, str]]:
+    """The file sets a config's table names, a blank indel table left out."""
+    try:
+        with record_files.open_text(table) as handle:
+            rows = list(csv.DictReader(handle, delimiter="\t", strict=True))
+    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+        raise CandidateError(f"cannot read the BESD file sets {table}: {exc}") from exc
+    if any(None in row or None in row.values() for row in rows):
+        raise CandidateError(f"{table}: a row's cells are not one for each column")
+    return [{key: value for key, value in row.items() if value or key in besd_sources.REQUIRED_COLUMNS} for row in rows]
 
 
 def render_column_maps(config: CandidateConfiguration) -> dict[str, bytes]:

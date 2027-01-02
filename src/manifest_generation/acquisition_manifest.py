@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
+from ogstores import record_files
 from ogstores.bundle import (
     COUNTED_REPAIRS,
     LIFT_KEYS,
@@ -140,7 +141,7 @@ ACQUISITION_MANIFEST = ConnectorSpec(
 
 def pass_lineage_path(manifest_path: Path) -> Path:
     """Where an acquisition writer records the passes a manifest came from: ``<stem>.meta.yaml``."""
-    manifest_path = Path(manifest_path)
+    manifest_path = record_files.plain(manifest_path)
     return manifest_path.with_name(f"{manifest_path.name.removesuffix('.tsv')}.meta.yaml")
 
 
@@ -251,7 +252,7 @@ def load_acquisition_manifest(path: Path) -> AcquisitionManifest:
     (``providers.gwas_catalog.write_acquisition_manifest``), which reads one
     download pass in the downloader's own columns.
     """
-    path = Path(path)
+    path = record_files.plain(path)  # the name a record gives it
     header, numbered = read_connector(path, ACQUISITION_MANIFEST)
     problems: list[str] = []
     entries: list[AcquisitionEntry] = []
@@ -271,10 +272,11 @@ def load_acquisition_manifest(path: Path) -> AcquisitionManifest:
     problems.extend(_file_set_problems(entries))
     if problems:
         raise_problems(AcquisitionManifestError, f"Acquisition Manifest {path}", problems)
+    digest, size = record_files.digest(path)
     return AcquisitionManifest(
         path=path,
-        sha256=sha256_file(path),
-        bytes=path.stat().st_size,
+        sha256=digest,
+        bytes=size,
         columns=header,
         rows=tuple(row for _, row in numbered),
         entries=tuple(entries),

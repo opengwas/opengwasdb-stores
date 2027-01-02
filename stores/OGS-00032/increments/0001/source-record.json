@@ -1,0 +1,69 @@
+{
+  "attested_by": "Gibran Hemani (explodecomputer), approval on opengwasdb-stores#647: issuecomment-8306250926; entered by the orchestrator",
+  "cpra_normal_form": {
+    "alleles": "ref_alt",
+    "indels": "left_aligned",
+    "sequence": {
+      "assembly": "GRCh38",
+      "digest": "263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258"
+    },
+    "signed_for": "alt"
+  },
+  "dbsnp": {
+    "build": "157",
+    "merged_sha256": "3ea8d75ecd89d87c571784a74ba09099806ec817eff9dd015a6c3874048dafee",
+    "reference": "GRCh38.p14",
+    "table": {
+      "format": "opengwasdb-dbsnp-rsids",
+      "format_version": 2,
+      "sequence_digest": "263979d2475a76b5396c58dbeee0138d3548cf5011f53f2189662466c789e258"
+    },
+    "vcf_sha256": "43bb897b69177555a8e9edeb7d8c8ea3e581dddaefadfafe29f36bed0d870574"
+  },
+  "dbsnp_inputs": {
+    "dbsnp/disputes.tsv.gz": "b8c4b69023e0fb930ec5026bd3eea285c973fe66e9fa95b405c109fe2f9134d0",
+    "dbsnp/merged_current_rsid.npy": "36289b3abd300ea859d4e99e742bbb47b5eb638eda9071a0a5f41e812cd9f845",
+    "dbsnp/merged_rsid.npy": "01826a2efb01b4d44a5157b162e733856278bdc2a20630f6393b1400af28ca2e",
+    "dbsnp/other_alleles_offsets.npy": "cd22995883c988333ff32b70676325dddfc37dbc00f61e2231de9adfa1223070",
+    "dbsnp/other_alleles_utf8.npy": "15753f796599ad8981907bf929a5098fb2556b64de90b792e71446980312cb91",
+    "dbsnp/other_rsid.npy": "b9259262a5b2ba3db8b73b6700b6b80b70a3501811c9fd3d4471c04924a6b289",
+    "dbsnp/other_site.npy": "1ca300b9a1a68ddb3e6e32bd6a45856ead13406228708602ec19603afb2da088",
+    "dbsnp/provenance.json": "8fc790745b922fb90deb5ff5af637ea2e8f5e224a62f22d01a692e88801ca58d",
+    "dbsnp/snv_key.npy": "9531665be141568a210911fa5d0f7636602eb2b690eb1a4a651a3939f2383f54",
+    "dbsnp/snv_rsid.npy": "6befe3b016e5b1a5163b5f117ad9ebf00833b45865a46da2d439fb0389deb1d6"
+  },
+  "evidence": {
+    "cpra_normal_form": "opengwasdb info --format json --fingerprint of the published source",
+    "dbsnp": "opengwasdb info --format json --fingerprint of the published source",
+    "dbsnp_inputs": "owner attestation, the ten dbSNP files attested for OGS-00011, and the build folder named in records/build.json (the Store manifest itself records the variant reference SHA-256 and both dbSNP downloads); Build and Completion argv (records/complete.json) --dbsnp '/data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b'",
+    "format_version": "opengwasdb info --format json --fingerprint of the published source",
+    "indexed_subsets": {
+      "hm3": "records/completion-indexed-subset-hm3.json argv --variant-list, --overflow-only"
+    },
+    "ld_panel_digest": "opengwasdb info --format json --fingerprint of the published source; matched to the Completion Step Record records/complete.json",
+    "reference_panel_sha256": "owner attestation, the ten dbSNP files attested for OGS-00011, and the build folder named in records/build.json (the Store manifest itself records the variant reference SHA-256 and both dbSNP downloads); Build argv --reference-panel None",
+    "release_id": "opengwasdb info --format json --fingerprint of the published source",
+    "source_assembly": "effective assembly of every admitted work/analyses.tsv row against source_genome_build",
+    "source_fingerprint": "opengwasdb info --format json --fingerprint of the published source",
+    "store_id": "opengwasdb info --format json --fingerprint of the published source",
+    "variant_reference_sha256": "owner attestation, the ten dbSNP files attested for OGS-00011, and the build folder named in records/build.json (the Store manifest itself records the variant reference SHA-256 and both dbSNP downloads); Build argv --variant-reference '/data/opengwasdb/reference/gnomad-v4-common-hg38-cpra/EAS-variants.cpra.txt.gz'"
+  },
+  "format_version": "0.4.0",
+  "indexed_subsets": {
+    "hm3": {
+      "overflow_only": "skip",
+      "variant_list_path": "/data/opengwasdb/reference/hapmap3-hg38/hm3.grch38.cpra.txt"
+    }
+  },
+  "ld_panel_digest": "e9b43e1fa11f3ca1dd967e7e5059b299ea34c3206e97923b907f570bcbe18a9b",
+  "reference_panel_sha256": null,
+  "release_id": "OGS-00032-r3-completed",
+  "source_assembly": "GRCh38",
+  "source_fingerprint": {
+    "algorithm": "opengwasdb-release-fingerprint-v1",
+    "n_files": 3875,
+    "sha256": "982c3b97e61f47ae0bbb91d1bf02ba6835fef166199ea1e5f3656e74b60abd09"
+  },
+  "store_id": "OGS-00032",
+  "variant_reference_sha256": "dd6d35081925f512d96155e0b5759431dec9b4754bb58745461b13a46e59482a"
+}

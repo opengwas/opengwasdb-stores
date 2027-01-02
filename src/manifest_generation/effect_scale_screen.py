@@ -77,6 +77,8 @@ import pandas as pd
 from pandas.api.types import is_numeric_dtype
 from scipy.special import ndtri
 
+from ogstores import record_files
+
 #: Common rows an estimate is a median over, and the rows read looking for them. The
 #: rows are the file's first, not a genome-wide sample.
 EVIDENCE_ROWS = 50_000
@@ -736,7 +738,7 @@ def _judge_scale(row: Mapping[str, str], evidence: Evidence) -> Screened:
 
 
 def read_table(path: Path, required: Iterable[str]) -> list[dict[str, str]]:
-    with open(path, newline="", encoding="utf-8") as handle:
+    with record_files.open_text(path) as handle:
         reader = csv.DictReader(handle, delimiter="\t")
         missing = [name for name in required if name not in (reader.fieldnames or ())]
         if missing:

@@ -658,3 +658,26 @@ total cholesterol	EFO:0004574	total cholesterol measurement	efo/v3.94.0	jev:jev-
 transferrin	EFO:0006341	transferrin measurement	efo/v3.94.0	jev:jev-1.13.0	0.940000	0.940000	auto_accepted		2027-01-01
 transferrin saturation	EFO:0006333	transferrin saturation measurement	efo/v3.94.0	jev:jev-1.13.0	0.970000	0.960000	auto_accepted		2027-01-01
 type 2 diabetes	MONDO:0005148	type 2 diabetes mellitus	efo/v3.94.0	jev:jev-1.13.0	0.960000	0.950000	auto_accepted		2027-01-01
+albumin/globulin ratio	EFO:0005128	albumin:globulin ratio measurement	efo/v3.94.0	jev:jev-1.13.0	0.990000	0.990000	auto_accepted		2027-01-01
+atrial fibrillation	MONDO:0004981	atrial fibrillation	efo/v3.94.0	jev:jev-1.13.0	0.930000	0.920000	auto_accepted		2027-01-01
+biliary tract cancer	MONDO:0003060	biliary tract cancer	efo/v3.94.0	jev:jev-1.13.0	0.910000	0.890000	auto_accepted		2027-01-01
+body mass index (females)	EFO:0004340	body mass index	efo/v3.94.0	jev:jev-1.13.0	0.890000	0.890000	auto_accepted		2027-01-01
+body mass index (males)	EFO:0004340	body mass index	efo/v3.94.0	jev:jev-1.13.0	0.860000	0.850000	auto_accepted		2027-01-01
+c-reactive protein	EFO:0004458	C-reactive protein measurement	efo/v3.94.0	jev:jev-1.13.0	0.990000	0.980000	auto_accepted		2027-01-01
+creatine kinase	EFO:0004534	creatine kinase measurement	efo/v3.94.0	jev:jev-1.13.0	0.960000	0.930000	auto_accepted		2027-01-01
+e/a ratio	EFO:0009291	E/A ratio	efo/v3.94.0	jev:jev-1.13.0	0.980000	0.980000	auto_accepted		2027-01-01
+ejection fraction	EFO:0005527	ejection fraction measurement	efo/v3.94.0	jev:jev-1.13.0	0.950000	0.910000	auto_accepted		2027-01-01
+fibrinogen	OBA:0000061	circulating fibrinogen levels	efo/v3.94.0	jev:jev-1.13.0	0.930000	0.920000	auto_accepted		2027-01-01
+fractional shortening	EFO:0009285	fractional shortening	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+hirschsprung's disease	MONDO:0018309	Hirschsprung disease	efo/v3.94.0	jev:jev-1.13.0	0.890000	0.860000	auto_accepted		2027-01-01
+interventricular septum thickness	OBA:0006021	interventricular septum thickness	efo/v3.94.0	jev:jev-1.13.0	0.930000	0.920000	auto_accepted		2027-01-01
+lactate dehydrogenase	EFO:0004808	L lactate dehydrogenase measurement	efo/v3.94.0	jev:jev-1.13.0	0.900000	0.850000	auto_accepted		2027-01-01
+left ventricular mass	EFO:0009289	left ventricular mass	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+left ventricular mass index	EFO:0009290	left ventricular mass index	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+open-angle glaucoma	MONDO:0005338	open-angle glaucoma	efo/v3.94.0	jev:jev-1.13.0	0.960000	0.950000	auto_accepted		2027-01-01
+posterior wall thickness	EFO:0009288	posterior wall thickness	efo/v3.94.0	jev:jev-1.13.0	0.990000	0.990000	auto_accepted		2027-01-01
+prothrombin time	EFO:0008390	prothrombin time measurement	efo/v3.94.0	jev:jev-1.13.0	1.000000	1.000000	auto_accepted		2027-01-01
+smoking cessation (former vs current)	EFO:0004319	smoking cessation	efo/v3.94.0	jev:jev-1.13.0	0.850000	0.760000	auto_accepted		2027-01-01
+smoking initiation (ever vs never)	EFO:0005670	smoking initiation	efo/v3.94.0	jev:jev-1.13.0	0.980000	0.960000	auto_accepted		2027-01-01
+smoking initiation (ever vs never, females)	EFO:0005670	smoking initiation	efo/v3.94.0	jev:jev-1.13.0	0.960000	0.930000	auto_accepted		2027-01-01
+smoking initiation (ever vs never, males)	EFO:0005670	smoking initiation	efo/v3.94.0	jev:jev-1.13.0	0.970000	0.950000	auto_accepted		2027-01-01

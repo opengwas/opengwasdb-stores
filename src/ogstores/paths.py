@@ -425,6 +425,15 @@ def not_imputed_path(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) ->
     return work_dir(store_id, root=root) / "not_imputed.json"
 
 
+def besd_file_sets_path(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:
+    """The table of BESD file sets a release's build reads: `<root>/<store_id>/work/besd_file_sets.tsv` (#742).
+
+    Written from the list `release.yaml` records (`besd_sources`), for the reason
+    `regions_table_path` is staged: the build names a path the same from any checkout.
+    """
+    return work_dir(store_id, root=root) / "besd_file_sets.tsv"
+
+
 def regions_table_path(store_id: str, root: Path | str = DEFAULT_ARTIFACT_ROOT) -> Path:
     """A bundle's recorded regions, staged for the release: `<root>/<store_id>/work/sparse_regions.tsv`.
 
@@ -605,6 +614,7 @@ __all__ = [
     "publication_marker",
     "record_path",
     "records_dir",
+    "besd_file_sets_path",
     "regions_table_path",
     "not_imputed_path",
     "increment_locks_root",

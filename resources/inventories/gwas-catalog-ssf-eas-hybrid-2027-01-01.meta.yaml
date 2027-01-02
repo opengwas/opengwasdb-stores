@@ -1,0 +1,203 @@
+snapshot_id: gwas-catalog-ssf-eas-hybrid-2027-01-01
+source_collection_id: gwas-catalog-ssf
+frozen_at: '2027-01-01T21:47:10Z'
+frozen_by: manifest_generation.freeze
+selection:
+  where:
+    store_key: hybrid__East-Asian
+rows: 1082
+readiness_counts:
+  already_present: 218
+  missing_remote_harmonised_yaml: 143
+  ok: 721
+ready_rows: 939
+ready_bytes: 357887229724
+study_design_counts:
+  case-control: 429
+  quantitative: 653
+ready_study_design_counts:
+  case-control: 399
+  quantitative: 540
+duplicate_content_groups: []
+inventory_tsv_sha256: cefe26f020e842c5f0e47d6fc5efe8f11dee8af87fc636de5eee65eed4ff9715
+source_metadata_table:
+  frozen:
+    path: gwas-catalog-ssf-eas-hybrid-2027-01-01.source-metadata.tsv
+    sha256: 40661aa2d5cbf29f3b17b8a7d381aa81afadfe7fff2823044bfdafc7273eca76
+    bytes: 241882
+    rows: 1082
+  original:
+    path: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2027-01-01/gwas-catalog-ssf-eas-hybrid.source-metadata.tsv
+    sha256: 40661aa2d5cbf29f3b17b8a7d381aa81afadfe7fff2823044bfdafc7273eca76
+    bytes: 241882
+    rows: 1082
+acquisition_manifest:
+  frozen:
+    path: gwas-catalog-ssf-eas-hybrid-2027-01-01.acquisition-manifest.tsv
+    sha256: 99aa414670a20b1d662e9bd4c2700bfe0ca710fcbb67335d110e3b42c55d8bfc
+    bytes: 591428
+    rows: 1082
+  original:
+    path: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2027-01-01/gwas-catalog-ssf-eas-hybrid.acquisition-manifest.tsv
+    sha256: 99aa414670a20b1d662e9bd4c2700bfe0ca710fcbb67335d110e3b42c55d8bfc
+    bytes: 591428
+    rows: 1082
+    readiness_counts:
+      already_present: 218
+      missing_remote_harmonised_yaml: 143
+      ok: 721
+    pass_lineage:
+      path: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2027-01-01/gwas-catalog-ssf-eas-hybrid.acquisition-manifest.meta.yaml
+      sha256: 8a324f811b0acacdda35aeda988bcc4e06d11f23ae1975d19651bf4f34cf33cb
+  unselected_entries: 0
+lineage:
+- analysis_id: GCST90278651
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278651/harmonised/GCST90278651.h.tsv.gz
+  original_sha256: 4186f8092db0f7b5d7ec094f86c03afde764a82d6aa0c3d5a210e4aee98a8dd2
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278652
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278652/harmonised/GCST90278652.h.tsv.gz
+  original_sha256: a4e33048a663ae2e671bc0bdfa8e9dd0dd819661703fa4658f4f92c276564114
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278653
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278653/harmonised/GCST90278653.h.tsv.gz
+  original_sha256: 850d371603b4c2a77237caa3047600c5d4b0b3dbf5dbf3dec91dc8e0a0adcbaf
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278654
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278654/harmonised/GCST90278654.h.tsv.gz
+  original_sha256: bf23b28747f861ef0f6c2bf729f53327a7d064cc2c2b657f91a3c770ddc04d80
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278655
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278655/harmonised/GCST90278655.h.tsv.gz
+  original_sha256: 4ed87025afe6f387f124b2cdadffe0d6a88a24d395ba4ef2da2ee5fe9ee9b745
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278656
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278656/harmonised/GCST90278656.h.tsv.gz
+  original_sha256: 7011b0aecd795570ff12852885ef3af4c3b69b9ad472cc9f7848ec55d792c65f
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278657
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278657/harmonised/GCST90278657.h.tsv.gz
+  original_sha256: 1cd8fe41d23ec5f8c67f4503b2c65fe3ded0c9a4e03d4ad9a4838198c281191d
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278658
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278658/harmonised/GCST90278658.h.tsv.gz
+  original_sha256: 9b3afd536068d1de31a73f125c90c78adb0ff7eaef4844987a3d0f6ff836502a
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278659
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278659/harmonised/GCST90278659.h.tsv.gz
+  original_sha256: 2e0b0847a31e974a7f75f0cb549a74a46ff8ead2a5c5ff4eb3966cffce9690cd
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278660
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278660/harmonised/GCST90278660.h.tsv.gz
+  original_sha256: 37b5b982b851b2f8080f6143b26b64c9fe2f28f7d8ac56a0caf281bf4078c5ee
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278661
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278661/harmonised/GCST90278661.h.tsv.gz
+  original_sha256: 2b25e7501f3f764dfaa3978f3b0e06be59d84e2678ada45934e19e6a8df5ca27
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278662
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278662/harmonised/GCST90278662.h.tsv.gz
+  original_sha256: 63e236d14694b074775de66dc25b2bfcc11d144af7ea7efbbab4afa85525d66f
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278663
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278663/harmonised/GCST90278663.h.tsv.gz
+  original_sha256: e7aa1097145751196a385e15b4a370be0b62feae1a3b7d3b6b360b5f1f73c39f
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278664
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278664/harmonised/GCST90278664.h.tsv.gz
+  original_sha256: 62fb59b4cc42687136143feaee29dfb554db35cb8e08bdfca3ebedaabc286228
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278665
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278665/harmonised/GCST90278665.h.tsv.gz
+  original_sha256: b10b11894df85b08b2124c530dd249c30503801087a80afa660253c0120f558f
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278666
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278666/harmonised/GCST90278666.h.tsv.gz
+  original_sha256: 5d26e35a027a55428db690d6cda8ac4701a887ed63aebbd2da4662dccc9bd140
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278667
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278667/harmonised/GCST90278667.h.tsv.gz
+  original_sha256: 1c252226bb1027d21ef9c052222f2015af66f4337b85a5bba0aedf5b5b877e4b
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278668
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278668/harmonised/GCST90278668.h.tsv.gz
+  original_sha256: a6fac3648b828bc70e6d6b725860cccf216c0832332dc54a137ed4a278d753cb
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278669
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278669/harmonised/GCST90278669.h.tsv.gz
+  original_sha256: c43b5f0605a48e9df315ed6c3d9952c153741ee17ce284a25b9bf66e38d21569
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278670
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278670/harmonised/GCST90278670.h.tsv.gz
+  original_sha256: afcad413e40f4981c7064ebabd7fcb41e82a5c1fd501e20ba8e75aaff56e2452
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278671
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278671/harmonised/GCST90278671.h.tsv.gz
+  original_sha256: 4414195dae57c186b6b035caecb0663d0b0c83b2c29c28a693cd9b805757b80b
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278672
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278672/harmonised/GCST90278672.h.tsv.gz
+  original_sha256: 1f83bcd67b5ba3c1686fcb7693e3587e5b820231a83cb88df8804dd63a009b4a
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278673
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278673/harmonised/GCST90278673.h.tsv.gz
+  original_sha256: 7bcc0285b0c4eeb45b0cfb33c2fff0922210f7a10ffe38a184ba738f8689077b
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90278674
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90278001-GCST90279000/GCST90278674/harmonised/GCST90278674.h.tsv.gz
+  original_sha256: 8706fa7cf5f923f3a256cc7560630900aa019e56e944bfbaa0bda6520125c7da
+  reformat_tool: manifest_generation.source_repair 7
+  fault: effect_is_a_z_score
+  repair: z_to_beta
+- analysis_id: GCST90726610
+  original_location: /data/opengwasdb/raw/ebi-gwas-catalog/GCST90726001-GCST90727000/GCST90726610/harmonised/GCST90726610.h.tsv.gz
+  original_sha256: 34af9b3783e4240a52c9036b1c995244c4fd0a8a791aea4dc098d0da589fdc3a
+  reformat_tool: manifest_generation.source_repair 7
+  fault: one_over_se_written_as_se
+  repair: inverse_se

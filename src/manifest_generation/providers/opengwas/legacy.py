@@ -1,4 +1,8 @@
-"""The legacy OpenGWAS Source Collection (``opengwas-ieu-ab``) for OGS-00011's splice (#647).
+"""The legacy OpenGWAS Source Collections: ``opengwas-ieu-ab`` for OGS-00011's splice, ``opengwas-legacy-eas`` for OGS-00032's (#647).
+
+Each collection is one release config in a folder of its own, and a command works on the one ``--config`` names (the
+European one without it): the collection's id, its inputs (``inputs/`` beside the config) and its
+connectors (``/data/opengwasdb/raw/<collection id>/connectors``) follow from that config.
 
 Three commands, run in order, and the splice's tables:
 
@@ -14,7 +18,7 @@ one step. It copies the data session's tables (``legacy_inputs.take_snapshot``) 
 SSGAC studies, the datasets the owner's ruling of 26 December 2026 named). It writes the Source
 Metadata Table (``source_metadata_adapter``) and the Acquisition Manifest
 (``write_acquisition_manifest``) from that copy, into ``<connectors>/<snapshot id>/``. The
-snapshot id is ``opengwas-ieu-ab-<digest>``, the digest of the inputs and of both connector files,
+snapshot id is ``<collection id>-<digest>``, the digest of the inputs and of both connector files,
 so a changed list or a changed file is always a new snapshot and the same content is always the
 same one. It freezes that inventory from a staged copy of the release config pointed at the new
 set, and only then replaces the release config with it (``os.replace``): an interruption at any
@@ -28,7 +32,8 @@ reviewed tables beside the release config.
 ``lacks`` names every study that lacks something the registry needs before it can be resolved,
 and by what, using the pipeline's own checks: the resolver manifest's refusals (a scale
 verdict for its file, a decided repair, a panel-filled study's ancestry, a MAF override), a
-panel-filled file with no direction check for its bytes (``orientation_unreviewed``), a source
+panel-filled file with no direction check for its bytes (``orientation_unreviewed``), a file whose
+`info` column no score declaration names, a source
 ancestry label ADR 0046 §5 excludes without a reviewed admission, Top Hits the screen holds, a
 log-odds study with no counts, and an acquisition that is not ready. It also lists what is
 missing but stops nothing: an unmapped trait, an original effect unit it cannot read, absent
@@ -61,6 +66,7 @@ from manifest_generation.providers.opengwas import legacy_inputs
 from manifest_generation.providers.opengwas.legacy_inputs import (
     DEFAULT_ORIGIN,
     GENERATOR_DIR,
+    LEGACY_SETS,
     LegacyInputError,
     Snapshot,
     load_snapshot,
@@ -71,16 +77,18 @@ from manifest_generation.providers.opengwas.write_acquisition_manifest import (
     write_acquisition_manifest,
 )
 from manifest_generation.source_inventory import InventoryError
+from ogstores import record_files
 
-SOURCE_COLLECTION_ID = "opengwas-ieu-ab"
 CONFIG = GENERATOR_DIR / "release-legacy-eur-hybrid.yaml"
-INPUTS_ROOT = GENERATOR_DIR / "inputs"
-DEFAULT_CONNECTORS = Path("/data/opengwasdb/raw/opengwas-ieu-ab/connectors")
-#: Every file the lineage checks hashes, by path, size and modification time.
-DEFAULT_HASH_CACHE = DEFAULT_CONNECTORS / "sha256-cache.tsv"
+RAW_ROOT = Path("/data/opengwasdb/raw")
 #: Below this many rows ``lacks`` notes a file that no source designates not imputed: a note, not a
 #: hold, since only a targeted array or a published subset is sparse (ADR 0046 §3).
 SPARSE_ROWS = 1_000_000
+#: The file in an origin that names the Source Collection it was prepared for.
+ORIGIN_COLLECTION = "source-collection"
+DEFAULT_COLLECTION = "opengwas-ieu-ab"
+#: A frozen inventory's files (``inventory.freeze_release``), after its snapshot id.
+INVENTORY_SUFFIXES = (".tsv", ".meta.yaml", ".acquisition-manifest.tsv", ".source-metadata.tsv")
 #: The triage's terms groups the owner's ruling of 26 December 2026 named (ADR 0046 §6).
 CONSORTIUM_TERMS = ("PGC", "SSGAC")
 #: What the data session's triage writes for a study completion must leave alone.
@@ -90,7 +98,7 @@ TARGETED_ARRAY = re.compile(r"\b(?:cardio-?)?metabo-?chip\b|\bimmuno-?chip\b|\be
 
 
 def splice_ids(snapshot: Snapshot) -> list[str]:
-    return [r["analysis_id"] for r in snapshot.tables["splice-list.tsv"] if r["set"] == "ieu" and r["status"] == "in"]
+    return [r["analysis_id"] for r in snapshot.tables["splice-list.tsv"] if r["set"] in LEGACY_SETS and r["status"] == "in"]
 
 
 def not_imputed_table(snapshot: Snapshot) -> dict[str, str]:
@@ -142,6 +150,12 @@ def write_derived_tables(snapshot: Snapshot) -> None:
         writer.writerows(consortium_terms_table(snapshot))
 
 
+def source_collection_id(config: Path = CONFIG) -> str:
+    """The Source Collection a release config is for."""
+    document = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
+    return str(document["source_collection"]["source_collection_id"])
+
+
 def current_inputs(config: Path = CONFIG) -> Path:
     """The inputs copy the release config reads: the directory of its effect-scale screen."""
     document = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
@@ -166,18 +180,35 @@ def pointed(text: str, *, snapshot: str, table: Path, manifest: Path, inputs: Pa
     return text
 
 
+def _superpopulation(config: Path) -> str | None:
+    """The ancestry a release config selects."""
+    policy = (yaml.safe_load(Path(config).read_text(encoding="utf-8")) or {}).get("release_policy") or {}
+    return policy.get("selection_superpopulation")
+
+
 def _digest(*parts: str) -> str:
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()
 
 
-def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path = INPUTS_ROOT,
-            connectors_root: Path = DEFAULT_CONNECTORS, hash_cache: Path | None = DEFAULT_HASH_CACHE,
+def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path | None = None,
+            connectors_root: Path | None = None, hash_cache: Path | None = None,
             workers: int = 32, repo_root: Path = REPO_ROOT, screen: Path | None = None) -> dict[str, Any]:
-    """Refresh the inputs copy, the connectors and the frozen inventory together (module docstring)."""
+    """Refresh the inputs copy, the connectors and the frozen inventory together (module docstring).
+
+    The hash cache, every file the lineage checks hash by path, size and modification time, is
+    ``sha256-cache.tsv`` among the connectors unless `hash_cache` names another.
+    """
     from manifest_generation.inventory import freeze_release
     from manifest_generation.release_config import load_release_config
 
     config = Path(config)
+    collection = source_collection_id(config)
+    _require_own_origin(Path(origin), config, collection)
+    inputs_root = inputs_root or config.parent / "inputs"
+    _require_own_folder(config)
+    named = current_inputs(config)
+    connectors_root = connectors_root or RAW_ROOT / collection / "connectors"
+    hash_cache = hash_cache or connectors_root / "sha256-cache.tsv"
     inputs_root.mkdir(parents=True, exist_ok=True)
     connectors_root.mkdir(parents=True, exist_ok=True)
     stage = inputs_root / f".staging-{os.getpid()}"
@@ -199,13 +230,13 @@ def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path = INPUTS_R
 
         shutil.rmtree(connectors_stage, ignore_errors=True)
         connectors_stage.mkdir()
-        table = connectors_stage / f"{SOURCE_COLLECTION_ID}.source-metadata.tsv"
-        manifest = connectors_stage / f"{SOURCE_COLLECTION_ID}.acquisition-manifest.tsv"
+        table = connectors_stage / f"{collection}.source-metadata.tsv"
+        manifest = connectors_stage / f"{collection}.acquisition-manifest.tsv"
         derived = write_source_metadata_table(snapshot, table)
         ids = [row["source_analysis_id"] for row in derived.rows]
         acquired, _ = write_acquisition_manifest(snapshot, ids, manifest, workers=workers, hash_cache=hash_cache)
-        snapshot_id = (f"{SOURCE_COLLECTION_ID}-"
-                       f"{_digest(inputs_key, legacy_inputs.sha256_file(table), legacy_inputs.sha256_file(manifest))[:12]}")
+        snapshot_id = (f"{collection}-"
+                       f"{_digest(inputs_key, record_files.sha256(table), record_files.sha256(manifest))[:12]}")
         connectors = connectors_root / snapshot_id
         if connectors.is_dir():
             shutil.rmtree(connectors_stage)  # the same connectors, already written
@@ -223,7 +254,7 @@ def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path = INPUTS_R
         shutil.rmtree(stage, ignore_errors=True)
         shutil.rmtree(connectors_stage, ignore_errors=True)
         staged_config.unlink(missing_ok=True)
-    removed = _remove_unnamed(inputs_root, inputs, outcome.inventory_path.parent, snapshot_id)
+    removed = _remove_unnamed(inputs_root, named, inputs, outcome.inventory_path.parent, collection, snapshot_id)
     not_ready = {a.analysis_id: a.row["error"] for a in acquired if a.row["status"] != "ok"}
     return {"snapshot_id": snapshot_id, "changed": changed, "inputs": inputs, "table": table,
             "manifest": manifest, "inventory": outcome.inventory_path, "rows": len(ids),
@@ -231,15 +262,44 @@ def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path = INPUTS_R
             "removed": removed}
 
 
-def _remove_unnamed(inputs_root: Path, inputs: Path, inventories: Path, snapshot_id: str) -> list[str]:
-    """The inputs copies and frozen inventories of this collection the release config no longer names."""
+def _require_own_origin(origin: Path, config: Path, collection: str) -> None:
+    """Refuse an origin prepared for another collection: every one accepts any ``ieu`` or ``bbj`` study.
+
+    An origin names its collection in ``source-collection`` (one line). The European one, older
+    than that file, need not: it is the only collection whose origin may leave it out.
+    """
+    path = origin / ORIGIN_COLLECTION
+    named = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+    if named != collection and (named or collection != DEFAULT_COLLECTION):
+        raise LegacyInputError(f"{origin} names {named or 'no Source Collection'} in {ORIGIN_COLLECTION}, and {config} is "
+                               f"{collection}'s")
+
+
+def _require_own_folder(config: Path) -> None:
+    """Refuse a config that shares its folder, and so its ``inputs/`` and reviewed tables, with another."""
+    for other in sorted((*config.parent.glob("*.yaml"), *config.parent.glob("*.yml"))):
+        if other.resolve() == config.resolve() or other.name.startswith("."):
+            continue
+        document = yaml.safe_load(other.read_text(encoding="utf-8"))
+        if isinstance(document, dict) and "source_collection" in document:
+            raise LegacyInputError(f"{config} and {other} are two release configs in one folder, and each refresh removes "
+                                   "the inputs its own no longer names: give each a folder")
+
+
+def _remove_unnamed(inputs_root: Path, named: Path, inputs: Path, inventories: Path, collection: str,
+                    snapshot_id: str) -> list[str]:
+    """Remove the inputs copy the config ``named`` before, and this collection's frozen inventories it names no longer.
+
+    Any other copy under ``inputs_root`` may be another collection's, and is left alone.
+    """
     removed: list[str] = []
-    for directory in inputs_root.iterdir():
-        if directory.is_dir() and directory != inputs and not directory.name.startswith("."):
-            shutil.rmtree(directory)
-            removed.append(str(directory))
-    for path in inventories.glob(f"{SOURCE_COLLECTION_ID}-*"):
-        if not path.name.startswith(f"{snapshot_id}."):
+    if named.is_dir() and named.resolve() != inputs.resolve() and named.resolve().parent == inputs_root.resolve():
+        shutil.rmtree(named)
+        removed.append(str(named))
+    # The digest is matched whole: one collection's id can begin another's.
+    own = re.compile(rf"{re.escape(collection)}-[0-9a-f]{{12}}(?:{'|'.join(map(re.escape, INVENTORY_SUFFIXES))})")
+    for path in inventories.glob(f"{collection}-*"):
+        if own.fullmatch(path.name) and not path.name.startswith(f"{snapshot_id}."):
             path.unlink()
             removed.append(str(path))
     return removed
@@ -393,7 +453,7 @@ def _short(refusal: str, analysis_id: str) -> str:
 def _derivations(provenance_path: Path) -> dict[str, list[dict[str, Any]]]:
     """The pass lineage's derivations, through the frozen inventory's provenance, or ``{}``."""
     try:
-        provenance = yaml.safe_load(provenance_path.read_text(encoding="utf-8")) or {}
+        provenance = yaml.safe_load(record_files.read_text(provenance_path)) or {}
         lineage = provenance["acquisition_manifest"]["original"]["pass_lineage"]
         return (yaml.safe_load(Path(lineage["path"]).read_text(encoding="utf-8")) or {}).get("derivations", {})
     except (OSError, KeyError, TypeError):
@@ -428,10 +488,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     fresh = commands.add_parser("refresh", help="refresh the inputs copy, connectors and inventory together")
-    fresh.add_argument("--from", dest="origin", type=Path, default=DEFAULT_ORIGIN)
+    fresh.add_argument("--from", dest="origin", type=Path,
+                       help=f"the curated tables; default, for {CONFIG.name} only: {DEFAULT_ORIGIN}")
     fresh.add_argument("--config", type=Path, default=CONFIG)
-    fresh.add_argument("--connectors", type=Path, default=DEFAULT_CONNECTORS)
-    fresh.add_argument("--hash-cache", type=Path, default=DEFAULT_HASH_CACHE)
+    fresh.add_argument("--connectors", type=Path, help="default: /data/opengwasdb/raw/<collection id>/connectors")
+    fresh.add_argument("--hash-cache", type=Path, help="default: sha256-cache.tsv among the connectors")
     fresh.add_argument("--workers", type=int, default=default_workers())
     fresh.add_argument("--screen", type=Path,
                        help="the effect-scale screen to take, in place of the one under --from "
@@ -442,7 +503,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     place.add_argument("--config", type=Path, default=CONFIG, help="the release config to name the tables in")
     report = commands.add_parser("lacks", help="name every study that lacks something the registry needs")
     report.add_argument("--config", type=Path, default=CONFIG)
-    report.add_argument("--store-id", default="OGS-00011")
+    report.add_argument("--store-id", help=f"default, for {CONFIG.name} only: OGS-00011")
     report.add_argument("--registry-root", type=Path, default=REPO_ROOT / "stores")
     report.add_argument("--out-dir", type=Path, required=True)
     tables = commands.add_parser(
@@ -450,7 +511,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     tables.add_argument("--out", type=Path, required=True, help="the folder to write the three tables into")
     tables.add_argument("--config", type=Path, required=True,
                         help="the bundle's release config, whose reviewed decisions, floors and exclusions are read")
-    tables.add_argument("--store-id", default="OGS-00011")
+    tables.add_argument("--store-id", help="default: OGS-00011")
     tables.add_argument("--registry-root", type=Path, default=REPO_ROOT / "stores")
     tables.add_argument("--repo-root", type=Path)
     tables.add_argument("--splice-list", type=Path, help="default: the current inputs snapshot's, checked")
@@ -462,6 +523,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="a narrowed run's roster (an analysis_id column): derive from the full inputs and "
                              "keep only these studies; with --resolved, only they need resolved rows")
     args = parser.parse_args(argv)
+    # OGS-00011's folder, Store and snapshot are the defaults of its own collection only.
+    if args.command in ("refresh", "lacks") and args.config.resolve() != CONFIG.resolve():
+        option, given = ("--from", args.origin) if args.command == "refresh" else ("--store-id", args.store_id)
+        if given is None:
+            parser.error(f"{args.command} needs {option} for a collection other than {source_collection_id()}")
+    if args.command == "refresh":
+        args.origin = args.origin or DEFAULT_ORIGIN
+    if args.command in ("lacks", "splice-tables"):
+        if args.command == "splice-tables" and (
+                args.store_id not in (None, "OGS-00011") or _superpopulation(args.config) != _superpopulation(CONFIG)
+        ) and None in (args.store_id, args.splice_list):
+            parser.error("splice-tables is OGS-00011's, with its snapshot, by default: name --store-id and --splice-list "
+                         "for another Store")
+        args.store_id = args.store_id or "OGS-00011"
     if args.command == "splice-tables":
         from manifest_generation.providers.opengwas import splice_tables
 

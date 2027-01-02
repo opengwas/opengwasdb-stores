@@ -88,6 +88,105 @@ class ReadBackTests(unittest.TestCase):
             agreement.read_back(receipt)
 
 
+class ReviewedVariantReferenceTests(unittest.TestCase):
+    """A receipt older than the variant list's checksum, and the one review that moves build and list."""
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.before = {"path": "/reference/old/EAS.txt.gz", "sha256": "c" * 64}
+        self.after = {"path": "/reference/new/EAS.txt.gz", "sha256": "d" * 64}
+        self.destination = self.receipt(self.before, OLD, formula=1)
+        contract = self.destination["contract"]
+        del contract["resolver_variant_reference"], contract["resolver_variant_reference_sha256"]
+        self.reviews = self.write_reviews({"from": self.before, "to": self.after})
+
+    def receipt(self, reference: dict, build: tuple, *, formula: int = 2, tau: str = "0.5") -> dict:
+        receipt = _receipt(self.root, build=build, formula=formula, tau=tau)
+        receipt["resolver"]["argv"][4:4] = ["--variant-reference", reference["path"]]
+        receipt["contract"] |= {"resolver_variant_reference": reference["path"],
+                                "resolver_variant_reference_sha256": reference["sha256"]}
+        settings = agreement.receipt_settings(receipt)
+        receipt["resolver"]["settings_digest"] = agreement.settings_digest(
+            settings, agreement.receipt_setting_files(receipt, settings), build if formula == 1 else None)
+        return receipt
+
+    def write_reviews(self, moved: dict | None, *, build_only_first: bool = False, builds=(OLD, NEW)) -> Path:
+        path = _review(self.root / "reviews.json", *builds)
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if moved is not None:
+            plain = dict(document["reviews"][0])
+            document["reviews"][0]["variant_reference"] = moved
+            if build_only_first:
+                document["reviews"].insert(0, plain)
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return path
+
+    def review(self, moves_list: bool = True) -> dict | None:
+        return agreement.build_review(OLD, NEW, what="the Store", path=self.reviews,
+                                      lists=(self.before["path"], self.after["path"]) if moves_list else None)
+
+    def errors(self, receipt: dict, moves_list: bool = True) -> list[str]:
+        review = self.review(moves_list)
+        return agreement.agreement_errors({}, self.destination, [("the receipt", receipt)], declared_review=review,
+                                          reviews_path=self.reviews)[0]
+
+    def test_the_review_moves_the_list_and_nothing_else(self) -> None:
+        original = copy.deepcopy(self.destination)
+        self.assertEqual(self.errors(self.receipt(self.after, NEW)), [])
+        self.assertEqual(self.destination, original)
+        self.assertRegex("; ".join(self.errors(self.receipt(self.after, NEW, tau="0.4"))), "--tau 0.4")
+        other = {"path": self.after["path"], "sha256": "e" * 64}
+        self.assertRegex("; ".join(self.errors(self.receipt(other, NEW))), "other settings than the Store")
+
+    def test_without_it_the_store_takes_no_increment(self) -> None:
+        self.reviews = self.write_reviews(None)
+        self.assertRegex(self.errors(self.receipt(self.after, NEW), moves_list=False)[0], "no reviewed comparison .* moves")
+        self.assertRegex(self.errors(self.receipt(self.before, NEW), moves_list=False)[0], "whose checksum")
+
+    def test_the_review_declared_is_the_one_that_moves_the_list(self) -> None:
+        self.reviews = self.write_reviews({"from": self.before, "to": self.after}, build_only_first=True)
+        self.assertEqual(self.errors(self.receipt(self.after, NEW)), [])
+        self.assertRegex("; ".join(self.errors(self.receipt(self.after, NEW), moves_list=False)), "declares build_review")
+
+    def test_a_review_moves_the_list_one_way_and_for_every_receipt(self) -> None:
+        self.reviews = self.write_reviews({"from": self.before, "to": self.after}, builds=(NEW, OLD))
+        with self.assertRaisesRegex(agreement.AgreementError, "moves"):
+            self.review()
+        self.reviews = self.write_reviews({"from": self.before, "to": self.after})
+        # The Store's receipt with and without its list's checksum: a second receipt of the old build and
+        # list agrees with the first by itself, and still may not share an Increment with a moved one.
+        for destination in (self.destination, self.receipt(self.before, OLD)):
+            new, old = ("new", self.receipt(self.after, NEW)), ("old", self.receipt(self.before, OLD))
+            for receipts in ([new, old], [old, new]):
+                with self.subTest(recorded="resolver_variant_reference" in destination["contract"], first=receipts[0][0]):
+                    errors, _ = agreement.agreement_errors({}, destination, receipts, declared_review=self.review(),
+                                                           reviews_path=self.reviews)
+                    self.assertRegex("; ".join(errors), "one build against one variant list, and these differ")
+
+    def test_two_stores_of_one_build_have_a_list_and_a_review_each(self) -> None:
+        other = {end: {"path": f"/reference/{end}/AFR.txt.gz", "sha256": "e" * 64} for end in ("from", "to")}
+        document = json.loads(self.reviews.read_text(encoding="utf-8"))
+        document["reviews"].insert(0, {**document["reviews"][0], "variant_reference": other})
+        self.reviews.write_text(json.dumps(document), encoding="utf-8")
+        self.assertEqual(self.errors(self.receipt(self.after, NEW)), [])
+
+    def test_a_path_two_flags_name_has_one_checksum(self) -> None:
+        receipt = self.receipt(self.before, OLD, formula=1)
+        receipt["resolver"]["argv"] += ["--extraction-panel", self.before["path"]]
+        receipt["contract"] |= {"extraction_panel": self.before["path"], "extraction_panel_sha256": "9" * 64}
+        with self.assertRaisesRegex(agreement.AgreementError, "records two checksums for it"):
+            agreement.receipt_setting_files(receipt, agreement.receipt_settings(receipt))
+
+    def test_the_list_the_review_says_the_store_had_is_proven_by_the_stored_digest(self) -> None:
+        self.reviews = self.write_reviews({"from": {**self.before, "sha256": "f" * 64}, "to": self.after})
+        self.assertRegex(self.errors(self.receipt(self.after, NEW))[0], "but its own argv and contract give")
+
+    def test_a_move_not_stated_whole_is_refused(self) -> None:
+        self.reviews = self.write_reviews({"from": self.before})
+        with self.assertRaisesRegex(agreement.AgreementError, "does not state exactly 'from' and 'to'"):
+            agreement.reviewed_agreements(self.reviews)
+
+
 class ReadReceiptTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))

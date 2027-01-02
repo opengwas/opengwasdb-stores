@@ -60,6 +60,7 @@ from manifest_generation.trait_ontology_mapping import (
     source_trait,
     unassessed_labels,
 )
+from ogstores import record_files
 
 ASSESSED_COLUMNS: tuple[str, ...] = (
     "trait_label", "outcome", "best_ontology_id", "best_ontology_label", "confidence",
@@ -93,7 +94,7 @@ class Outcome:
 
 def _yaml(path: Path) -> Mapping[str, Any]:
     try:
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        document = yaml.safe_load(record_files.read_text(path))
     except (OSError, yaml.YAMLError) as exc:
         raise MapTraitsError(f"cannot read {path}: {exc}") from exc
     if not isinstance(document, Mapping):
@@ -122,7 +123,7 @@ def labels_to_assess(provenance_path: Path, resource_dir: Path) -> dict[str, lis
     """Each label the release would leave unmapped and nobody has assessed, with its Analyses."""
     # The freeze validated this table, and generation does again. Here only its
     # bytes are checked, because the full check needs ``opengwasdb``.
-    if not provenance_path.is_file():
+    if not record_files.stored(provenance_path).is_file():
         raise MapTraitsError(f"{provenance_path} not found: freeze the Source Inventory first")
     try:
         frozen = _yaml(provenance_path)["source_metadata_table"]["frozen"]
@@ -130,7 +131,7 @@ def labels_to_assess(provenance_path: Path, resource_dir: Path) -> dict[str, lis
     except (KeyError, TypeError) as exc:
         raise MapTraitsError(f"{provenance_path} records no frozen Source Metadata Table") from exc
     _, rows = read_connector(path, SOURCE_METADATA_TABLE)
-    if sha256_file(path) != sha256:
+    if record_files.sha256(path) != sha256:
         raise MapTraitsError(f"{path} was edited after the freeze")
     sources = [source_trait(row["source_analysis_id"], row) for _, row in rows]
     return unassessed_labels(sources, load_canonical_trait_mapping_table(resource_dir))

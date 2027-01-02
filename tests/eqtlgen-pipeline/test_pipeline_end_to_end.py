@@ -323,7 +323,7 @@ class EqtlgenEndToEndTest(unittest.TestCase):
             bundle_module.check(loaded, registry_root=self.fixture.registry_root), []
         )
         # The bundle's plan finds the BESD prefix it reads.
-        self.assertEqual(plan_module._besd_prefix(loaded), self.prefix)
+        self.assertEqual(plan_module._besd_source(loaded), (self.prefix, None))
 
     # -- a prefix is verified through its member files ------------------
 

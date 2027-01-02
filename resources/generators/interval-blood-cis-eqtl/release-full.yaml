@@ -1,0 +1,150 @@
+# Release config for INTERVAL's whole-blood eQTL Store: every gene Tokolyi et al. 2025
+# tested in cis (4,732 people), 19,166 Analyses.
+#
+# The schema is docs/spec/release-config.md. README.md beside the eQTL config has the commands
+# that wrote the connectors, the file set and the indel-reference table.
+
+release_config_version: 1
+
+label: interval-blood-cis-eqtl
+association_coverage: cis
+access_posture: public
+description: >
+  The full cis-eQTL results of the INTERVAL study in whole blood (Tokolyi et al. 2025): 19,166 genes in 4,732 English blood donors, with the
+  published effects and standard errors and ancestry measured from the study's own allele
+  frequencies. A Ragged Observed-Only candidate.
+notes: >
+  Every gene of Tokolyi et al., Nature Genetics 2025 (PMID 40038547, DOI
+  10.1038/s41588-025-02096-3), one Analysis each, with every variant tested within 1 Mb of the gene's start.
+  The data are published under CC BY 4.0 (https://zenodo.org/records/10354433).
+  Genotypes were imputed on GRCh37 and lifted to GRCh38 by the study; nothing is lifted here.
+
+  Everything is from the study's own tables, written as one BESD file set by
+  manifest_generation.providers.besd.interval_values: 118,387,323 of the 118,389,538 published
+  rows. 1 row has no SE and 2,214 are of an insertion and a deletion of the same bases at one place, which
+  the indel table cannot tell apart; they are left out. gpmap's copy of these results is not used: SMR
+  had worked its standard errors out again from the P values (up to 3.7% too large) and lost the
+  associations of variants at round positions.
+
+  The effect scale is SD units of expression, declared and not estimated. The paper's Methods apply
+  a rank-based inverse normal transformation to each gene's log2-FPKM before testing. The SEs fit:
+  in no gene sampled do they imply an expression SD above 1 after the covariates, which include 35 PEER
+  factors and 19 blood cell traits. The effects are of genotype on expression given those cell traits.
+
+  sample_size is the study's 4,732 for every Analysis. The allele frequency is the study's own, one
+  for each variant, so a variant has the same frequency in every Analysis. It is stored with each
+  association, oriented to the effect allele, and checked once against the UK Biobank
+  "United Kingdom" frequencies.
+
+  The study's effect allele is usually GRCh38's reference allele, but not always: the genotypes were
+  imputed on GRCh37, and in a repeat both alleles of an indel fit the sequence. So
+  manifest_generation.providers.besd.indel_directions checked the direction of all 661,528. Known
+  variants at the study's frequency settled 648,689, and turned 347 of them round; the study's own
+  rsid in dbSNP settled 6,952 more and turned 11; 5,162 that nothing speaks to are as the
+  study has them. 725 are left out because the evidence conflicts. The build drops those, and any variant that
+  GRCh38 does not bear out, so the Store will have slightly fewer associations than the file set.
+  The indel-reference table (opengwasdb ADR 0129) has the sha256
+  d7677bdf286d99a214cfb7b3fb8259b68cc70d18cb58606fa995e218a337e6e5; the Store's provenance
+  records the one its build read, and the two must agree before the Store is accepted.
+
+  Ancestry is one measurement, not 19,166, because every gene shares one .esi. The build writes
+  the Top-Hit Index itself; `top_hits: false` only schedules no second one. No Clumps are
+  declared: they can be added to the published Store later.
+
+source_collection:
+  source_collection_id: interval-blood-cis-eqtl
+  connectors:
+    source_metadata_table: resources/generators/interval-blood-cis-eqtl/connectors/interval-blood-cis-eqtl.source-metadata.tsv
+    acquisition_manifest: resources/generators/interval-blood-cis-eqtl/connectors/interval-blood-cis-eqtl.acquisition-manifest.tsv
+  inventory:
+    snapshot_id: interval-blood-cis-eqtl-2027-01-01
+    directory: resources/inventories
+
+selection:
+  all: true
+  expect_rows: 19166
+
+build:
+  layout: ragged
+  completion_state: observed_only
+  command: build-ragged-besd
+  options:
+    source-build: hg38
+    store-esi-eaf: true
+    eaf-reference: /data/opengwasdb/reference/ancestry-mixture/ref_eaf.united-kingdom.hg38.tsv.gz
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+    indel-references: /data/opengwasdb/raw/interval-rnaseq/published-values/cis-eqtl.indel-references.tsv.gz
+  post:
+    top_hits: false
+    overview: false
+
+defaults:
+  source_genome_build: GRCh38
+  license: CC-BY-4.0
+  publication_doi: 10.1038/s41588-025-02096-3
+  sample_size_scope: analysis_level
+  by_study_design:
+    quantitative:
+      stored_effect_scale: sd
+      original_effect_scale: sd
+      original_sd_method: declared_standardised
+      sample_size_kind: total
+
+release_policy:
+  # Tested, never used to move an Analysis (ADR 0036).
+  selection_superpopulation: EUR
+
+reference_resources:
+  - resource_id: ukb-ancestry-mixture-hg38
+    kind: ancestry_mixture
+    ancestry: multi
+    super_populations: [AFR, AMR, EAS, EUR, MID, NAF, SAS]
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+    location_kind: external_file
+    fine_group_map: /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+  - resource_id: ukb-ancestry-mixture-hg38-uk-eaf
+    kind: reference_af
+    ancestry: EUR
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_eaf.united-kingdom.hg38.tsv.gz
+    location_kind: external_file
+  - resource_id: liftover-hg19-to-hg38
+    kind: liftover_chain
+    location: /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz
+    location_kind: external_file
+  - resource_id: canonical-trait-mapping-efo
+    kind: trait_ontology_mapping
+    location: resources/reference-resources/canonical-trait-mapping-efo
+    location_kind: tracked_directory
+    version: "4"
+
+ancestry_assignment:
+  reference_resource_id: ukb-ancestry-mixture-hg38
+  liftover_chain_resource_id: liftover-hg19-to-hg38
+  maf_floor: 0.01
+  extraction_panel: null
+  gates:
+    tau: 0.50
+    delta: 0.20
+    n_min: 5000
+    residual_max: 0.06
+
+effect_scale_validation:
+  maf_min: 0.01
+  maf_max: 0.5
+  dispersion_max: 0.5
+  reference_resources: []
+
+trait_ontology_mapping:
+  reference_resource_id: canonical-trait-mapping-efo
+
+runtime:
+  cores: 16
+  min_free_gb: 1
+
+output:
+  work_root: /data/opengwasdb/work/interval-blood-cis-eqtl

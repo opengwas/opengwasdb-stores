@@ -73,6 +73,7 @@ from manifest_generation.source_inventory import (
     PreflightConfigError,
     ReferenceResource,
 )
+from ogstores import besd_sources
 from ogstores.bundle import (
     ACCESS_POSTURES,
     ASSOCIATION_COVERAGES,
@@ -171,6 +172,8 @@ class BuildRecipeShape:
     command: str
     options: Mapping[str, Any]
     post: Mapping[str, Any]
+    #: The reviewed table of the BESD file sets one Store is built from (``build.besd_file_sets``, #742), if several.
+    besd_file_sets: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -577,7 +580,7 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
     # -- Build Recipe shape ----------------------------------------------------
     where = _where(path, "build")
     build_block = _block(document["build"], where, ("layout", "completion_state", "command", "post"),
-                         ("options",))
+                         ("options", besd_sources.FILE_SETS_KEY))
     for key in ("options", "post"):
         if build_block.get(key) is not None and not isinstance(build_block[key], Mapping):
             raise ReleaseConfigError(f"{where}.{key} must be a mapping")
@@ -600,7 +603,13 @@ def load_release_config(path: Path | str, repo_root: Path | str) -> ReleaseConfi
         command=_text(build_block["command"], f"{where}.command"),
         options=dict(build_block.get("options") or {}),
         post=dict(build_block["post"]),
+        besd_file_sets=(
+            repo_root / _text(build_block[besd_sources.FILE_SETS_KEY], f"{where}.{besd_sources.FILE_SETS_KEY}")
+            if besd_sources.FILE_SETS_KEY in build_block else None
+        ),
     )
+    if build.besd_file_sets is not None and build.command != besd_sources.BESD_COMMAND:
+        raise ReleaseConfigError(f"{where}.{besd_sources.FILE_SETS_KEY} is for {besd_sources.BESD_COMMAND} only")
     declared_subsets = document.get(INDEXED_SUBSETS_KEY)
     if isinstance(declared_subsets, list):
         for position, entry in enumerate(declared_subsets):

@@ -31,6 +31,7 @@ from manifest_generation.release_config import (
 )
 from manifest_generation.selection import SelectionError
 from manifest_generation.source_inventory import frozen_for_release_problems, read_inventory, sha256_file
+from ogstores import record_files
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -711,7 +712,7 @@ class ShippedReleaseConfigTests(unittest.TestCase):
                     yield from strings(item)
 
         def tsv(path):
-            with Path(path).open(encoding="utf-8", newline="") as fh:
+            with record_files.open_text(path) as fh:
                 return list(csv.DictReader(fh, delimiter="\t"))
 
         for path in shipped_release_configs():

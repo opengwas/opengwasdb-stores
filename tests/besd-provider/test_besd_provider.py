@@ -36,7 +36,7 @@ from manifest_generation.providers.besd.indel_references import (
     read_indels,
     settle_chromosome,
 )
-from manifest_generation.providers.besd.source_metadata_adapter import AdapterError, convert, read_sample_sizes
+from manifest_generation.providers.besd.source_metadata_adapter import AdapterError, convert, intron_probe, read_introns, read_sample_sizes
 from manifest_generation.source_metadata_table import load_source_metadata_table
 
 
@@ -171,6 +171,18 @@ class BesdProviderTest(unittest.TestCase):
                 self.join()
         self.assertEqual(other.read_text(), "another run's")
 
+    def test_two_runs_cannot_record_one_manifest(self) -> None:
+        def second_run(parts, out_prefix) -> None:
+            for name in (self.manifest, Path(f"{self.manifest}.gz")):
+                with self.assertRaisesRegex(AcquisitionError, "another run is acquiring"):
+                    acquire([], Path(f"{self.joined}-elsewhere"), name, source_url="u")
+            join(parts, out_prefix)
+
+        with mock.patch("manifest_generation.providers.besd.acquire.join", second_run):
+            self.join()
+        self.assertEqual([p.name for p in self.manifest.parent.glob(".*acquiring")], [])
+        self.assertTrue(self.manifest.is_file())
+
     def test_chromosome_names(self) -> None:
         self.assertEqual(chromosome_names("1-3,X"), ["1", "2", "3", "X"])
 
@@ -203,6 +215,37 @@ class BesdProviderTest(unittest.TestCase):
             table.write_text(table.read_text() + "ENSG00000000002\t9\n")
             with self.assertRaisesRegex(AdapterError, "twice"):
                 read_sample_sizes(table)
+
+    def test_an_intron_is_described_by_the_studys_table(self) -> None:
+        one, two = "1:5:9:clu_1_+", "1:20:30:clu_2_-"
+        self.assertEqual([intron_probe(name) for name in (one, two, "ENSG00000000001")],
+                         ["1_5_9_clu_1_plus", "1_20_30_clu_2_minus", "ENSG00000000001"])
+        epi, table = Path(f"{self.parts[0]}.epi"), self.tmp / "introns.tsv"
+        epi.write_text(f"1\t{intron_probe(one)}\t0\t7\tA\tNA\n1\t{intron_probe(two)}\t0\t25\tA,B\tNA\n")
+        lines = ["phenotype_id\tgene_id\tgene_name", f"{one}\tENSG00000000001\tA",
+                 f"{two}\tENSG00000000001,ENSG00000000002\tA,B"]
+        table.write_text("\n".join(lines) + "\n")
+        self.assertEqual(self.convert(introns=read_introns(table)), 2)
+        columns = ("source_probe_id", "target_assay_id", "source_trait_label", "target_ensembl_gene_id",
+                   "target_start", "target_end")
+        self.assertEqual(
+            [[row[c] for c in columns] for row in load_source_metadata_table(self.tmp / "table.tsv").rows],
+            [["1_5_9_clu_1_plus", one, "A intron 1:5-9", "ENSG00000000001", "5", "9"],
+             ["1_20_30_clu_2_minus", two, "A,B intron 1:20-30", "", "20", "30"]])
+        (self.tmp / "table.tsv").unlink()
+        for name in ("1:9:5:clu_1_+", "2:5:9:clu_1_+", "ENSG00000000001", "1:5:9:clu_7_+"):
+            epi.write_text(f"1\t{intron_probe(name)}\t0\t7\tA\tNA\n")
+            known = {} if "clu_7" in name else {intron_probe(name): (name, "ENSG00000000001", "A")}
+            with self.assertRaisesRegex(AdapterError, "is no intron of"):
+                self.convert(introns=known)
+        epi.write_text(f"1\t{intron_probe(one)}\t0\t10\tA\tNA\n")
+        with self.assertRaisesRegex(AdapterError, "is no intron of"):  # its middle is past its end
+            self.convert(introns=read_introns(table))
+        for bad in (lines + [lines[1]], [lines[0], f"{one}\tENSG1\tA"], [lines[0], f"{one}\tENSG00000000001\tA,B"],
+                    [lines[0], f"{one}\tENSG00000000001\t"], ["phenotype_id\tgene_id", f"{one}\tENSG00000000001"]):
+            table.write_text("\n".join(bad) + "\n")
+            with self.assertRaises(AdapterError):
+                read_introns(table)
 
     def test_a_recorded_table_is_not_rewritten(self) -> None:
         self.convert()
@@ -290,7 +333,7 @@ class IndelReferenceTest(unittest.TestCase):
             return mock.Mock(returncode=0)
 
         with mock.patch("manifest_generation.providers.besd.indel_references.subprocess.run", to_cpra):
-            lines, _ = settle_chromosome([Indel("1", "rs1", 10, "CA", "C", 0.3)], frozenset(), resources)
+            lines, _, _ = settle_chromosome([Indel("1", "rs1", 10, "CA", "C", 0.3)], frozenset(), resources)
         return lines, ran[0]
 
     def test_the_common_variants_are_read_once_and_by_chromosome(self) -> None:

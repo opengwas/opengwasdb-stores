@@ -1,0 +1,1 @@
+- **An Increment may bring `sample_size_column_exclusion_reason` to a bundle without it (#647).** OGS-00032's first Increment needs it, for ieu-a-1021. Older rows hold it blank, as they do every column at its first use.

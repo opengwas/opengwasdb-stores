@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Collection, Mapping, Sequence
 
 from manifest_generation.p_value_tests import ReviewedValue
+from ogstores import record_files
 
 DROPS_COLUMNS = ("analysis_id", "reason")
 REPORT_COLUMNS = ("analysis_id", "reason", "source")
@@ -168,9 +169,9 @@ def consulted_configs(inc: Any) -> list[str]:
     """The release configs an Increment's drops were rendered under: both sidecars' (#647)."""
     names: set[str] = set()
     for name, column in ((CONFIGS_SIDECAR, "release_config"), (SIDECAR, "release_config")):
-        path = inc.root / "sidecars" / name
+        path = record_files.stored(inc.root / "sidecars" / name)
         if path.is_file():
-            with path.open(newline="", encoding="utf-8") as handle:
+            with record_files.open_text(path) as handle:
                 names |= {row.get(column) or "" for row in csv.DictReader(handle, delimiter="\t")}
     return sorted(n for n in names if n)
 
@@ -212,12 +213,12 @@ def reviewed_drop_errors(b: Any, inc: Any, *, repo_root: Path | None = None) -> 
     root = REPO_ROOT if repo_root is None else repo_root
     declared = {d.get("analysis_id"): d for d in inc.document.get("drops") or () if isinstance(d, Mapping)}
     by_exclusion = sorted(a for a, d in declared.items() if str(d.get("reason") or "").startswith(REASON_PREFIX))
-    path = inc.root / "sidecars" / SIDECAR
+    path = record_files.stored(inc.root / "sidecars" / SIDECAR)
     again = "render the Increment again before it is emitted, checked or published"
-    consulted_path = inc.root / "sidecars" / CONFIGS_SIDECAR
+    consulted_path = record_files.stored(inc.root / "sidecars" / CONFIGS_SIDECAR)
     consulted: set[str] = set()
     if consulted_path.is_file():
-        with consulted_path.open(newline="", encoding="utf-8") as handle:
+        with record_files.open_text(consulted_path) as handle:
             reader = csv.DictReader(handle, delimiter="\t")
             if tuple(reader.fieldnames or ()) != CONFIGS_COLUMNS:
                 return [f"sidecars/{CONFIGS_SIDECAR}'s header is not {list(CONFIGS_COLUMNS)}"]
@@ -229,7 +230,7 @@ def reviewed_drop_errors(b: Any, inc: Any, *, repo_root: Path | None = None) -> 
         return []  # not rendered by generate-candidate --increment, which always writes the record
     recorded: dict[str, dict[str, str]] = {}
     if path.is_file():
-        with path.open(newline="", encoding="utf-8") as handle:
+        with record_files.open_text(path) as handle:
             reader = csv.DictReader(handle, delimiter="\t")
             if tuple(reader.fieldnames or ()) != SIDECAR_COLUMNS:
                 return [f"sidecars/{SIDECAR}'s header is not {list(SIDECAR_COLUMNS)}"]

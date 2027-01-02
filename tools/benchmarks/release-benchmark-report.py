@@ -59,6 +59,8 @@ from typing import Any
 
 import yaml
 
+from ogstores import record_files
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 #: Layouts that carry a Dense Component (and therefore may hold an hm3 subset).
@@ -240,9 +242,9 @@ def _analysis_ids(analyses_tsv: Path) -> list[str] | None:
     column order (some lead with ``analysis_index``), so the column is located
     by name rather than position.
     """
-    if not analyses_tsv.is_file():
+    if not record_files.stored(analyses_tsv).is_file():
         return None
-    with analyses_tsv.open(newline="", encoding="utf-8") as handle:
+    with record_files.open_text(analyses_tsv) as handle:
         reader = csv.reader(handle, delimiter="\t")
         try:
             header = next(reader)

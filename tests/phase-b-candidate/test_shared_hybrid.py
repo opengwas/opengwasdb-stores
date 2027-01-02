@@ -1161,6 +1161,12 @@ class MergeTablesTests(unittest.TestCase):
         merged = merge_tables(["analysis_id\nA\n", "analysis_id\teaf_source\nB\treference_panel\n"], "analyses.tsv")
         self.assertEqual(merged, "analysis_id\teaf_source\nA\t\nB\treference_panel\n")
 
+    def test_each_collection_may_bring_its_own_first_use_columns(self) -> None:
+        merged = merge_tables(["analysis_id\tmaf_threshold\teaf_source\nA\t0.005\treference_panel\n",
+                               "analysis_id\tsample_size_column_exclusion_reason\nB\twrong n\n"], "analyses.tsv")
+        self.assertEqual(merged, "analysis_id\tmaf_threshold\tsample_size_column_exclusion_reason\teaf_source\n"
+                                 "A\t0.005\t\treference_panel\nB\tNaN\twrong n\t\n")
+
     def test_other_columns_are_refused(self) -> None:
         with self.assertRaisesRegex(candidate_workflow.CandidateError, "different columns"):
             merge_tables(["analysis_id\tx\nA\t1\n", "analysis_id\ty\nB\t2\n"], "ancestry.tsv")
@@ -1449,7 +1455,7 @@ class LegacyCollectionConfigTests(unittest.TestCase):
 class LegacyRefreshTests(unittest.TestCase):
     """`opengwas-legacy refresh`: a snapshot named by its content, swapped in whole (#647 review)."""
 
-    CONFIG = ("source_collection:\n  inventory:\n    snapshot_id: old\n  connectors:\n"
+    CONFIG = ("source_collection:\n  source_collection_id: opengwas-ieu-ab\n  inventory:\n    snapshot_id: old\n  connectors:\n"
               "    source_metadata_table: /old/table.tsv\n    acquisition_manifest: /old/manifest.tsv\n"
               "release_policy:\n  effect_scale_screen: /old/inputs/effect-scale-screen.tsv\n"
               "  not_imputed: /old/inputs/not-imputed.json\n")
@@ -1533,6 +1539,59 @@ class LegacyRefreshTests(unittest.TestCase):
         record = yaml.safe_load((third["inputs"] / "inputs.meta.yaml").read_text(encoding="utf-8"))
         self.assertEqual(record["files"]["effect-scale-screen.tsv"]["origin"], str(screen))
         self.assertTrue((self.connectors / first["snapshot_id"]).is_dir())
+
+    def test_a_second_collection_is_named_by_its_own_config_and_leaves_the_firsts_inventory(self) -> None:
+        # OGS-00032's legacy studies: the same command, another config (#647).
+        from manifest_generation.providers.opengwas.legacy_inputs import LegacyInputError
+
+        first = self.refresh()
+        self.config = self.config.parent / "eas" / "release-eas.yaml"
+        self.config.parent.mkdir()
+        self.config.write_text(self.CONFIG.replace("opengwas-ieu-ab", "opengwas-ieu-ab-eas"), encoding="utf-8")
+        own = self.config, self.inputs
+        self.inputs = self.inputs.with_name("inputs-eas")
+        (self.origin / "splice-list.tsv").write_text(
+            "analysis_id\tset\tstatus\tnot_imputed\nbbj-a-1\tbbj\tin\t\nGCST1\tebi\tin\t\n", encoding="utf-8")
+        # Any `ieu` or `bbj` study would be taken, so the origin must say whose it is.
+        with self.assertRaisesRegex(LegacyInputError, "names no Source Collection"):
+            self.refresh()
+        (self.origin / "source-collection").write_text("opengwas-ieu-ab-eas\n", encoding="utf-8")
+        second = self.refresh()
+        self.assertRegex(second["snapshot_id"], r"\Aopengwas-ieu-ab-eas-[0-9a-f]{12}\Z")
+        self.assertEqual((second["rows"], second["table"].name), (1, "opengwas-ieu-ab-eas.source-metadata.tsv"))
+        self.assertTrue(first["inventory"].is_file())
+        self.assertTrue(second["inventory"].is_file())
+        # The first id begins the second's, and a changed first prunes only its own.
+        self.config, self.inputs = own[0].parents[1] / "release.yaml", own[1].with_name("inputs")
+        with self.assertRaisesRegex(LegacyInputError, "names opengwas-ieu-ab-eas in source-collection"):
+            self.refresh()
+        (self.origin / "source-collection").unlink()
+        # A collection's id may be another's with its digest and more: only whole file names are its own.
+        longer = first["inventory"].with_name(f"{first['snapshot_id']}.eas-abcdef123456.tsv")
+        longer.write_text("", encoding="utf-8")
+        third = self.refresh()
+        self.assertNotEqual(third["snapshot_id"], first["snapshot_id"])
+        self.assertFalse(first["inventory"].is_file())
+        self.assertTrue(second["inventory"].is_file())
+        self.assertTrue(longer.is_file())
+        # Two collections' configs in one folder would share, and prune, one `inputs/`.
+        for name in ("release-other.yaml", "release-other.yml"):
+            other = self.config.with_name(name)
+            other.write_text(self.CONFIG, encoding="utf-8")
+            with self.assertRaisesRegex(LegacyInputError, "two release configs in one folder"):
+                self.refresh()
+            other.unlink()
+
+    def test_a_refresh_removes_the_copy_its_config_named_and_no_other(self) -> None:
+        first = self.refresh()
+        other = first["inputs"].with_name("another-collections")
+        other.mkdir()
+        splice = self.origin / "splice-list.tsv"
+        splice.write_text(splice.read_text(encoding="utf-8").replace("ieu-a-2\tieu\tin", "ieu-a-2\tieu\tout"),
+                          encoding="utf-8")
+        second = self.refresh()
+        self.assertNotEqual(second["inputs"], first["inputs"])
+        self.assertEqual((first["inputs"].is_dir(), other.is_dir()), (False, True))
 
     def test_an_interrupted_refresh_leaves_the_old_set_intact(self) -> None:
         first = self.refresh()

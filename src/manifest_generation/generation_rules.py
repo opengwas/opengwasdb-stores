@@ -17,6 +17,7 @@ import csv
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from ogstores import record_files
 from ogstores.bundle import Bundle, CheckResult
 from ogstores.bundle import check as check_contract
 
@@ -154,7 +155,7 @@ def release_freshness(bundle: Bundle, *, resolution_root: Path | str | None = No
     except (ResolutionAreaError, OSError, resolution_agreement.AgreementError) as exc:
         return [f"the receipt its rows were resolved under cannot be read to check their reviewed decisions: {exc}"]
     try:
-        with Path(bundle.analyses_path).open(newline="", encoding="utf-8") as handle:
+        with record_files.open_text(bundle.analyses_path) as handle:
             rows = list(csv.DictReader(handle, delimiter="\t"))
     except OSError:
         return []  # the contract reports a missing analyses.tsv
@@ -251,7 +252,7 @@ def check(bundle: Bundle) -> CheckResult:
         analyses_path = Path(bundle.analyses_path)
         if not analyses_path.is_file() or analyses_path.is_symlink():
             return CheckResult([f"analyses file is missing or a symbolic link: {analyses_path}"])
-        table = opengwasdb_analyses.read_analyses(analyses_path)
+        table = record_files.read_with(opengwasdb_analyses.read_analyses, analyses_path)
     except Exception as exc:  # Diagnostic, never exceptional, like the contract.
         return CheckResult([f"failed to read analyses.tsv: {type(exc).__name__}: {exc}"])
 

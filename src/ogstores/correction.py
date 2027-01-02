@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ogstores import bundle as bundle_module
-from ogstores import increment
+from ogstores import increment, record_files
 from ogstores.bundle import EXCLUSIONS_SIDECAR, Bundle
 # The publication side owns the third outcome's name; the rehearsal only refuses it.
 from ogstores.correction_review import EFFECT_SCALE_CORRECTED
@@ -505,8 +505,8 @@ def _outcome_errors(b: Bundle, texts: Mapping[str, str], reviewed: Mapping[str, 
         """A folded table, read at its physical records by the strict reader; empty when it is absent."""
         text = texts.get(relative)
         if text is None:
-            path = b.root / relative
-            text = path.read_text(encoding="utf-8") if path.is_file() else ""
+            path = record_files.stored(b.root / relative)
+            text = record_files.read_text(path) if path.is_file() else ""
         if not text:
             return []
         try:
