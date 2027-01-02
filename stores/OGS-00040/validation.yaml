@@ -1,0 +1,156 @@
+status: passed_with_warnings
+validated_at: '2027-01-02T11:15:40Z'
+validator:
+  name: manifest_generation.generate_candidate
+  version: null
+build_environment:
+  opengwasdb_version: 0.57.2
+  opengwasdb_commit: ccb36449c1395428c368e8e2e87a2328fe516cfe
+observed:
+  format_version: null
+  n_analyses: null
+  n_variants: null
+  n_associations: null
+  store_bytes: null
+  build_elapsed_s: null
+  validate_status: null
+checks:
+  schema: passed
+  files: passed
+  ancestry: passed_with_warnings
+  effect_scale: passed
+  sd_estimation: passed
+  reference_overlap: passed
+reference_overlap:
+  low_overlap_threshold: 0.05
+  max_off_reference_share: 0.25
+  included_measured: 3280
+  ancestry_median_rate: 0.5140542430037217
+  ancestry_p05_rate: 0.49417369216932366
+  ancestry_low_overlap_analyses: &id001 []
+  median_rate: 0.5140542430037217
+  p05_rate: 0.49417369216932366
+  p10_rate: null
+  low_overlap_count: 0
+  low_overlap_analyses: *id001
+  projected_off_reference_share: null
+  projected_off_reference_basis: null
+  worst_contributors: []
+store_composition:
+  require_maf_filtered: false
+  maf_floor: null
+  unfiltered_included: 0
+  unfiltered_included_off_reference_rows: null
+  unfiltered_routed: 0
+  unfiltered_routed_off_reference_rows: null
+quality_checks:
+  build_eligible_rows:
+    kind: exclusion
+    stage: resolved
+    measures: 'diagnostics.build_eligible_rows: rows with a finite effect and a positive standard error,
+      after any INFO and MAF floor'
+    threshold: 1
+    default_threshold: 1
+    overridden: false
+    results:
+      passed: 3283
+      failed: 0
+      not_applicable: 0
+      unmeasured: 0
+      invalid: 0
+      warning: 0
+    excluded: 0
+  effect_placeholder_rows:
+    kind: exclusion
+    stage: resolved
+    measures: rows whose effect is the +/-2.2e-308 placeholder, from the reviewed release_policy.effect_placeholder_exclusions
+      listing until core counts them
+    threshold: null
+    default_threshold: null
+    overridden: false
+    results:
+      passed: 3283
+      failed: 0
+      not_applicable: 0
+      unmeasured: 0
+      invalid: 0
+      warning: 0
+    excluded: 0
+  eaf_orientation:
+    kind: exclusion
+    stage: ancestry_read
+    measures: ancestry.eaf_orientation and ancestry.gate_reason; for a panel-filled Analysis, its release_policy.direction_checks
+      row for the file it is read from (ADR 0046 §8)
+    threshold: null
+    default_threshold: null
+    overridden: false
+    results:
+      passed: 3280
+      failed: 3
+      not_applicable: 0
+      unmeasured: 0
+      invalid: 0
+      warning: 0
+    excluded: 3
+  assigned_ancestry:
+    kind: exclusion
+    stage: selection
+    measures: ancestry.assigned_ancestry against the Selection's super-population; for a source with no
+      allele frequency, its source_superpopulation when the release trusts it
+    threshold: null
+    default_threshold: null
+    overridden: false
+    results:
+      passed: 3283
+      failed: 0
+      not_applicable: 0
+      unmeasured: 0
+      invalid: 0
+      warning: 0
+    excluded: 0
+    warned: 0
+  phenotype_sd:
+    kind: exclusion
+    stage: target_ancestry
+    measures: phenotype_sd.status, phenotype_sd.reason and phenotype_sd.estimate.sd
+    threshold: null
+    default_threshold: null
+    overridden: false
+    results:
+      passed: 0
+      failed: 0
+      not_applicable: 3283
+      unmeasured: 0
+      invalid: 0
+      warning: 0
+    excluded: 0
+trait_ontology_mapping:
+  canonical_trait_mapping_table:
+    resource_id: canonical-trait-mapping-efo
+    version: 4
+    location: resources/reference-resources/canonical-trait-mapping-efo/mapping.tsv
+    sha256: f0be86041dd7d0fae138afc8c65221e3f90df1ff9fbadde2767231a894a310b3
+    rows: 659
+  method_counts:
+    source_provided: 3283
+    canonical_table_lookup: 0
+    unmapped: 0
+  source_id_without_label: 0
+  rejected_source_terms: []
+reports:
+  source_readiness: sidecars/source_readiness.tsv
+  ancestry: sidecars/ancestry.tsv
+  sd_estimation: sidecars/sd_estimation.tsv
+  exclusions: sidecars/exclusions.tsv
+  reference_overlap: sidecars/reference_overlap.tsv
+  quality_checks: sidecars/quality_checks.tsv
+  analysis_targets: sidecars/analysis_targets.tsv
+  filter_summary: sidecars/filter_summary.tsv
+  source_lifts: sidecars/source_lifts.tsv
+  sparse_regions: sidecars/sparse_regions.tsv
+warnings:
+- '3280 included Analysis/Analyses carry no allele frequencies, so their Assigned Ancestry is the Source
+  Metadata Table''s super-population (source_trusted_no_af, #287); see sidecars/quality_checks.tsv'
+- 3 Analysis/Analyses excluded by ancestry policy (unassigned, non-target, or orientation failure); see
+  sidecars/exclusions.tsv
+errors: []

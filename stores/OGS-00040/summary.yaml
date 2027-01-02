@@ -1,0 +1,11 @@
+n_manifest: 3283
+n_admitted: 3280
+n_excluded: 3
+n_analyses: 3280
+first_author: Sun BB
+publication_pmid: '29875488'
+tissue: plasma
+context: SomaScan
+assigned_ancestry: EUR
+sample_size: '3301'
+source_url: https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/

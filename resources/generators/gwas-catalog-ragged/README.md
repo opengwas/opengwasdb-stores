@@ -13,6 +13,7 @@ their recorded commands as history.
 | `release-sun-2018-pilot-10.yaml` | OGS-00007 (10 Analyses) | `cis_and_signals`: also a 1 Mb flank around each target gene |
 | `release-qin-2022.yaml` | OGS-00036 (469 Analyses) | `signals_only`, and also 1 Mb around every P < 1e-5 row at MAF >= 1%, for later fine-mapping |
 | `release-orru-2020.yaml` | OGS-00039 (731 Analyses, candidate) | The same policy as Qin; the sources are lifted from GRCh37 first (`lifted_originals`) |
+| `release-sun-2018.yaml` | OGS-00040 (3,280 Analyses, candidate) | The same policy as Qin, and 1 Mb around the protein's gene; the sources share one GRCh37 variant list, lifted once (`shared_variants`). OGS-00007 was a trial of its first 10 |
 | `release-shin-2014.yaml` | OGS-00041 (486 Analyses, candidate) | The same policy as Qin; EBI's harmonised copies, because the authors' files are on NCBI36 |
 
 Both keep the QC panel (`qc-panel-hg38`), so Analysis Resolution can measure
@@ -98,6 +99,12 @@ The filter then reads `orru-2020.lifted.acquisition-manifest.tsv` as its `--orig
 
 Shin et al. 2014 is filtered from EBI's harmonised files, which `download_originals` checks
 with `--pattern '{id}\.h\.tsv\.gz' --subdirectory harmonised/`.
+
+Sun et al. 2018's 3,283 GRCh37 files list the same variants without frequencies. Their
+originals are downloaded with `--pattern '{id}_GRCh37\.tsv\.gz'`, and the list is lifted
+once by the four commands in `manifest_generation.shared_variants`. `lifted_originals` and
+the filter then follow as for Orru. `sun-2018-direction-checks.tsv` holds the comparison of
+each Analysis with an independent study of the same protein, where there is one.
 
 ## Generate a candidate
 
