@@ -116,7 +116,8 @@ EXCLUSION_COLUMNS: tuple[str, ...] = ("exclude_from_build", "inclusion_reason")
 FIRST_USE_ROW_COLUMNS: Mapping[str, str] = {
     "source_reader_capability": "", "source_assembly": "", "source_url": "", "downloaded_file": "",
     "info_score_threshold": "NaN", "imputation_score_column": "", "imputation_score_kind": "",
-    "imputation_score_provenance": "", "maf_threshold": "NaN", "p_value_test": "", EAF_SOURCE_COLUMN: "",
+    "imputation_score_provenance": "", "maf_threshold": "NaN", "p_value_test": "",
+    "sample_size_column_exclusion_reason": "", EAF_SOURCE_COLUMN: "",
 }
 #: Every column a fold may bring to a bundle without it: those, and the exclusion columns with the
 #: first drop, blank for every other row.
@@ -129,6 +130,8 @@ GENOME_BUILD_ASSEMBLIES: Mapping[str, str] = {
 ENGINE_DEFAULT_ASSEMBLY: str = "hg19"
 #: What a blank `eaf_source` means, and what a bundle without the column holds (opengwasdb ADR 0123).
 EAF_SOURCE_DEFAULT: str = "study"
+#: What the engine reads a blank cell of these as, so a blank one and one that says it are the same.
+BLANK_MEANS: Mapping[str, str] = {EAF_SOURCE_COLUMN: EAF_SOURCE_DEFAULT, "p_value_test": "wald_1df"}
 #: What a source's repair, and its resolution, may change: the file and its checksums, the
 #: resolution's outcome, and the scale and SD columns (ADR 0046 §9, §11). Any column on none of
 #: these lists refuses, so a column added to the schema is kept until someone places it.
@@ -864,10 +867,8 @@ def _changed_column_errors(where: str, analysis_id: str, header: Sequence[str], 
     inputs = {column for columns in REPLACEMENT_BUILD_INPUTS.values() for column in columns}
     changed = [
         column for column in header
-        if before.get(column, FIRST_USE_ROW_COLUMNS.get(column, "")) != after.get(column, "") and not (
-            column == EAF_SOURCE_COLUMN
-            and (before.get(column) or EAF_SOURCE_DEFAULT) == (after.get(column) or EAF_SOURCE_DEFAULT)
-        )
+        if (before.get(column, FIRST_USE_ROW_COLUMNS.get(column, "")) or BLANK_MEANS.get(column, ""))
+        != (after.get(column) or BLANK_MEANS.get(column, ""))
     ]
     named = set(entry.get("repaired") or [])
     moved = entry.get(MOVED_FILTERS_KEY) if isinstance(entry.get(MOVED_FILTERS_KEY), Mapping) else {}

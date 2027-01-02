@@ -1,0 +1,25 @@
+analysis_id	source_analysis_id	status	skip_reason	af_source	ancestry_reference_id	original_sd	original_sd_method	n_variants_considered	n_variants_overlapping	n_variants_excluded_ambiguous	n_variants_excluded_mismatch	n_variants_excluded_missing_af	n_variants_excluded_maf	n_variants_retained	maf_min	maf_max	implied_sd_median	sd_dispersion	estimator_version	sd_notes
+GCST90278651	GCST90278651	warning		source		208.942	estimated_from_source_maf	9607651						20000	0.01	0.5	208.942	93.009	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278652	GCST90278652	warning		source		223.576	estimated_from_source_maf	9598658						20000	0.01	0.5	223.576	99.1455	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278653	GCST90278653	warning		source		223.342	estimated_from_source_maf	9598474						20000	0.01	0.5	223.342	99.0949	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278654	GCST90278654	warning		source		229.593	estimated_from_source_maf	9594926						20000	0.01	0.5	229.593	101.833	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278655	GCST90278655	warning		source		222.678	estimated_from_source_maf	9598987						20000	0.01	0.5	222.678	98.8432	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278656	GCST90278656	warning		source		223.433	estimated_from_source_maf	9598535						20000	0.01	0.5	223.433	99.1117	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278657	GCST90278657	warning		source		221.118	estimated_from_source_maf	9600134						20000	0.01	0.5	221.118	98.2092	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278658	GCST90278658	warning		source		215.336	estimated_from_source_maf	9603458						20000	0.01	0.5	215.336	95.6544	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278659	GCST90278659	warning		source		215.292	estimated_from_source_maf	9603543						20000	0.01	0.5	215.292	95.7494	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278660	GCST90278660	warning		source		224.403	estimated_from_source_maf	9597914						20000	0.01	0.5	224.403	99.5574	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278661	GCST90278661	warning		source		183.221	estimated_from_source_maf	9627461						20000	0.01	0.5	183.221	81.7775	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278662	GCST90278662	warning		source		224.655	estimated_from_source_maf	9597438						20000	0.01	0.5	224.655	99.6388	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278663	GCST90278663	warning		source		185.205	estimated_from_source_maf	9626719						20000	0.01	0.5	185.205	82.7404	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278664	GCST90278664	warning		source		230.182	estimated_from_source_maf	9594383						20000	0.01	0.5	230.182	102.071	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278665	GCST90278665	warning		source		184.085	estimated_from_source_maf	9627960						20000	0.01	0.5	184.085	82.2225	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278666	GCST90278666	warning		source		222.651	estimated_from_source_maf	9599220						20000	0.01	0.5	222.651	98.8079	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278667	GCST90278667	warning		source		224.859	estimated_from_source_maf	9597606						20000	0.01	0.5	224.859	99.7353	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278668	GCST90278668	warning		source		221.136	estimated_from_source_maf	9600152						20000	0.01	0.5	221.136	98.2106	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278669	GCST90278669	warning		source		210.807	estimated_from_source_maf	9606448						20000	0.01	0.5	210.807	93.7831	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278670	GCST90278670	warning		source		216.528	estimated_from_source_maf	9602879						20000	0.01	0.5	216.528	96.177	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278671	GCST90278671	warning		source		204.597	estimated_from_source_maf	9611673						20000	0.01	0.5	204.597	91.0583	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278672	GCST90278672	warning		source		213.314	estimated_from_source_maf	9605048						20000	0.01	0.5	213.314	94.9215	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278673	GCST90278673	warning		source		225.265	estimated_from_source_maf	9597342						20000	0.01	0.5	225.265	99.907	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	
+GCST90278674	GCST90278674	warning		source		230.337	estimated_from_source_maf	9594382						20000	0.01	0.5	230.337	102.126	opengwasdb@1f1e289a47e84f79434263235e01ff8a94c4d37c	

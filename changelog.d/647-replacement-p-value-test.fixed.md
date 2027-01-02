@@ -1,0 +1,1 @@
+- **A replacement may state `p_value_test` as `wald_1df` where the bundle has no such column (#647).** The engine reads a blank cell as that, so it's no change. OGS-00032's bundle predates the column.

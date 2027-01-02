@@ -1,0 +1,8 @@
+analysis_id	scale	repair	n_cases	n_controls	source	reason	original_sd_method	implied_sd
+ieu-b-5070	log_or	or_to_log_or			PMID 31740837	the beta column holds the odds ratio, negated where the alleles were swapped: |ln|beta||/SE is the z of P on every row (ratio 0.994 to 1.006) (#647)		
+bbj-a-78	log_or	linear_0_1	83810	81626	legacy record, 165,436 in all (GCST009403 prints 83,830 cases, which does not add up)	linear model on 0/1: implied SD over sqrt(k(1-k)) is 0.826, lower because sex explains much of smoking in Japan (#647)		
+bbj-a-79	log_or	linear_0_1	67733	21905	GWAS Catalog GCST009399 prints 67,773 cases, 40 too many: GCST009402 and the 83,810 of both sexes give 67,733, and the deposit's total is 89,638	linear model on 0/1: implied SD over sqrt(k(1-k)) is 0.983 (#647)		
+bbj-a-80	log_or	linear_0_1	16077	59721	GWAS Catalog GCST009402	linear model on 0/1: implied SD over sqrt(k(1-k)) is 0.968 (#647)		
+bbj-a-81	log_or	linear_0_1	43163	32884	GWAS Catalog GCST009400, former v current smokers	linear model on 0/1: implied SD over sqrt(k(1-k)) is 0.945 (#647)		
+bbj-a-82	log_or	linear_0_1	36787	24909	GWAS Catalog GCST009401, former v current smokers	linear model on 0/1: implied SD over sqrt(k(1-k)) is 0.945 (#647)		
+bbj-a-83	log_or	linear_0_1	6376	7975	GWAS Catalog GCST009398, former v current smokers	linear model on 0/1: implied SD over sqrt(k(1-k)) is 0.966 (#647)		

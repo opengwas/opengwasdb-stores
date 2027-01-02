@@ -1,0 +1,25 @@
+analysis_id	ancestry_reference_id	ancestry_rows_scanned	ancestry_rows_matched	ancestry_reference_rate	variant_reference	rows_scanned	variant_reference_rows_matched	variant_reference_rate	build_eligible_rows	build_eligible_rows_on_variant_reference	build_eligible_rows_off_variant_reference	build_eligible_rate	stop_reason	exclude_from_build
+GCST90278651	ref_freqs.hg38.tsv.gz	122165	54094	0.442795	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13534498	8128688	0.60059	9607651	8079226	1528425	0.840916	eof	
+GCST90278652	ref_freqs.hg38.tsv.gz	122183	54095	0.442738	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13538605	8128665	0.600406	9598658	8076704	1521954	0.841441	eof	
+GCST90278653	ref_freqs.hg38.tsv.gz	122183	54095	0.442738	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13538642	8128609	0.600401	9598474	8076504	1521970	0.841436	eof	
+GCST90278654	ref_freqs.hg38.tsv.gz	122179	54095	0.442752	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13538922	8128686	0.600394	9594926	8075638	1519288	0.841657	eof	
+GCST90278655	ref_freqs.hg38.tsv.gz	122184	54095	0.442734	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13538518	8128648	0.600409	9598987	8076758	1522229	0.841418	eof	
+GCST90278656	ref_freqs.hg38.tsv.gz	122179	54095	0.442752	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13538520	8128664	0.60041	9598535	8076707	1521828	0.841452	eof	
+GCST90278657	ref_freqs.hg38.tsv.gz	122170	54095	0.442785	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13537546	8128699	0.600456	9600134	8076991	1523143	0.841341	eof	
+GCST90278658	ref_freqs.hg38.tsv.gz	122175	54095	0.442767	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13536251	8128645	0.600509	9603458	8077936	1525522	0.841149	eof	
+GCST90278659	ref_freqs.hg38.tsv.gz	122174	54094	0.442762	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13535934	8128646	0.600523	9603543	8077902	1525641	0.841138	eof	
+GCST90278660	ref_freqs.hg38.tsv.gz	122181	54095	0.442745	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13538690	8128667	0.600403	9597914	8076577	1521337	0.841493	eof	
+GCST90278661	ref_freqs.hg38.tsv.gz	122134	54094	0.442907	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13526005	8128583	0.60096	9627461	8081908	1545553	0.839464	eof	
+GCST90278662	ref_freqs.hg38.tsv.gz	122183	54095	0.442738	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13538663	8128626	0.600401	9597438	8076338	1521100	0.84151	eof	
+GCST90278663	ref_freqs.hg38.tsv.gz	122169	54095	0.442788	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13525739	8128581	0.600971	9626719	8081927	1544792	0.839531	eof	
+GCST90278664	ref_freqs.hg38.tsv.gz	122186	54095	0.442727	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13539015	8128671	0.600389	9594383	8075393	1518990	0.841679	eof	
+GCST90278665	ref_freqs.hg38.tsv.gz	122125	54093	0.442931	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13521842	8128650	0.60115	9627960	8082365	1545595	0.839468	eof	
+GCST90278666	ref_freqs.hg38.tsv.gz	122179	54095	0.442752	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13538648	8128648	0.600403	9599220	8076914	1522306	0.841414	eof	
+GCST90278667	ref_freqs.hg38.tsv.gz	122183	54095	0.442738	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13538851	8128645	0.600394	9597606	8076434	1521172	0.841505	eof	
+GCST90278668	ref_freqs.hg38.tsv.gz	122170	54095	0.442785	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13537555	8128708	0.600456	9600152	8077002	1523150	0.841341	eof	
+GCST90278669	ref_freqs.hg38.tsv.gz	122172	54094	0.442769	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13536063	8128645	0.600518	9606448	8078588	1527860	0.840955	eof	
+GCST90278670	ref_freqs.hg38.tsv.gz	122171	54094	0.442773	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13536347	8128633	0.600504	9602879	8077672	1525207	0.841172	eof	
+GCST90278671	ref_freqs.hg38.tsv.gz	122165	54094	0.442795	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13531704	8128627	0.60071	9611673	8079714	1531959	0.840615	eof	
+GCST90278672	ref_freqs.hg38.tsv.gz	122173	54094	0.442766	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13535444	8128620	0.600543	9605048	8078249	1526799	0.841042	eof	
+GCST90278673	ref_freqs.hg38.tsv.gz	122183	54095	0.442738	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13538817	8128657	0.600396	9597342	8076344	1520998	0.841519	eof	
+GCST90278674	ref_freqs.hg38.tsv.gz	122181	54095	0.442745	/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz	13539658	8128681	0.600361	9594382	8075412	1518970	0.841681	eof	

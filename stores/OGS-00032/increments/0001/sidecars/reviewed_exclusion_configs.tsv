@@ -1,0 +1,3 @@
+release_config
+resources/generators/gwas-catalog-eas-hybrid/release-eas-hybrid-full.yaml
+resources/generators/opengwas-legacy-eas-hybrid/release-legacy-eas-hybrid.yaml

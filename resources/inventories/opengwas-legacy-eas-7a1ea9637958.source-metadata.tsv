@@ -1,0 +1,52 @@
+source_analysis_id	source_trait_label	source_trait_ontology_id	source_ancestry_label	source_superpopulation	study_design	declared_effect_scale	original_effect_scale	sample_size	n_cases	n_controls	publication_pmid	publication_doi	first_author	consortium
+bbj-a-2	Body mass index (males)		East Asian	EAS	quantitative	sd	sd	85894			28892062		Akiyama M	Biobank Japan
+bbj-a-3	Body mass index (females)		East Asian	EAS	quantitative	sd	sd	72390			28892062		Akiyama M	Biobank Japan
+bbj-a-4	Albumin/globulin ratio		East Asian	EAS	quantitative	sd	sd	98626			29403010		Kanai M	Biobank Japan
+bbj-a-7	Activated partial thromboplastin time		East Asian	EAS	quantitative	sd	sd	37767			29403010		Kanai M	Biobank Japan
+bbj-a-13	Creatine kinase		East Asian	EAS	quantitative	sd	sd	106080			29403010		Kanai M	Biobank Japan
+bbj-a-16	Chloride		East Asian	EAS	quantitative	sd	sd	126402			29403010		Kanai M	Biobank Japan
+bbj-a-18	E/A ratio		East Asian	EAS	quantitative	sd	sd	8600			29403010		Kanai M	Biobank Japan
+bbj-a-19	Ejection fraction		East Asian	EAS	quantitative	sd	sd	19516			29403010		Kanai M	Biobank Japan
+bbj-a-21	Fractional shortening		East Asian	EAS	quantitative	sd	sd	19580			29403010		Kanai M	Biobank Japan
+bbj-a-22	Fibrinogen		East Asian	EAS	quantitative	sd	sd	18348			29403010		Kanai M	Biobank Japan
+bbj-a-28	Interventricular septum thickness		East Asian	EAS	quantitative	sd	sd	19318			29403010		Kanai M	Biobank Japan
+bbj-a-29	Potassium		East Asian	EAS	quantitative	sd	sd	132938			29403010		Kanai M	Biobank Japan
+bbj-a-30	Lactate dehydrogenase		East Asian	EAS	quantitative	sd	sd	126319			29403010		Kanai M	Biobank Japan
+bbj-a-32	Left ventricular internal dimension in diastole		East Asian	EAS	quantitative	sd	sd	19676			29403010		Kanai M	Biobank Japan
+bbj-a-33	Left ventricular internal dimension in systole		East Asian	EAS	quantitative	sd	sd	19586			29403010		Kanai M	Biobank Japan
+bbj-a-34	Left ventricular mass		East Asian	EAS	quantitative	sd	sd	19076			29403010		Kanai M	Biobank Japan
+bbj-a-35	Left ventricular mass index		East Asian	EAS	quantitative	sd	sd	17837			29403010		Kanai M	Biobank Japan
+bbj-a-42	Non-albumin protein		East Asian	EAS	quantitative	sd	sd	98538			29403010		Kanai M	Biobank Japan
+bbj-a-43	Sodium		East Asian	EAS	quantitative	sd	sd	127304			29403010		Kanai M	Biobank Japan
+bbj-a-45	Phosphorus		East Asian	EAS	quantitative	sd	sd	42793			29403010		Kanai M	Biobank Japan
+bbj-a-47	Prothrombin time		East Asian	EAS	quantitative	sd	sd	58110			29403010		Kanai M	Biobank Japan
+bbj-a-48	Posterior wall thickness		East Asian	EAS	quantitative	sd	sd	19373			29403010		Kanai M	Biobank Japan
+bbj-a-51	Relative wall thickness		East Asian	EAS	quantitative	sd	sd	19311			29403010		Kanai M	Biobank Japan
+bbj-a-59	Zinc sulfate turbidity test		East Asian	EAS	quantitative	sd	sd	12303			29403010		Kanai M	Biobank Japan
+bbj-a-60	Estimated glomerular filtration rate		East Asian	EAS	quantitative	sd	sd	143658			29403010		Kanai M	Biobank Japan
+bbj-a-62	Age at menarche		East Asian	EAS	quantitative	sd	years	67029			29773799		Horikoshi M	Biobank Japan
+bbj-a-63	Age at menopause		East Asian	EAS	quantitative	sd	years	43861			29773799		Horikoshi M	Biobank Japan
+bbj-a-71	Atrial Fibrillation		East Asian	EAS	case-control	log_or	log_or	36792	8180	28612	28416822		Low SK	Biobank Japan
+bbj-a-75	Open-angle glaucoma		East Asian	EAS	case-control	log_or	log_or	22795	3980	18815	29452408		Shiga Y	Biobank Japan
+bbj-a-78	Smoking initiation (ever vs never)		East Asian	EAS	case-control	log_or	log_or	165436	83810	81626	31089300		Matoba N	Biobank Japan
+bbj-a-79	Smoking initiation (ever vs never, males)		East Asian	EAS	case-control	log_or	log_or	89638	67733	21905	31089300		Matoba N	Biobank Japan
+bbj-a-80	Smoking initiation (ever vs never, females)		East Asian	EAS	case-control	log_or	log_or	75798	16077	59721	31089300		Matoba N	Biobank Japan
+bbj-a-81	Smoking cessation (former vs current)		East Asian	EAS	case-control	log_or	log_or	76047	43163	32884	31089300		Matoba N	Biobank Japan
+bbj-a-82	Smoking cessation (former vs current, males)		East Asian	EAS	case-control	log_or	log_or	61696	36787	24909	31089300		Matoba N	Biobank Japan
+bbj-a-83	Smoking cessation (former vs current, females)		East Asian	EAS	case-control	log_or	log_or	14351	6376	7975	31089300		Matoba N	Biobank Japan
+bbj-a-86	Arrhythmia		East Asian	EAS	case-control	log_or	log_or	212453	17861	194592	32514122		Ishigaki K	Biobank Japan
+bbj-a-92	Biliary tract cancer		East Asian	EAS	case-control	log_or	log_or	196084	339	195745	32514122		Ishigaki K	Biobank Japan
+bbj-a-111	Drug eruption		East Asian	EAS	case-control	log_or	log_or	210081	430	209651	32514122		Ishigaki K	Biobank Japan
+bbj-a-125	Hematological malignancy		East Asian	EAS	case-control	log_or	log_or	212453	1236	211217	32514122		Ishigaki K	Biobank Japan
+bbj-a-159	Coronary artery disease	EFO:0001645	East Asian	EAS	case-control	log_or	log_or	212453	29319	183134	32514122		Ishigaki K	Biobank Japan
+ieu-a-11	Crohn's disease		East Asian	EAS	case-control	log_or	log_or	5409	1690	3719	26192919		Liu	IIBDGC
+ieu-a-293	Inflammatory bowel disease		East Asian	EAS	case-control	log_or	log_or	6543	2824	3719	26192919		Liu	IIBDGC
+ieu-a-831	Rheumatoid arthritis		East Asian	EAS	case-control	log_or	log_or	22515	4873	17642	24390342		Okada Y	
+ieu-a-969	Ulcerative colitis		East Asian	EAS	case-control	log_or	log_or	4853	1134	3719	26192919		Liu	IIBDGC
+ieu-a-983	Hirschsprung's disease		East Asian	EAS	case-control	log_or	log_or	788	173	615	20361209		Tang	
+ieu-a-1015	C-reactive protein		Japanese	EAS	quantitative	sd	sd	10112			21196492		Okada Y	BioBank Japan Project
+ieu-a-1021	Percent emphysema		Chinese	EAS	quantitative	sd	log (% emphysema + 1)	702			24383474		Manichaikul A	MESA
+ieu-b-70	Breast cancer	MONDO:0007254	East Asian	EAS	case-control	log_or	log_or	95283	5552	89731	32514122			
+ieu-b-5070	Schizophrenia		East Asian	EAS	case-control	log_or	log_or	58140	22778	35362	31740837		Lam et al.	
+ieu-b-5071	Cigarettes per day	EFO:0006525	East Asian	EAS	quantitative	sd	sd	74893				10.1101/2021.09.03.21262975	Kanai M	Biobank Japan
+ieu-b-5101	Schizophrenia	MONDO:0005090	East Asian	EAS	case-control	log_or	log_or	30761	14004	16757	35396580		Trubetskoy V	PGC

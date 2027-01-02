@@ -1,0 +1,54 @@
+analysis_id	set	status	why	trait	author	frequency	repair_done	repair_decided	not_imputed	unit	source_file
+bbj-a-2	bbj	in		Body mass index (males)	Akiyama M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-2.h.tsv.gz
+bbj-a-3	bbj	in		Body mass index (females)	Akiyama M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-3.h.tsv.gz
+bbj-a-4	bbj	in		Albumin/globulin ratio	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-4.h.tsv.gz
+bbj-a-7	bbj	in		Activated partial thromboplastin time	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-7.h.tsv.gz
+bbj-a-13	bbj	in		Creatine kinase	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-13.h.tsv.gz
+bbj-a-16	bbj	in		Chloride	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-16.h.tsv.gz
+bbj-a-18	bbj	in		E/A ratio	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-18.h.tsv.gz
+bbj-a-19	bbj	in		Ejection fraction	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-19.h.tsv.gz
+bbj-a-21	bbj	in		Fractional shortening	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-21.h.tsv.gz
+bbj-a-22	bbj	in		Fibrinogen	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-22.h.tsv.gz
+bbj-a-28	bbj	in		Interventricular septum thickness	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-28.h.tsv.gz
+bbj-a-29	bbj	in		Potassium	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-29.h.tsv.gz
+bbj-a-30	bbj	in		Lactate dehydrogenase	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-30.h.tsv.gz
+bbj-a-32	bbj	in		Left ventricular internal dimension in diastole	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-32.h.tsv.gz
+bbj-a-33	bbj	in		Left ventricular internal dimension in systole	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-33.h.tsv.gz
+bbj-a-34	bbj	in		Left ventricular mass	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-34.h.tsv.gz
+bbj-a-35	bbj	in		Left ventricular mass index	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-35.h.tsv.gz
+bbj-a-42	bbj	in		Non-albumin protein	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-42.h.tsv.gz
+bbj-a-43	bbj	in		Sodium	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-43.h.tsv.gz
+bbj-a-45	bbj	in		Phosphorus	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-45.h.tsv.gz
+bbj-a-47	bbj	in		Prothrombin time	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-47.h.tsv.gz
+bbj-a-48	bbj	in		Posterior wall thickness	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-48.h.tsv.gz
+bbj-a-51	bbj	in		Relative wall thickness	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-51.h.tsv.gz
+bbj-a-59	bbj	in		Zinc sulfate turbidity test	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-59.h.tsv.gz
+bbj-a-60	bbj	in		Estimated glomerular filtration rate	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-60.h.tsv.gz
+bbj-a-62	bbj	in		Age at menarche	Horikoshi M	panel				years	/data/opengwasdb/raw/gwas-ssf/panel-frequency/bbj-a/bbj-a-62.h.tsv.gz
+bbj-a-63	bbj	in		Age at menopause	Horikoshi M	panel				years	/data/opengwasdb/raw/gwas-ssf/panel-frequency/bbj-a/bbj-a-63.h.tsv.gz
+bbj-a-71	bbj	in		Atrial Fibrillation	Low SK	study				log odds	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-71.h.tsv.gz
+bbj-a-75	bbj	in		Open-angle glaucoma	Shiga Y	study				log odds	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-75.h.tsv.gz
+bbj-a-78	bbj	in		Smoking initiation (ever vs never)	Matoba N	study	yes	linear_0_1		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/bbj-a-78.h.tsv.gz
+bbj-a-79	bbj	in		Smoking initiation (ever vs never, males)	Matoba N	study	yes	linear_0_1		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/bbj-a-79.h.tsv.gz
+bbj-a-80	bbj	in		Smoking initiation (ever vs never, females)	Matoba N	study	yes	linear_0_1		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/bbj-a-80.h.tsv.gz
+bbj-a-81	bbj	in		Smoking cessation (former vs current)	Matoba N	study	yes	linear_0_1		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/bbj-a-81.h.tsv.gz
+bbj-a-82	bbj	in		Smoking cessation (former vs current, males)	Matoba N	study	yes	linear_0_1		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/bbj-a-82.h.tsv.gz
+bbj-a-83	bbj	in		Smoking cessation (former vs current, females)	Matoba N	study	yes	linear_0_1		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/bbj-a-83.h.tsv.gz
+bbj-a-86	bbj	in		Arrhythmia	Ishigaki K	study				log odds	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-86.h.tsv.gz
+bbj-a-92	bbj	in		Biliary tract cancer	Ishigaki K	study				log odds	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-92.h.tsv.gz
+bbj-a-111	bbj	in		Drug eruption	Ishigaki K	study				log odds	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-111.h.tsv.gz
+bbj-a-125	bbj	in		Hematological malignancy	Ishigaki K	study				log odds	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-125.h.tsv.gz
+bbj-a-159	bbj	in		Coronary artery disease	Ishigaki K	study				log odds	/data/opengwasdb/raw/gwas-ssf/bbj-a/bbj-a-159.h.tsv.gz
+ieu-a-11	ieu	in		Crohn's disease	Liu	study			yes	log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-11.h.tsv.gz
+ieu-a-293	ieu	in		Inflammatory bowel disease	Liu	study			yes	log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-293.h.tsv.gz
+ieu-a-831	ieu	in		Rheumatoid arthritis	Okada Y	panel				log odds	/data/opengwasdb/raw/gwas-ssf/panel-frequency/ieu-ab/ieu-a-831.h.tsv.gz
+ieu-a-969	ieu	in		Ulcerative colitis	Liu	study			yes	log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-969.h.tsv.gz
+ieu-a-983	ieu	in		Hirschsprung's disease	Tang	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-983.h.tsv.gz
+ieu-a-1015	ieu	in		C-reactive protein	Okada Y	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1015.h.tsv.gz
+ieu-a-1021	ieu	in		Percent emphysema	Manichaikul A	study				log (% emphysema + 1)	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1021.h.tsv.gz
+ieu-a-1284	ieu	out	the same data as bbj-a-60	Estimated glomerular filtration rate (eGFR)	Kanai	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-a-1284.h.tsv.gz
+ieu-b-70	ieu	in		Breast cancer		study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-70.h.tsv.gz
+ieu-b-71	ieu	out	the same data as ieu-b-70	Breast cancer		study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-71.h.tsv.gz
+ieu-b-5070	ieu	in		Schizophrenia	Lam et al.	study	yes	or_to_log_or		log odds	/data/opengwasdb/raw/gwas-ssf/repaired/ieu-b-5070.h.tsv.gz
+ieu-b-5071	ieu	in		Cigarettes per day	Kanai M	study				SD	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5071.h.tsv.gz
+ieu-b-5101	ieu	in		Schizophrenia	Trubetskoy V	study				log odds	/data/opengwasdb/raw/gwas-ssf/ieu-ab/ieu-b-5101.h.tsv.gz

@@ -162,6 +162,8 @@ release_policy:
   # tests, ancestry admissions) are named here once `opengwas-legacy place-reviewed`
   # has placed them.
   sample_size_confirmations: resources/generators/opengwas-legacy-eur-hybrid/sample-size-confirmations.tsv
+  # Every file with an `info` column: without a declaration the 0.6 floor reads none.
+  imputation_score_declarations: resources/generators/opengwas-legacy-eur-hybrid/score-declarations.tsv
   sample_size_column_exclusions: resources/generators/opengwas-legacy-eur-hybrid/sample-size-column-exclusions.tsv
   sample_size_overrides: resources/generators/opengwas-legacy-eur-hybrid/sample-size-overrides.tsv
   hits_decisions: resources/generators/opengwas-legacy-eur-hybrid/hits-decisions.tsv

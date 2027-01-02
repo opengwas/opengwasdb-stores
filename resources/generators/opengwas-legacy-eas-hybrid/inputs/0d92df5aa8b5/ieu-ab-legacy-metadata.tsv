@@ -1,0 +1,54 @@
+id	json	trait	author	year	pmid	doi	consortium	population	sex	sample_size	ncase	ncontrol	unit	sd	study_design	category	subcategory	ontology	covariates	beta_transformation	imputation_panel	note
+bbj-a-2	yes	Body mass index (males)	Akiyama M	2017	28892062		Biobank Japan	East Asian	Males	85894						Continuous						
+bbj-a-3	yes	Body mass index (females)	Akiyama M	2017	28892062		Biobank Japan	East Asian	Females	72390						Continuous						
+bbj-a-4	yes	Albumin/globulin ratio	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	98626						Continuous						
+bbj-a-7	yes	Activated partial thromboplastin time	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	37767						Continuous						
+bbj-a-13	yes	Creatine kinase	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	106080						Continuous						
+bbj-a-16	yes	Chloride	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	126402						Continuous						
+bbj-a-18	yes	E/A ratio	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	8600						Continuous						
+bbj-a-19	yes	Ejection fraction	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	19516						Continuous						
+bbj-a-21	yes	Fractional shortening	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	19580						Continuous						
+bbj-a-22	yes	Fibrinogen	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	18348						Continuous						
+bbj-a-28	yes	Interventricular septum thickness	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	19318						Continuous						
+bbj-a-29	yes	Potassium	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	132938						Continuous						
+bbj-a-30	yes	Lactate dehydrogenase	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	126319						Continuous						
+bbj-a-32	yes	Left ventricular internal dimension in diastole	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	19676						Continuous						
+bbj-a-33	yes	Left ventricular internal dimension in systole	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	19586						Continuous						
+bbj-a-34	yes	Left ventricular mass	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	19076						Continuous						
+bbj-a-35	yes	Left ventricular mass index	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	17837						Continuous						
+bbj-a-42	yes	Non-albumin protein	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	98538						Continuous						
+bbj-a-43	yes	Sodium	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	127304						Continuous						
+bbj-a-45	yes	Phosphorus	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	42793						Continuous						
+bbj-a-47	yes	Prothrombin time	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	58110						Continuous						
+bbj-a-48	yes	Posterior wall thickness	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	19373						Continuous						
+bbj-a-51	yes	Relative wall thickness	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	19311						Continuous						
+bbj-a-59	yes	Zinc sulfate turbidity test	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	12303						Continuous						
+bbj-a-60	yes	Estimated glomerular filtration rate	Kanai M	2018	29403010		Biobank Japan	East Asian	Males and Females	143658						Continuous						
+bbj-a-62	yes	Age at menarche	Horikoshi M	2018	29773799		Biobank Japan	East Asian	Females	67029						Continuous						
+bbj-a-63	yes	Age at menopause	Horikoshi M	2018	29773799		Biobank Japan	East Asian	Females	43861						Continuous						
+bbj-a-71	yes	Atrial Fibrillation	Low SK	2017	28416822		Biobank Japan	East Asian	Males and Females	36792	8180	28612				Binary						
+bbj-a-75	yes	Open-angle glaucoma	Shiga Y	2018	29452408		Biobank Japan	East Asian	Males and Females	22795	3980	18815				Binary						
+bbj-a-78	yes	Smoking initiation (ever vs never)	Matoba N	2019	31089300		Biobank Japan	East Asian	Males and Females	165436	83810	81626				Binary						
+bbj-a-79	yes	Smoking initiation (ever vs never, males)	Matoba N	2019	31089300		Biobank Japan	East Asian	Males	89638	67733	21905				Binary						
+bbj-a-80	yes	Smoking initiation (ever vs never, females)	Matoba N	2019	31089300		Biobank Japan	East Asian	Females	75798	16077	59721				Binary						
+bbj-a-81	yes	Smoking cessation (former vs current)	Matoba N	2019	31089300		Biobank Japan	East Asian	Males and Females	76047	43163	32884				Binary						
+bbj-a-82	yes	Smoking cessation (former vs current, males)	Matoba N	2019	31089300		Biobank Japan	East Asian	Males	61696	36787	24909				Binary						
+bbj-a-83	yes	Smoking cessation (former vs current, females)	Matoba N	2019	31089300		Biobank Japan	East Asian	Females	14351	6376	7975				Binary						
+bbj-a-86	yes	Arrhythmia	Ishigaki K	2020	32514122		Biobank Japan	East Asian	Males and Females	212453	17861	194592				Binary						
+bbj-a-92	yes	Biliary tract cancer	Ishigaki K	2020	32514122		Biobank Japan	East Asian	Males and Females	196084	339	195745				Binary						
+bbj-a-111	yes	Drug eruption	Ishigaki K	2020	32514122		Biobank Japan	East Asian	Males and Females	210081	430	209651				Binary						
+bbj-a-125	yes	Hematological malignancy	Ishigaki K	2020	32514122		Biobank Japan	East Asian	Males and Females	212453	1236	211217				Binary						
+bbj-a-159	yes	Coronary artery disease	Ishigaki K	2020	32514122		Biobank Japan	East Asian	Males and Females	212453	29319	183134				Binary		EFO:0001645				
+ieu-a-11	yes	Crohn's disease	Liu	2015	26192919		IIBDGC	East Asian	Males and females	5409	1690	3719				Disease	Autoimmune / inflammatory					
+ieu-a-293	yes	Inflammatory bowel disease	Liu	2015	26192919		IIBDGC	East Asian	Males and females	6543	2824	3719				Disease	Autoimmune / inflammatory					
+ieu-a-831	yes	Rheumatoid arthritis	Okada Y	2014	24390342			East Asian	Males and females	22515	4873	17642				Disease	Autoimmune / inflammatory					Effect allele frequencies are missing; forward strand build 37
+ieu-a-969	yes	Ulcerative colitis	Liu	2015	26192919		IIBDGC	East Asian	Males and females	4853	1134	3719				Disease	Autoimmune / inflammatory					
+ieu-a-983	yes	Hirschsprung's disease	Tang	2010	20361209			East Asian	Males and females	788	173	615				Disease	Paediatric disease					
+ieu-a-1015	yes	C-reactive protein	Okada Y	2016	21196492		BioBank Japan Project	Japanese	Males and females	10112						Risk factor	Immune system					
+ieu-a-1021	yes	Percent emphysema	Manichaikul A	2014	24383474		MESA	Chinese	Males and females	702				0.697		Risk factor	Lung disease					
+ieu-a-1284	yes	Estimated glomerular filtration rate (eGFR)	Kanai	2018	29403010		Biobank Japan Project	East Asian	Males and females	143658						Risk factor	Lung					
+ieu-b-70	yes	Breast cancer		2020	32514122			East Asian	Females	95283	5552	89731				Disease	Cancer	MONDO:0007254				
+ieu-b-71	yes	Breast cancer		2020	32514122			East Asian	Females							Disease	Cancer	MONDO:0007254				
+ieu-b-5070	yes	Schizophrenia	Lam et al.	2019	31740837			East Asian	Males and Females	58140	22778	35362	log odds			Disease	Psychiatric / neurological					
+ieu-b-5071	yes	Cigarettes per day	Kanai M	2021		10.1101/2021.09.03.21262975	Biobank Japan	East Asian	Males and Females	74893			Cigarettes per day			Risk factor		EFO:0006525				
+ieu-b-5101	yes	Schizophrenia	Trubetskoy V	2022	35396580		PGC	East Asian	Males and Females	30761	14004	16757	logOR			Disease		MONDO:0005090				

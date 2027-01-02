@@ -984,3 +984,34 @@ confirmation. So:
 **What a review must show.** That every change between the two engines leaves the kept steps'
 output as it would be: by reading the difference between them, and by measuring, on the
 Increment's own sources, whatever that reading cannot settle.
+
+## Amendment, 2 January 2027: a reviewed comparison may move the resolver's variant list
+
+**Accepted** by the owner, Gibran Hemani (`explodecomputer`), on 2 January 2027
+([#647](https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8303053684)),
+with the first review that uses it: OGS-00032's.
+
+**Why.** OGS-00032 and OGS-00033 were resolved on 5 November 2026 by opengwasdb 0.3.3, against the
+gnomAD variant lists of that time. Those lists carry no format marker, and order an indel's alleles
+otherwise than the lists regenerated on 17 November 2026. The engine now refuses a list without the
+marker before it reads a row. So the settings cannot match exactly, as the 27 December amendment
+requires, and neither Store could take an Increment under its own id.
+
+**The rule.** A review in `docs/data/reviewed-resolvers.json` that names exactly two builds, the
+Store's and the new one, may also carry `variant_reference`: `from` and `to`, each a path and a
+sha256.
+
+- **The Store's receipt must prove `from`.** Its receipts predate `resolver_variant_reference_sha256`,
+  but the settings digest they stored binds that checksum. The receipt must read back with `from`'s.
+- **The Increment's receipts must name `to`**, by path and content, and one build: one Increment is
+  resolved by one build against one list, whichever Source Collection a receipt is for.
+- **The review names its builds in order**, the Store's first, and holds that way only. A review that
+  doesn't state the lists never lets one move, and two Stores of one build may have a review each,
+  told apart by their lists.
+- **A shared Hybrid's policy names the list too.** So a Store is declared shared with the new list, as
+  OGS-00032 is. One already declared under an old list is not covered, and there is none.
+- **Nothing else moves.** Every other setting, file and admission rule is compared as before, and the
+  Increment records the review's checksum, which covers the two lists.
+
+The list decides no admission. The resolver counts a source's rows on and off it, and the build has its
+own axis. The review must show that by measurement: the Store's own Analyses, resolved under both.

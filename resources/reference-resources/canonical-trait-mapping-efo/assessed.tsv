@@ -2019,3 +2019,18 @@ urate	review	EFO:0004531	urate measurement	0.570000	efo/v3.94.0	jev:jev-1.13.0	o
 years of schooling	review	EFO:0004784	self reported educational attainment	0.640000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
 zinc	review	OBA:2050076	serum zinc amount	0.490000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
 internalizing problems	review	EFO:0020971	internalizing disorder	0.850000	efo/v3.94.0	jev:jev-1.13.0	opengwas-ieu-ab-de42b1564ea0-e056f44a	2027-01-01
+activated partial thromboplastin time	review	EFO:0008390	prothrombin time measurement	0.610000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+arrhythmia	review	HP:0011675	Arrhythmia	0.540000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+chloride	review	OBA:1000959	chloride level	0.700000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+drug eruption	review	EFO:0011048	dermatological toxicity	0.210000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+estimated glomerular filtration rate	review	OBA:0003747	glomerular filtration rate	0.770000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+hematological malignancy	review	MONDO:0044881	hematopoietic and lymphoid cell neoplasm	0.510000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+left ventricular internal dimension in diastole	review	EFO:0008205	left ventricular structural measurement	0.750000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+left ventricular internal dimension in systole	review	EFO:0008205	left ventricular structural measurement	0.690000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+non-albumin protein	review	OBA:2050071	serum protein amount	0.620000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+phosphorus	review	EFO:0004861	phosphorus measurement	0.490000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+relative wall thickness	review	EFO:0008205	left ventricular structural measurement	0.480000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+smoking cessation (former vs current, females)	review	EFO:0004319	smoking cessation	0.820000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+smoking cessation (former vs current, males)	review	EFO:0004319	smoking cessation	0.740000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+sodium	review	EFO:0009282	sodium measurement	0.640000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01
+zinc sulfate turbidity test	review	EFO:0020940	platelet function test	0.780000	efo/v3.94.0	jev:jev-1.13.0	opengwas-legacy-eas-787d497ed0fd-165ea831	2027-01-01

@@ -32,9 +32,13 @@ post:
   ld_stores:
     EAS: /data/opengwasdb/ld-stores/OGL-00004/hgdp1kgp-v2-EAS-k10.store
     EUR: /data/opengwasdb/ld-stores/OGL-00006/panukb-EUR-X-k15-cpra.store
+  # Y and MT as the published Clumps record them, for EAS and EUR (#647: the splice refuses
+  # a map that names fewer ancestries than the source's Clumps).
   ld_stores_y:
+    EAS: /data/opengwasdb/ld-stores/OGL-00004/hgdp1kgp-v2-EAS-k10.store
     EUR: /data/opengwasdb/ld-stores/OGL-00001/hgdp1kgp-v2-EUR-k10.store
   ld_stores_mt:
+    EAS: /data/opengwasdb/ld-stores/OGL-00004/hgdp1kgp-v2-EAS-k10.store
     EUR: /data/opengwasdb/ld-stores/OGL-00001/hgdp1kgp-v2-EUR-k10.store
   unassigned_ancestry: EUR
 indexed_subsets:

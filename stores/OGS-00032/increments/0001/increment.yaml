@@ -1,0 +1,216 @@
+increment: 1
+store_id: OGS-00032
+status: candidate
+reason: Add 277 East Asian studies, Biobank Japan among them (#647), and store 24 Z-score studies per
+  SD (#643)
+created_at: '2027-01-02T08:50:36Z'
+generator:
+  version: sha256:de3aceb891c087b0acb1ededb45163c21952a11f33e721861aecc6e74d258614
+  commands:
+  - python3 -m manifest_generation.generate_candidate OGS-00032 --config resources/generators/gwas-catalog-eas-hybrid/release-eas-hybrid-full.yaml
+    --collection-config resources/generators/opengwas-legacy-eas-hybrid/release-legacy-eas-hybrid.yaml
+    --increment --selection /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/roster.tsv --replacements
+    /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/tables/replacements.tsv --erratum-issue
+    643 --erratum-text-file /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/erratum.txt --reason
+    'Add 277 East Asian studies, Biobank Japan among them (#647), and store 24 Z-score studies per SD
+    (#643)' --registry-root stores --work-root /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/official
+    --cores 24 --stage all
+  - opengwasdb resolve-analyses /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/official/OGS-00032/increment/sources/gwas-catalog-ssf/resolver/analyses.tsv
+    /data/opengwasdb/work/resolution/gwas-catalog-ssf/checkpoint/cb035b3d5e01cafdbc7b97338703354fdac3a1fb52c566efb18473c84770e99b
+    --ancestry-reference /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz --ancestry-groups
+    /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv --reference-build GRCh38 --variant-reference
+    /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EAS-variants.txt.gz --default-source-reader-capability
+    opengwasdb.gwas-ssf --maf-floor 0.01 --tau 0.5 --delta 0.2 --n-min 5000 --residual-max 0.06 --n-workers
+    19 --resume
+  - opengwasdb resolve-analyses /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/official/OGS-00032/increment/sources/opengwas-legacy-eas/resolver/analyses.tsv
+    /data/opengwasdb/work/resolution/opengwas-legacy-eas/checkpoint/cb035b3d5e01cafdbc7b97338703354fdac3a1fb52c566efb18473c84770e99b
+    --ancestry-reference /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz --ancestry-groups
+    /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv --reference-build GRCh38 --variant-reference
+    /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EAS-variants.txt.gz --default-source-reader-capability
+    opengwasdb.gwas-ssf --maf-floor 0.01 --tau 0.5 --delta 0.2 --n-min 5000 --residual-max 0.06 --n-workers
+    4 --resume
+source_snapshot:
+  shared_policy_digest: b56080049a6ad1a503655e979f0aa41bac09e90fda14bf338d05a72bd4fe3767
+  sources:
+  - source_collection_id: gwas-catalog-ssf
+    inventory_snapshot_id: gwas-catalog-ssf-eas-hybrid-2027-01-01
+    inventory_tsv_sha256: cefe26f020e842c5f0e47d6fc5efe8f11dee8af87fc636de5eee65eed4ff9715
+    preflight_report: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/d66f54e1d14580ee549daa2c73dde6876775a78a2c8516b0b3cb44af8787a77a.json
+    resolver_receipt: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/e1432acd1eb4b992c2e1a5072137de6dd66ac5d33aaa86052c059f64b5e5f1a6.json
+    resolver_receipt_sha256: e1432acd1eb4b992c2e1a5072137de6dd66ac5d33aaa86052c059f64b5e5f1a6
+    resolver:
+      argv:
+      - opengwasdb
+      - resolve-analyses
+      - /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/official/OGS-00032/increment/sources/gwas-catalog-ssf/resolver/analyses.tsv
+      - /data/opengwasdb/work/resolution/gwas-catalog-ssf/checkpoint/cb035b3d5e01cafdbc7b97338703354fdac3a1fb52c566efb18473c84770e99b
+      - --ancestry-reference
+      - /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+      - --ancestry-groups
+      - /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+      - --reference-build
+      - GRCh38
+      - --variant-reference
+      - /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EAS-variants.txt.gz
+      - --default-source-reader-capability
+      - opengwasdb.gwas-ssf
+      - --maf-floor
+      - '0.01'
+      - --tau
+      - '0.5'
+      - --delta
+      - '0.2'
+      - --n-min
+      - '5000'
+      - --residual-max
+      - '0.06'
+      - --n-workers
+      - '19'
+      - --resume
+      settings_digest: cdd990177c81e7a0e21bc3accf4ec2d5bafb8fdb491793c46d59aa26bfbda896
+      settings_formula: 2
+    collection_policy_digest: 31e08b19444120dde6faf18ecdad8271bcca8aa32d33abe8cae1db0ce3bce27b
+    redistribution:
+      terms: 'NHGRI-EBI GWAS Catalog summary statistics: CC0 1.0 unless the study page or a readme.txt
+        beside the file states otherwise (GWAS Catalog About, FAQ A6 and H7, https://www.ebi.ac.uk/gwas/docs/faq#faqH7CC0License);
+        files submitted before March 2021 are under the EMBL-EBI Terms of Use, which place no restriction
+        on redistribution beyond the data owner''s (Terms of Use, Data 3). Per-study licence fields not
+        read. The owner ruled these terms permitted on 27 December 2026.'
+      url: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8131260403
+      read_on: '2026-12-27'
+      status: permitted
+    rows: 250
+  - source_collection_id: opengwas-legacy-eas
+    inventory_snapshot_id: opengwas-legacy-eas-7a1ea9637958
+    inventory_tsv_sha256: 9f79920adaef0d0f498fa0f375a27f9417a50c3fd9faa5c30d769f8fa0c5c512
+    preflight_report: /data/opengwasdb/work/resolution/opengwas-legacy-eas/evidence/650b4369c8673dd1f6ec103d5b03679ed7e20611eec15a13697364facdb4780d.json
+    resolver_receipt: /data/opengwasdb/work/resolution/opengwas-legacy-eas/evidence/7eeccea16e1692f3aed840cbbdf160dca47eb34b579e3a69cbb520cce6181b15.json
+    resolver_receipt_sha256: 7eeccea16e1692f3aed840cbbdf160dca47eb34b579e3a69cbb520cce6181b15
+    resolver:
+      argv:
+      - opengwasdb
+      - resolve-analyses
+      - /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/official/OGS-00032/increment/sources/opengwas-legacy-eas/resolver/analyses.tsv
+      - /data/opengwasdb/work/resolution/opengwas-legacy-eas/checkpoint/cb035b3d5e01cafdbc7b97338703354fdac3a1fb52c566efb18473c84770e99b
+      - --ancestry-reference
+      - /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+      - --ancestry-groups
+      - /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+      - --reference-build
+      - GRCh38
+      - --variant-reference
+      - /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EAS-variants.txt.gz
+      - --default-source-reader-capability
+      - opengwasdb.gwas-ssf
+      - --maf-floor
+      - '0.01'
+      - --tau
+      - '0.5'
+      - --delta
+      - '0.2'
+      - --n-min
+      - '5000'
+      - --residual-max
+      - '0.06'
+      - --n-workers
+      - '4'
+      - --resume
+      settings_digest: cdd990177c81e7a0e21bc3accf4ec2d5bafb8fdb491793c46d59aa26bfbda896
+      settings_formula: 2
+    collection_policy_digest: 3f5a5527ed8e5eaf9a076e90c9b9553c59a7c72126c7d0629022712cb2b57a06
+    redistribution:
+      terms: 'Owner''s decision of 27 December 2026: the legacy OpenGWAS studies may be redistributed,
+        all of them, recorded as permitted under ADR 0046 §6.'
+      url: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8130376157
+      read_on: '2026-12-27'
+      status: permitted
+    rows: 51
+selection:
+  path: /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/roster.tsv
+  sha256: 02e3c89f883ce1885ea8fdd4fc94ea4d33c99baf126558fee4699aac9200e9d1
+  n: 301
+resolver:
+  opengwasdb_version: 0.59.3
+  opengwasdb_git_hash: 5bdad0e62eee4faed9faa8edff4029f6c556a4d3
+  build_review:
+    recorded: '2027-01-02'
+    sha256: 835628b23cfbcbe13583de9bea0266283132565144b560d6ba4241c80eae6c8c
+    from:
+      opengwasdb_version: 0.3.3
+      opengwasdb_resolver_sha256: 4feda5a2a7c54042e4a4317f0adee1a342a9b342bca92954018ea8c5d54f7b24
+    to:
+      opengwasdb_version: 0.59.3
+      opengwasdb_resolver_sha256: 0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae
+require_added: []
+drops: []
+replacements:
+- fault: 'rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated
+    from Z-scores'
+  issue: https://github.com/opengwas/opengwasdb-stores/issues/643
+  repaired:
+  - checksum
+  - original_effect_scale
+  - original_sd
+  - original_sd_method
+  analysis_ids:
+  - GCST90278651
+  - GCST90278652
+  - GCST90278653
+  - GCST90278654
+  - GCST90278655
+  - GCST90278656
+  - GCST90278657
+  - GCST90278658
+  - GCST90278659
+  - GCST90278660
+  - GCST90278661
+  - GCST90278662
+  - GCST90278663
+  - GCST90278664
+  - GCST90278665
+  - GCST90278666
+  - GCST90278667
+  - GCST90278668
+  - GCST90278669
+  - GCST90278670
+  - GCST90278671
+  - GCST90278672
+  - GCST90278673
+  - GCST90278674
+erratum:
+  issue: '643'
+  text: 'Release Erratum: OGS-00032, 24 blood and serum studies put on a per-SD scale, and 277 studies
+    added (#643, #647)
+
+
+    What was wrong
+
+    The source files of 24 published studies hold Z-scores in their effect column, each beside a standard
+    error of 1. The Store served them as effects, so their beta and SE were not on the scale they were
+    labelled with.
+
+
+    What changed
+
+    Each was rebuilt under its own identifier from a copy of its file where beta and SE are converted
+    from the Z-score, the allele frequency and the sample size. Their effects are now per SD, estimated
+    from Z-scores. For every source association both releases hold, its Z-score and P value are as before,
+    but for rounding; a few rows differ in coverage, and imputed values are recomputed. If you used beta
+    or SE for any of these studies from an earlier release, fetch them again.
+
+
+    GCST90278651, GCST90278652, GCST90278653, GCST90278654, GCST90278655, GCST90278656, GCST90278657,
+    GCST90278658, GCST90278659, GCST90278660, GCST90278661, GCST90278662, GCST90278663, GCST90278664,
+    GCST90278665, GCST90278666, GCST90278667, GCST90278668, GCST90278669, GCST90278670, GCST90278671,
+    GCST90278672, GCST90278673, GCST90278674 are now per SD, estimated from Z-scores.
+
+
+    What was added
+
+    277 East Asian studies: 220 from Sakaue 2021, 6 other GWAS Catalog studies, 40 from Biobank Japan
+    through legacy OpenGWAS, and 11 more legacy studies. The case and control counts of GCST91000483 and
+    GCST91000485 are estimates from their standard errors, because the paper gives none. The other 345
+    published studies keep their values.'
+acceptance: null
+accepted_warnings: []
+published: null
