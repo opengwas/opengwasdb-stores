@@ -1,6 +1,6 @@
 snapshot_id: gwas-catalog-ssf-sun-2018-2027-01-02
 source_collection_id: gwas-catalog-ssf
-frozen_at: '2027-01-02T10:58:55Z'
+frozen_at: '2027-01-02T12:47:07Z'
 frozen_by: manifest_generation.freeze
 selection:
   where:
@@ -9,40 +9,40 @@ rows: 3283
 readiness_counts:
   ok: 3283
 ready_rows: 3283
-ready_bytes: 18435353713
+ready_bytes: 18435164053
 study_design_counts:
   quantitative: 3283
 ready_study_design_counts:
   quantitative: 3283
 duplicate_content_groups: []
-inventory_tsv_sha256: a9f2aafbc895f3f13413175348ed3fb01dcdebed26e7b90c5f20bc6f0ea3cc28
+inventory_tsv_sha256: b1d329eba84fa8981c44c6dd85e3e5f99f699c5645550cf5ae7e29718aae9f84
 source_metadata_table:
   frozen:
     path: gwas-catalog-ssf-sun-2018-2027-01-02.source-metadata.tsv
-    sha256: 1f7753c5ffbc51e7f028269eb4dc8aec03436588e9511c139724375959a2f4de
-    bytes: 1034949
+    sha256: 36adfb73b7e1806a37eacdc81fbb6940204cd04ffc2c434d03b91aa18292e228
+    bytes: 1034899
     rows: 3283
   original:
-    path: resources/generators/gwas-catalog-ragged/connectors/sun-2018.source-metadata.tsv
-    sha256: 1f7753c5ffbc51e7f028269eb4dc8aec03436588e9511c139724375959a2f4de
-    bytes: 1034949
+    path: resources/generators/gwas-catalog-ragged/connectors/sun-2018-full.source-metadata.tsv
+    sha256: 36adfb73b7e1806a37eacdc81fbb6940204cd04ffc2c434d03b91aa18292e228
+    bytes: 1034899
     rows: 3283
 acquisition_manifest:
   frozen:
     path: gwas-catalog-ssf-sun-2018-2027-01-02.acquisition-manifest.tsv
-    sha256: f3dba1208bd0f52855781810d7d93cfef74128e620bac066f790077421ffbe34
-    bytes: 7082860
+    sha256: 190ae08cabf5cffea66004e89c63ab5f0e8a3963125d01dafd62c4178c1d5cbc
+    bytes: 7082798
     rows: 3283
   original:
     path: resources/generators/gwas-catalog-ragged/connectors/sun-2018.acquisition-manifest.tsv
-    sha256: f3dba1208bd0f52855781810d7d93cfef74128e620bac066f790077421ffbe34
-    bytes: 7082860
+    sha256: 190ae08cabf5cffea66004e89c63ab5f0e8a3963125d01dafd62c4178c1d5cbc
+    bytes: 7082798
     rows: 3283
     readiness_counts:
       ok: 3283
     pass_lineage:
       path: resources/generators/gwas-catalog-ragged/connectors/sun-2018.acquisition-manifest.meta.yaml
-      sha256: 2666e687ddcb4509107bfd585a93127771a2f8651b1d8a4a2f30e1dc9e509992
+      sha256: b2ac48a681ed7afe62c3f06ea9ae01c0d94793ee62e788c92ebf9f84c616b6fc
   unselected_entries: 0
 lineage:
 - analysis_id: GCST005806
@@ -64561,10 +64561,6 @@ lineage:
     suggestive_lead_min_distance_bp: 100000
     suggestive_min_maf: 0.01
     suggestive_p: 1.0e-05
-    target:
-      chromosome: '9'
-      end: 115118257
-      start: 115019575
     trans_flank_bp: 1000000
     untargeted_keep_signals: true
   lift:

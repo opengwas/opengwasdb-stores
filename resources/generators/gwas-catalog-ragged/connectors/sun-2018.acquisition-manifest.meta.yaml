@@ -1,7 +1,7 @@
-acquisition_manifest: /home/gh13047/repo/opengwasdb-stores/.claude/worktrees/bridge-cse_01D19P7MK6WLQzxoNqfs2XAX/resources/generators/gwas-catalog-ragged/connectors/sun-2018.acquisition-manifest.tsv
+acquisition_manifest: resources/generators/gwas-catalog-ragged/connectors/sun-2018.acquisition-manifest.tsv
 written_by: manifest_generation.region_filtered_acquisition
 originals:
-  path: /home/gh13047/repo/opengwasdb-stores/.claude/worktrees/bridge-cse_01D19P7MK6WLQzxoNqfs2XAX/resources/generators/gwas-catalog-ragged/connectors/sun-2018.lifted.acquisition-manifest.tsv
+  path: resources/generators/gwas-catalog-ragged/connectors/sun-2018.lifted.acquisition-manifest.tsv
   sha256: a81178a17d4a41743026beda044ddc3771ba016572b4dd0c753371bab33e8669
 filter_tool: manifest_generation.region_filter sha256:7c31e09f62d4c99af4f9e40f52506623a17cd97dc97c7794a9831d9fd11e68f1
 region_policy:
@@ -20,8 +20,8 @@ region_policy:
   untargeted_keep_signals: true
 evidence:
   filter_summary:
-    path: /home/gh13047/repo/opengwasdb-stores/.claude/worktrees/bridge-cse_01D19P7MK6WLQzxoNqfs2XAX/resources/generators/gwas-catalog-ragged/connectors/sun-2018.acquisition-manifest.filter-summary.tsv
-    sha256: 2add00366d07ac094f1698935028dff5c1391d91417210d2b431706905b466aa
+    path: resources/generators/gwas-catalog-ragged/connectors/sun-2018.acquisition-manifest.filter-summary.tsv
+    sha256: 5306e7f11ca5f2976f5a30c43c209f386079db8fdb398bef9b7a70a7b87393f7
   sparse_regions:
-    path: /home/gh13047/repo/opengwasdb-stores/.claude/worktrees/bridge-cse_01D19P7MK6WLQzxoNqfs2XAX/resources/generators/gwas-catalog-ragged/connectors/sun-2018.acquisition-manifest.sparse-regions.tsv
-    sha256: 5f5e241200db545e61ed7745394b6fa3d5db30d15f165aaebc309f0d4bb55835
+    path: resources/generators/gwas-catalog-ragged/connectors/sun-2018.acquisition-manifest.sparse-regions.tsv
+    sha256: e13f291f543a5b0215e73d4bcc0686e4a63734657f96ae32446d5670033c4582

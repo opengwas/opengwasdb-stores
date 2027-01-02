@@ -27,7 +27,8 @@ releases; the GWAS Catalog's whole Source Metadata Table is read-only on
 
 | File | Written by |
 |---|---|
-| `sun-2018.source-metadata.tsv` | `python3 -m manifest_generation.providers.gwas_catalog.somascan_targets --source-metadata-table /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-10-20/gwas-catalog-ssf.source-metadata.tsv --analysis-targets resources/reference-resources/somascan/sun-2018-analysis-targets.tsv --somascan-targets resources/reference-resources/somascan/somascan-targets.tsv --out ...`: the 3,283 Sun Analyses with their target annotation |
+| `sun-2018-full.source-metadata.tsv` | `python3 -m manifest_generation.providers.gwas_catalog.somascan_targets --source-metadata-table /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-10-20/gwas-catalog-ssf.source-metadata.tsv --analysis-targets resources/reference-resources/somascan/sun-2018-analysis-targets.tsv --somascan-targets resources/reference-resources/somascan/somascan-targets.tsv --out ...`: the 3,283 Sun Analyses with their target annotation |
+| `sun-2018.source-metadata.tsv` | The same table as the pilot's frozen inventory read it on 21 October 2026, before the target of GCST90241737 (laminin) was set to unresolved. Only `release-sun-2018-pilot-10.yaml` names it |
 | `chen-2023-european.acquisition-manifest.tsv` | `python3 -m manifest_generation.providers.gwas_catalog.legacy_ragged_acquisition OGS-00006 --out ...` |
 | `sun-2018-pilot-10.acquisition-manifest.tsv`, with its `.sparse-regions.tsv`, `.filter-summary.tsv` and `.meta.yaml` | `python3 -m manifest_generation.region_filtered_acquisition`, below |
 | `sun-2018-pilot-10.originals.acquisition-manifest.tsv` | Sun's 10 originals in `/data/opengwasdb/raw/ebi-sun-pqtl-10/`, which it read and kept |

@@ -4574,7 +4574,8 @@ def build_candidate_tables(
 ) -> CandidateTables:
     """Render every bundle table/sidecar in manifest order, deterministically.
 
-    ``acquisition_evidence`` is carried as it is (:func:`acquisition_evidence`).
+    ``acquisition_evidence`` is carried as it is (:func:`acquisition_evidence`), less the
+    regions of the Analyses that are excluded.
     ``parent_columns``, an Increment's parent header, replaces the columns
     this release would choose (:func:`increment_analyses_columns`).
 
@@ -4668,8 +4669,21 @@ def build_candidate_tables(
         quality_checks_tsv=quality_checks_tsv,
         quality_checks=quality_check_summary,
         analysis_targets_tsv=_render_tsv(ANALYSIS_TARGETS_COLUMNS, targets) if targets else "",
-        acquisition_evidence=dict(acquisition_evidence or {}),
+        acquisition_evidence=_built_regions(acquisition_evidence or {}, outcomes),
     )
+
+
+def _built_regions(evidence: Mapping[str, str], outcomes: Iterable[AnalysisOutcome]) -> dict[str, str]:
+    """The evidence with the regions of the Analyses that are built: the engine refuses ``--regions``
+    that name one it is not given. The filter's counts keep a row for every Analysis.
+    """
+    name = ACQUISITION_EVIDENCE_SIDECARS["sparse_regions"]
+    carried = dict(evidence)
+    if name in carried:
+        excluded = {outcome.row.analysis_id for outcome in outcomes if not outcome.included}
+        head, *lines = carried[name].splitlines(True)
+        carried[name] = "".join([head, *(line for line in lines if line.split("\t", 1)[0] not in excluded)])
+    return carried
 
 
 def increment_analyses_columns(

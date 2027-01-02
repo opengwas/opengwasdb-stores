@@ -95648,7 +95648,6 @@ GCST90241736	GCST90241736__qc_panel__019	qc_panel	19	462991	58374958	GRCh38					
 GCST90241736	GCST90241736__qc_panel__020	qc_panel	20	80457	64155575	GRCh38					211	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90241736	GCST90241736__qc_panel__021	qc_panel	21	13293652	46465414	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90241736	GCST90241736__qc_panel__022	qc_panel	22	16367301	50524895	GRCh38					118	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
-GCST90241737	GCST90241737__cis__001	cis	9	114019575	116118257	GRCh38	ENSG00000041982	TNC			8637	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90241737	GCST90241737__sig_trans__001	significant_trans	1	181968925	184198040	GRCh38				5e-08	7878	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90241737	GCST90241737__sig_trans__002	significant_trans	20	61169344	63408917	GRCh38				5e-08	11296	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
 GCST90241737	GCST90241737__sig_trans__003	significant_trans	9	132266456	134279427	GRCh38				5e-08	9195	cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads

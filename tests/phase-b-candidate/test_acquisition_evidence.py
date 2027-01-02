@@ -337,6 +337,26 @@ class AcquisitionEvidenceTests(unittest.TestCase):
             ("sidecars/filter_summary.tsv", "sidecars/sparse_regions.tsv"),
         )
 
+    def test_an_excluded_analysis_keeps_its_counts_and_not_its_regions(self) -> None:
+        acquire_region_filtered(self.fixture)
+        config = load_candidate_configuration(self.fixture.config_path, REPO_ROOT)
+        row = _synthetic_inventory_row()
+        for included in (True, False):
+            outcome, = apply_release_policy(
+                [row], config, {row.analysis_id: _synthetic_analysis_metadata()},
+                {row.analysis_id: _synthetic_resolver_record()},
+            )
+            evidence = {"filter_summary.tsv": f"analysis_id\tstatus\n{row.analysis_id}\tok\n",
+                        "sparse_regions.tsv": f"analysis_id\tregion_id\n{row.analysis_id}\tr1\nother\tr2\n"}
+            carried = build_candidate_tables(
+                inventory_rows=[row], config=config,
+                outcomes=[replace(outcome, included=included, exclusion_reason="" if included else "orientation_failure")],
+                index_summary={}, acquisition_evidence=evidence,
+            ).acquisition_evidence
+            self.assertEqual(carried["filter_summary.tsv"], evidence["filter_summary.tsv"])
+            self.assertEqual(carried["sparse_regions.tsv"].count(row.analysis_id), int(included))
+            self.assertIn("other\tr2", carried["sparse_regions.tsv"])
+
     def test_a_release_whose_acquisition_recorded_none_carries_none(self) -> None:
         self.assertEqual(acquisition_evidence(self.config(), READY), {})
 

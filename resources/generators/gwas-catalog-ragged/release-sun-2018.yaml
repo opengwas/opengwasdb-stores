@@ -28,21 +28,32 @@ notes: >
   files do not say which allele is the reference and no common European variant settled it.
   sidecars/source_lifts.tsv counts the rows lost, by reason.
 
-  80 Analyses have no gene position, such as those of protein complexes, and keep their
-  signals only.
+  81 Analyses have no gene position, such as those of protein complexes, and keep only their
+  signals and the QC panel. 13 others measure several proteins but have one gene's position.
+  The files hold no variants on X or Y, so the 105 proteins encoded there have none near
+  their gene.
+
+  Eight assays are labelled as the GWAS Catalog names them, but SomaLogic has since assigned
+  them to another protein, whose gene's position is used here. To tenascin (TNC): those
+  labelled NPC2 (GCST90241092), POFUT2 (GCST90241251), PRELP (GCST90242391), FAM163A
+  (GCST90242451) and SFTPC (GCST90242557). EPYC (GCST90241097) is CXCL12, FURIN
+  (GCST90241212) is HSPA1A, and SEMG2 (GCST90242755) is DLK1. In six of the eight, the data
+  show an association at the new gene and none at the old; in NPC2 and FURIN, at neither.
+  Some ontology terms, which are the Catalog's, are marked obsolete.
 
   Effect direction was compared with independent studies of the same protein (OGS-00011),
   by z-scores near the protein's gene. 42 of the 45 Analyses with enough to compare agree.
   Three do not and are left out: CCL3 (GCST90240498), CCL7 (GCST90240501) and OLR1
   (GCST90242181). The other studies used another assay, which may be why. The remaining
-  3,238 had nothing to compare with; every file lists the same variants in the same way.
+  3,238 could not be compared, and their direction is recorded as unverified; every file
+  lists the same variants in the same way.
 
 source_collection:
   source_collection_id: gwas-catalog-ssf
   # Each study's licence, read from the Catalog (#647).
   licences: resources/annotations/licences/gwas-catalog-ssf.tsv
   connectors:
-    source_metadata_table: resources/generators/gwas-catalog-ragged/connectors/sun-2018.source-metadata.tsv
+    source_metadata_table: resources/generators/gwas-catalog-ragged/connectors/sun-2018-full.source-metadata.tsv
     acquisition_manifest: resources/generators/gwas-catalog-ragged/connectors/sun-2018.acquisition-manifest.tsv
   inventory:
     snapshot_id: gwas-catalog-ssf-sun-2018-2027-01-02
