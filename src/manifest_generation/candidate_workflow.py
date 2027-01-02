@@ -1718,7 +1718,9 @@ def analysis_panel_fill(
     (``panel_frequency.panel_fill``); the file itself is never opened. A repaired copy of a
     filled file has its record beside the original, so the marker follows the repair's
     lineage checksum by checksum: the copy is the row's sha256, its Acquisition Manifest
-    lineage names the original's, and the record must name that one (#643).
+    lineage names the original's, and the record must name that one (#643). A file lifted with
+    its study's others (``shared_variants``) took its frequencies in the lift, so its ``lift``
+    lineage names the panel.
     """
     if not row.data_file:
         return None
@@ -1729,6 +1731,8 @@ def analysis_panel_fill(
             fill = panel_frequency.panel_fill(Path(lineage.original_location), lineage.original_sha256)
     except panel_frequency.FrequencyError as exc:
         raise CandidateError(f"{row.analysis_id}: {exc}") from exc
+    if fill is None and lineage is not None and lineage.lift and lineage.lift.get(bundle_module.LIFT_PANEL_KEY):
+        return panel_frequency.PanelFill(eaf_source=REFERENCE_PANEL_EAF_SOURCE, fill_gaps=False)
     return fill
 
 

@@ -219,6 +219,9 @@ gwas-vcf = { features = ["python", "gwas-vcf"] }
 #     --cores 64
 #
 generate-candidate = { cmd = "python3 -m manifest_generation.generate_candidate" }
+# Lift a study's GRCh37 files that all list the same variants, working each variant out once:
+# `orient`, then gwas-vcf-to-ssf and panel-frequency (env gwas-vcf) on its table, then `apply`.
+shared-variants = { cmd = "python3 -m manifest_generation.shared_variants" }
 
 # The Analysis Catalog (#323, ADR 0039): rebuild the cross-Store listing of every
 # Analysis of every served Store Release from the registry's Release Bundles,

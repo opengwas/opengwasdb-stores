@@ -423,17 +423,26 @@ LIFT_KEYS: tuple[str, ...] = (
     "chain_sha256", "source_reference_sha256", "target_reference_sha256", "converter", "rows_read",
     "rows_lost", "lost_by_reason", "receipt_sha256",
 )
+#: And, only for a file whose conversion also gave it an LD panel's frequencies, which panel.
+#: ``analyses.tsv`` says so as ``eaf_source``, so the sidecar does not repeat it.
+LIFT_PANEL_KEY = "panel_frequency"
 _LIFT_SHA256_KEYS = ("chain_sha256", "source_reference_sha256", "target_reference_sha256", "receipt_sha256")
 
 
 def lift_errors(lift: Any) -> list[str]:
     """Why a lift record (:data:`LIFT_KEYS`) is not one: its keys, checksums and counts, which must add up."""
-    if not isinstance(lift, Mapping) or set(lift) != set(LIFT_KEYS):
-        return [f"a lift records exactly {', '.join(LIFT_KEYS)}"]
+    if not isinstance(lift, Mapping) or set(lift) - {LIFT_PANEL_KEY} != set(LIFT_KEYS):
+        return [f"a lift records exactly {', '.join(LIFT_KEYS)}, and {LIFT_PANEL_KEY} if it filled frequencies"]
     errors = [f"{key} {lift[key]!r} is not a lower-case sha256" for key in _LIFT_SHA256_KEYS
               if not (isinstance(lift[key], str) and re.fullmatch(r"[0-9a-f]{64}", lift[key]))]
     if not (isinstance(lift["converter"], str) and lift["converter"].strip()):
         errors.append("converter is blank")
+    if LIFT_PANEL_KEY in lift:
+        panel = lift[LIFT_PANEL_KEY]
+        if not (isinstance(panel, Mapping) and set(panel) == {"panel_id", "panel_sha256"}
+                and isinstance(panel["panel_id"], str) and panel["panel_id"].strip()
+                and isinstance(panel["panel_sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", panel["panel_sha256"])):
+            errors.append(f"{LIFT_PANEL_KEY} {panel!r} is not a panel_id and a panel_sha256")
     counts = (lift["rows_read"], lift["rows_lost"])
     lost = lift["lost_by_reason"]
     if not all(type(c) is int and c >= 0 for c in counts) or lift["rows_lost"] > lift["rows_read"]:
@@ -3137,6 +3146,7 @@ __all__ = [
     "SOURCE_LIFTS_COLUMNS",
     "SOURCE_LIFTS_SIDECAR",
     "LIFT_KEYS",
+    "LIFT_PANEL_KEY",
     "lift_errors",
     "lift_row",
     "source_lifts_errors",

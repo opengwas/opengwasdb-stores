@@ -377,7 +377,7 @@ REGION_POLICY_REQUIRED = (
     "suggestive_lead_min_distance_bp", "qc_panel_resource_id",
 )
 #: Only for ``cis_and_signals``, and required there.
-REGION_POLICY_OPTIONAL = ("cis_flank_bp", "suggestive_flank_bp", "suggestive_min_maf")
+REGION_POLICY_OPTIONAL = ("cis_flank_bp", "suggestive_flank_bp", "suggestive_min_maf", "untargeted_keep_signals")
 METHOD_TIER_KEYS = ("stored_effect_scale", "original_effect_scale", "original_sd_method",
                     "sample_size_kind")
 RELEASE_POLICY_OPTIONAL = (
@@ -1162,6 +1162,12 @@ def _region_policy(value: Any, where: str, declared) -> tuple[RegionPolicy, str]
         raise ReleaseConfigError(
             f"{where}.cis_flank_bp is only for cis_and_signals; this policy is {coverage}"
         )
+    untargeted = block.get("untargeted_keep_signals", False)
+    if type(untargeted) is not bool or (untargeted and coverage != "cis_and_signals"):
+        raise ReleaseConfigError(
+            f"{where}.untargeted_keep_signals must be true or false, and true only for cis_and_signals; "
+            f"it is {untargeted!r} for {coverage}"
+        )
     suggestive_flank_bp = suggestive_min_maf = None
     declared_range = [key for key in ("suggestive_flank_bp", "suggestive_min_maf") if block.get(key) is not None]
     if len(declared_range) == 1:
@@ -1187,5 +1193,6 @@ def _region_policy(value: Any, where: str, declared) -> tuple[RegionPolicy, str]
         cis_flank_bp=cis_flank_bp,
         suggestive_flank_bp=suggestive_flank_bp,
         suggestive_min_maf=suggestive_min_maf,
+        untargeted_keep_signals=untargeted,
     )
     return policy, declared(block["qc_panel_resource_id"], f"{where}.qc_panel_resource_id", QC_PANEL_KIND)

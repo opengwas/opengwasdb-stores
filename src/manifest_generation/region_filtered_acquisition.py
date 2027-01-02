@@ -171,6 +171,8 @@ def policy_record(policy: RegionPolicy, qc_panel: QcPanel, target: TargetSpan | 
         record["cis_flank_bp"] = policy.cis_flank_bp
         if target is not None:
             record["target"] = {"chromosome": target.chromosome, "start": target.start, "end": target.end}
+        if policy.untargeted_keep_signals:
+            record["untargeted_keep_signals"] = True
     return record
 
 
@@ -196,7 +198,7 @@ def acquire_region_filtered(
     builds = dict(source_genome_builds or {})
     out_dir, manifest_path = Path(out_dir), Path(manifest_path)
     ready = [entry for entry in originals.entries if entry.ready]
-    if policy.association_coverage == "cis_and_signals":
+    if policy.association_coverage == "cis_and_signals" and not policy.untargeted_keep_signals:
         untargeted = [entry.source_analysis_id for entry in ready if entry.source_analysis_id not in targets]
         if untargeted:
             raise RegionFilteredAcquisitionError(
@@ -694,7 +696,7 @@ def region_lineage_problems(
         recorded = entry.lineage.region_policy if entry.lineage is not None else None
         if recorded is None:
             difference = "no region-filtered lineage"
-        elif cis and analysis_id not in targets:
+        elif cis and analysis_id not in targets and not policy.untargeted_keep_signals:
             difference = "no target span in the frozen Source Metadata Table"
         else:
             expected = policy_record(policy, qc_panel, targets.get(analysis_id))

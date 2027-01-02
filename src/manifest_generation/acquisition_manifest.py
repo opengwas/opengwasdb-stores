@@ -95,7 +95,8 @@ OPTIONAL_LINEAGE_COLUMNS: tuple[str, ...] = (
 #: ``lift`` (ADR 0046 §3, #643): a GRCh38 file converted from a GRCh37 original records the lift,
 #: one canonical JSON object of ``ogstores.bundle.LIFT_KEYS``: the chain's and both reference
 #: sequences' checksums, the converter, the rows read and lost, by reason, and the conversion
-#: receipt's checksum. The original is the row's ``original_location`` and ``original_sha256``.
+#: receipt's checksum. ``panel_frequency`` is there too when the conversion also gave the file an LD
+#: panel's frequencies (``shared_variants``). The original is the row's ``original_location`` and ``original_sha256``.
 
 #: ``repair_parameters`` (#643): what a repaired copy was made with, one canonical JSON object
 #: bound to the copy by the row's ``sha256`` (``ogstores.bundle.REPAIR_PARAMETERS``).
@@ -365,6 +366,8 @@ def lifted_lineage(receipt: Path, *, acquired_sha256: str) -> dict[str, str]:
             "rows_read": record["rows_read"], "rows_lost": record["rows_lost"],
             "lost_by_reason": dict(record["lost_by_reason"]), "receipt_sha256": sha256_file(receipt),
         }
+        if "panel_frequency" in record:
+            lift["panel_frequency"] = record["panel_frequency"]
         original_location, original_sha256 = record["source_file"], record["source_sha256"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise AcquisitionManifestError(f"{receipt}: not a conversion receipt: {exc!r}") from exc
@@ -543,13 +546,16 @@ def _region_policy_problems(text: str) -> list[str]:
         if not whole(policy.get("cis_flank_bp")):
             problems.append(f"region_policy cis_flank_bp {policy.get('cis_flank_bp')!r} is not a whole number of bases")
         target = policy.get("target")
-        if not (
+        untargeted = policy.get("untargeted_keep_signals", False)
+        if untargeted not in (True, False):
+            problems.append(f"region_policy untargeted_keep_signals {untargeted!r} is not true or false")
+        if not (untargeted is True and "target" not in policy) and not (
             isinstance(target, dict)
             and isinstance(target.get("chromosome"), str) and target["chromosome"]
             and whole(target.get("start")) and whole(target.get("end"))
         ):
             problems.append(f"region_policy target {target!r} is not a chromosome, start and end")
-    elif "cis_flank_bp" in policy or "target" in policy:
+    elif {"cis_flank_bp", "target", "untargeted_keep_signals"} & set(policy):
         problems.append(f"region_policy cis_flank_bp and target belong to cis_and_signals, not {coverage!r}")
     return problems
 

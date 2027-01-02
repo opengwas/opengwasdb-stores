@@ -239,6 +239,22 @@ class RegionFilteredAcquisitionTest(unittest.TestCase):
             with self.assertRaisesRegex(AcquisitionManifestError, problem):
                 write_lifted_manifest(downloaded, self.tmp / "lifted", self.originals)
 
+    def test_an_analysis_with_no_target_keeps_its_signals_only_where_the_policy_says_so(self) -> None:
+        self.targets = {}
+        with self.assertRaisesRegex(RegionFilteredAcquisitionError, "have no target span"):
+            self.acquire()
+        self.assertTrue(self.original.is_file())
+        self.acquire(policy=replace(POLICY, untargeted_keep_signals=True))
+        entry = load_acquisition_manifest(self.manifest).entry("GCST1")
+        with gzip.open(entry.location, "rt", encoding="utf-8") as fh:
+            self.assertEqual([line.split("\t")[0] for line in fh.read().splitlines()[1:]], ["1"])  # the QC panel's
+        self.assertIs(entry.lineage.region_policy["untargeted_keep_signals"], True)
+        self.assertNotIn("target", entry.lineage.region_policy)
+        # Without the setting a record with no target is not a cis policy's.
+        self.manifest.write_text(self.manifest.read_text().replace(',"untargeted_keep_signals":true', ""))
+        with self.assertRaisesRegex(AcquisitionManifestError, "region_policy target None"):
+            load_acquisition_manifest(self.manifest)
+
     def test_a_manifest_with_no_lifted_file_has_no_lift_column(self) -> None:
         self.acquire()
         self.assertNotIn("lift", self.manifest.read_text().splitlines()[0].split("\t"))
