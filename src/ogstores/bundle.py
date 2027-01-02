@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import math
+import os
 import re
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -30,6 +31,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 
+from ogstores import besd_sources, record_files
 from ogstores.manifest import EXCLUDE_COLUMN, classify_exclusion
 from ogstores.paths import is_valid_store_id
 
@@ -1063,7 +1065,7 @@ def admitted_rows(bundle: Bundle) -> list[Mapping[str, str]]:
     one read of the manifest, not :func:`membership_ids` and a second pass.
     """
     from opengwasdb.model import analyses as opengwasdb_analyses
-    return partition_membership(opengwasdb_analyses.read_analyses(bundle.analyses_path))[0]
+    return partition_membership(record_files.read_with(opengwasdb_analyses.read_analyses, bundle.analyses_path))[0]
 
 
 def membership_ids(bundle: Bundle) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -1074,7 +1076,7 @@ def membership_ids(bundle: Bundle) -> tuple[tuple[str, ...], tuple[str, ...]]:
     what was actually built is a separate evidence channel.
     """
     from opengwasdb.model import analyses as opengwasdb_analyses
-    table = opengwasdb_analyses.read_analyses(bundle.analyses_path)
+    table = record_files.read_with(opengwasdb_analyses.read_analyses, bundle.analyses_path)
     admitted, excluded = partition_membership(table)
     admitted_ids = tuple((row.get("analysis_id") or "").strip() for row in admitted)
     excluded_ids = tuple((row.get("analysis_id") or "").strip() for row in excluded)
@@ -1097,7 +1099,7 @@ def summarise(bundle: Bundle) -> dict[str, str | int]:
     Inventory size, and is named separately from ``n_admitted`` for that reason.
     """
     from opengwasdb.model import analyses as opengwasdb_analyses
-    table = opengwasdb_analyses.read_analyses(bundle.analyses_path)
+    table = record_files.read_with(opengwasdb_analyses.read_analyses, bundle.analyses_path)
     admitted, excluded = partition_membership(table)
     summary: dict[str, str | int] = {
         "n_manifest": len(table.rows),
@@ -1133,7 +1135,7 @@ def manifest_summary(bundle: Bundle) -> dict[str, Any]:
     """
     from opengwasdb.model import analyses as opengwasdb_analyses
 
-    table = opengwasdb_analyses.read_analyses(bundle.analyses_path)
+    table = record_files.read_with(opengwasdb_analyses.read_analyses, bundle.analyses_path)
     built, excluded = partition_membership(table)
     sizes: list[Decimal] = []
     unparseable = 0
@@ -1299,7 +1301,7 @@ def load(store_id: str, registry_root: Path | str | None = None) -> Bundle:
         root=root,
         release=_read_yaml(root / "release.yaml") or {},
         build=_read_yaml(root / "build.yaml", loader=_BuildRecipeLoader) or {},
-        analyses_path=root / "analyses.tsv",
+        analyses_path=record_files.stored(root / "analyses.tsv"),
         validation=_read_yaml(root / "validation.yaml"),
         **_carried_file(root, SPARSE_REGIONS_SIDECAR),
         **_carried_file(root, NOT_IMPUTED_SIDECAR, "not_imputed"),
@@ -1691,15 +1693,10 @@ def _check_build(bundle: Bundle) -> list[str]:
     # 908797f made the BESD prefix a frozen bundle provenance fact. Validate
     # the value, but deliberately do not stat the external BESD artifacts.
     command = block.get("command") if isinstance(block, Mapping) else None
-    if command == "build-ragged-besd":
+    if command == besd_sources.BESD_COMMAND:
         release = bundle.release if isinstance(bundle.release, Mapping) else {}
-        snapshot = release.get("source_snapshot")
-        prefix = snapshot.get("besd_prefix") if isinstance(snapshot, Mapping) else None
-        if not isinstance(prefix, str) or not prefix.strip():
-            errors.append(
-                "release.yaml requires a non-empty string "
-                "'source_snapshot.besd_prefix' for build-ragged-besd"
-            )
+        options = block.get("options")
+        errors.extend(besd_sources.problems(release.get("source_snapshot"), options if isinstance(options, Mapping) else {}))
 
     return errors
 
@@ -2144,6 +2141,15 @@ def _check_analysis_ids(
     ] + repeated, []
 
 
+def _check_record_files(bundle: Bundle) -> list[str]:
+    """No table of the bundle is held both plain and zipped, whether or not anything reads it (ADR 0048)."""
+    return [
+        f"{packed.relative_to(bundle.root).as_posix()} is held beside its plain file; keep the right one"
+        for packed in sorted(bundle.root.rglob(f"*{record_files.ZIPPED_SUFFIX}"))
+        if os.path.lexists(record_files.plain(packed))
+    ]
+
+
 def _check_analyses(
     bundle: Bundle, analyses: Callable[[], opengwasdb_analyses.AnalysesTable]
 ) -> tuple[list[str], list[ToleratedGap]]:
@@ -2349,7 +2355,7 @@ def _carried_file(root: Path, relative: str, field: str = "sparse_regions") -> d
     rather than read as absence, so a bundle cannot lose its recorded regions
     silently (CONTRIBUTING, fail loudly rather than silently skipping).
     """
-    path = root / relative
+    path = record_files.stored(root / relative)
     kind = _entry_kind(path)
     found, defect = f"{field}_path", f"{field}_defect"
     if kind == "absent":
@@ -2374,7 +2380,7 @@ def _analyses_reader(bundle: Bundle) -> Callable[[], opengwasdb_analyses.Analyse
     def read() -> opengwasdb_analyses.AnalysesTable:
         from opengwasdb.model import analyses as opengwasdb_analyses
 
-        return opengwasdb_analyses.read_analyses(bundle.analyses_path)
+        return record_files.read_with(opengwasdb_analyses.read_analyses, bundle.analyses_path)
 
     return read
 
@@ -2385,7 +2391,7 @@ def read_sidecar_rows(path: Path) -> tuple[list[str], list[list[str]]]:
     The one strict TSV reader of the contract; `ogstores.increment` reads an
     increment's tables through it too (ADR 0045).
     """
-    with path.open(newline="", encoding="utf-8") as fh:
+    with record_files.open_text(path) as fh:
         return _sidecar_rows(list(csv.reader(fh, delimiter="\t", quoting=csv.QUOTE_NONE)))
 
 
@@ -2424,7 +2430,7 @@ def _quality_check_column_errors(header: Sequence[str]) -> list[str]:
 
 def _exclusion_reasons(bundle: Bundle) -> dict[str, str] | None:
     """``analysis_id -> reason`` from ``sidecars/exclusions.tsv``, or ``None`` if absent."""
-    path = bundle.root / EXCLUSIONS_SIDECAR
+    path = record_files.stored(bundle.root / EXCLUSIONS_SIDECAR)
     if not path.is_file() or path.is_symlink():
         return None
     header, body = read_sidecar_rows(path)
@@ -2471,7 +2477,7 @@ def source_repairs_errors(
 
 def _check_source_repairs(bundle: Bundle) -> list[str]:
     """Validate ``sidecars/source_repairs.tsv`` against ``analyses.tsv`` when the bundle carries one (#643)."""
-    path = bundle.root / SOURCE_REPAIRS_SIDECAR
+    path = record_files.stored(bundle.root / SOURCE_REPAIRS_SIDECAR)
     if not path.is_file():
         return []
     header, body = read_sidecar_rows(path)
@@ -2485,7 +2491,7 @@ def _check_source_repairs(bundle: Bundle) -> list[str]:
 
 def _check_source_lifts(bundle: Bundle) -> list[str]:
     """Validate ``sidecars/source_lifts.tsv`` against ``analyses.tsv`` when the bundle carries one (§3)."""
-    path = bundle.root / SOURCE_LIFTS_SIDECAR
+    path = record_files.stored(bundle.root / SOURCE_LIFTS_SIDECAR)
     if not path.is_file():
         return []
     header, body = read_sidecar_rows(path)
@@ -2505,7 +2511,7 @@ def _check_quality_checks(
     Analyses are excluded, and with ``sidecars/exclusions.tsv`` (when present)
     on why. Absent is valid.
     """
-    path = bundle.root / QUALITY_CHECKS_SIDECAR
+    path = record_files.stored(bundle.root / QUALITY_CHECKS_SIDECAR)
     kind = _entry_kind(path)
     if kind == "absent":
         return []
@@ -3026,7 +3032,7 @@ def _check_not_imputed(bundle: Bundle) -> list[str]:
         return [str(exc)]
     if named is None:
         return []
-    with bundle.analyses_path.open(newline="", encoding="utf-8") as handle:
+    with record_files.open_text(bundle.analyses_path) as handle:
         unbuilt = not_imputed_unbuilt(named, csv.DictReader(handle, delimiter="\t"))
     if unbuilt:
         return [
@@ -3084,6 +3090,7 @@ def check(
         ("Release Status transition", lambda: (_check_previous_status(bundle, previous_status), [])),
         ("Release Lineage", lambda: (_check_lineage(bundle, registry_root), [])),
         ("validation.yaml", lambda: (_check_validation(bundle), [])),
+        ("record files", lambda: (_check_record_files(bundle), [])),
         ("analyses.tsv", lambda: _check_analyses(bundle, analyses)),
         (QUALITY_CHECKS_SIDECAR, lambda: (_check_quality_checks(bundle, analyses), [])),
         (SPARSE_REGIONS_SIDECAR, lambda: (_check_sparse_regions(bundle), [])),

@@ -1603,6 +1603,15 @@ class TestReplacementsAndReadmissions(IncrementTestCase):
             row("N1"), {**repaired("A1"), "eaf_source": "reference_panel"}, repaired("X1")])
         self.assert_refused("the replacement of 'A1' changes eaf_source")
 
+    def test_a_replacement_may_state_the_p_value_test_a_blank_one_means_and_no_other(self) -> None:
+        for test, refused in (("wald_1df", False), ("joint_2df", True)):
+            with self.subTest(test=test):
+                shutil.rmtree(self.root / "increments", ignore_errors=True)
+                write_mixed_increment(self.root, superseded=False, columns=(*COLUMNS, "p_value_test"), rows=[
+                    row("N1"), {**repaired("A1"), "p_value_test": test}, repaired("X1")])
+                found = [error for error in self.errors() if "p_value_test" in error]
+                self.assertEqual(bool(found), refused, found)
+
     def licence_tables(self, licences: dict[str, str]) -> Path:
         """The GWAS Catalog's licence table, under the registry's repository, giving each study `licences`."""
         from ogstores import licences as licence_tables

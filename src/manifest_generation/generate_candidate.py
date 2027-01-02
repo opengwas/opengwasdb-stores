@@ -142,10 +142,10 @@ from manifest_generation.candidate_workflow import (
     parent_policy_differences,
     receipt_build,
     receipt_settings_difference,
+    resolver_variant_reference,
     release_checkpoint_digest,
     require_build_agreement,
     resolver_tool_identity,
-    EAF_SOURCE_COLUMN,
     collection_policy_digest,
     shared_policy_differences,
     shared_hybrid_declaration,
@@ -197,6 +197,8 @@ from manifest_generation.source_inventory import (
 from ogstores import bundle as bundle_module
 from ogstores import engine
 from ogstores import increment as increment_module
+from ogstores import record_files
+from ogstores.increment import FIRST_USE_ROW_COLUMNS
 from ogstores.paths import require_valid_store_id
 
 #: The module this entry point runs as, recorded in the bundle's command log.
@@ -350,6 +352,8 @@ class Pipeline:
         self.drops: tuple[dict, ...] = ()
         self.drop_sidecars: dict[str, str] = {}
         self.recorded_build: tuple[str, str | None] | None = None
+        #: Whether the Increment resolves against another variant list than the bundle did, as a review allows.
+        self.variant_lists: tuple[str | None, str | None] | None = None
 
     def _config_path(self) -> Path:
         path = self._config_file if self._config_file is not None else Path(self.args.config)
@@ -390,7 +394,7 @@ def stage_freeze(pipeline: Pipeline) -> dict:
 
 def stage_preflight(pipeline: Pipeline) -> dict:
     inventory_path = pipeline.inventory_path
-    if not inventory_path.is_file():
+    if not record_files.stored(inventory_path).is_file():
         raise InventoryError(
             f"frozen source inventory not found: {inventory_path}; run the freeze stage first"
         )
@@ -535,7 +539,7 @@ def published_sources(store_id: str, registry_root: Path) -> dict[str, tuple[str
     b = bundle_module.load(store_id, registry_root=registry_root)
     if b.status not in PUBLISHED_RELEASE_STATUSES:
         return {}
-    with b.analyses_path.open(newline="", encoding="utf-8") as handle:
+    with record_files.open_text(b.analyses_path) as handle:
         rows: dict[str, dict[str, str]] = {
             row["analysis_id"]: row for row in csv.DictReader(handle, delimiter="\t")
         }
@@ -631,6 +635,14 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
                 f"{pipeline.config.base.source_collection_id!r}, and the bundle's rows were resolved for {own!r}; "
                 "a Store that is not a shared Hybrid takes rows only from its own collection (ADR 0046 §1)"
             )
+    try:
+        current = resolver_tool_identity(pipeline.config)
+        if receipt_build(bundle_receipt) != current:
+            pipeline.variant_lists = agreement.variant_lists(bundle_receipt, resolver_variant_reference(pipeline.config))
+        if pipeline.variant_lists:
+            bundle_receipt = agreement.under_reviewed_reference(bundle_receipt, current, pipeline.variant_lists)
+    except agreement.AgreementError as exc:
+        raise CandidateError(f"{pipeline.store_id}: the bundle's resolver receipt {exc}") from exc
     difference = receipt_settings_difference(bundle_receipt, pipeline.config)
     if difference is not None:
         raise CandidateError(
@@ -661,7 +673,7 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
     recorded_build = pipeline.recorded_build = receipt_build(bundle_receipt)
     if recorded_build is not None:
         pipeline.build_review = require_build_agreement(
-            recorded_build, resolver_tool_identity(pipeline.config), what=f"{pipeline.store_id}'s bundle"
+            recorded_build, current, what=f"{pipeline.store_id}'s bundle", lists=pipeline.variant_lists
         )
 
 
@@ -785,7 +797,7 @@ def increment_declarations(pipeline: Pipeline, key: str) -> tuple[dict, ...]:
 def parent_analyses_columns(pipeline: Pipeline) -> tuple[str, ...]:
     """The header of the parent bundle's ``analyses.tsv``, which an Increment's must equal (ADR 0045 §2, #618)."""
     b = bundle_module.load(pipeline.store_id, registry_root=pipeline.registry_root)
-    with b.analyses_path.open(encoding="utf-8") as handle:
+    with record_files.open_text(b.analyses_path) as handle:
         return tuple(handle.readline().rstrip("\r\n").split("\t"))
 
 
@@ -1085,7 +1097,7 @@ def render_candidate(
     pipeline: Pipeline, manifest: list, index: dict, tables: CandidateTables, trait_ontology_run: object,
 ) -> tuple[CandidateBundle | IncrementCandidate, CandidateTables]:
     """The candidate bundle, or Increment Bundle, from the rendered tables; written into the Work Root."""
-    inventory_sha256 = sha256_file(pipeline.inventory_path)
+    inventory_sha256 = record_files.sha256(pipeline.inventory_path)
     created_at = pipeline.args.created_at or now_utc()
     generator_version = "sha256:" + sha256_text(Path(__file__).read_bytes())
     commands = list(dict.fromkeys(pipeline.commands))
@@ -1444,11 +1456,12 @@ def shared_increment_sources(pipeline: Pipeline) -> list[Pipeline]:
             continue
         try:
             moved = require_build_agreement(
-                pipeline.recorded_build, resolver_tool_identity(source.config), what=f"{pipeline.store_id}'s bundle")
+                pipeline.recorded_build, resolver_tool_identity(source.config), what=f"{pipeline.store_id}'s bundle",
+                lists=pipeline.variant_lists)
         except CandidateError as exc:
             problems.append(f"{source.config.base.source_collection_id!r}: {exc}")
             continue
-        if moved is not None and moved != pipeline.build_review:
+        if moved != pipeline.build_review:
             problems.append(f"{source.config.base.source_collection_id!r} resolves with another build than "
                             f"{own.base.source_collection_id!r}; one Increment is resolved by one")
     if problems:
@@ -1510,10 +1523,10 @@ def split_roster(pipeline: Pipeline, sources: Sequence[Pipeline]) -> dict[str, t
 def merge_tables(texts: Sequence[str], what: str, *, renumber: bool = False) -> str:
     """One TSV from several Source Collections' renders of it, in order.
 
-    Each is one header and its rows. The headers are one, except that one may add
-    ``eaf_source`` last where another collection's rows need none (its rows are then
-    blank there, as an increment's are for a parent without it). ``renumber`` gives
-    ``analysis_index`` the merged order.
+    Each is one header and its rows. The headers are one, except that each may end with the
+    columns its own rows brought at their first use (``FIRST_USE_ROW_COLUMNS``): the table has
+    them all, in that order, and another collection's rows hold each one's default.
+    ``renumber`` gives ``analysis_index`` the merged order.
     """
     parsed = []
     for text in texts:
@@ -1523,15 +1536,18 @@ def merge_tables(texts: Sequence[str], what: str, *, renumber: bool = False) -> 
         parsed.append((lines[0].split("\t"), [line.split("\t") for line in lines[1:]]))
     if not parsed:
         return ""
-    header = max((h for h, _ in parsed), key=len)
-    for found, _ in parsed:
-        if found != header and found + [EAF_SOURCE_COLUMN] != header:
+    headers = [found for found, _ in parsed]
+    shared = len(os.path.commonprefix(headers))
+    brought = [column for column in FIRST_USE_ROW_COLUMNS if any(column in found[shared:] for found in headers)]
+    header = [*headers[0][:shared], *brought]
+    for found in headers:
+        if found[shared:] != [column for column in brought if column in found[shared:]]:
             raise CandidateError(
                 f"{what}: two Source Collections render it with different columns ({found} and {header}), "
                 "so their rows cannot be one table"
             )
     rows = [
-        [dict(zip(found, row)).get(column, "") for column in header]
+        [dict(zip(found, row)).get(column, FIRST_USE_ROW_COLUMNS.get(column, "")) for column in header]
         for found, body in parsed for row in body
     ]
     if renumber and "analysis_index" in header:
@@ -1673,7 +1689,7 @@ def render_shared_increment(
         sources.append({
             "source_collection_id": base.source_collection_id,
             "inventory_snapshot_id": base.inventory_snapshot_id,
-            "inventory_tsv_sha256": sha256_file(source.inventory_path),
+            "inventory_tsv_sha256": record_files.sha256(source.inventory_path),
             "preflight_report": str(source.resolution_area.keep_evidence(source.preflight_report_path)),
             "resolver_receipt": str(source.resolution_area.keep_evidence(source.receipt_path)),
             "resolver_receipt_sha256": sha256_file(source.receipt_path),

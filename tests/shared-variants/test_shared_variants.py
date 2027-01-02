@@ -13,7 +13,7 @@ from unittest import mock
 from manifest_generation import shared_variants
 from manifest_generation.acquisition_manifest import Lineage, lifted_lineage
 from manifest_generation.candidate_workflow import analysis_panel_fill
-from manifest_generation.providers.besd.indel_references import NoIndelSettled, Resources
+from manifest_generation.providers.besd.indel_references import UNSETTLED_SUFFIX, NoIndelSettled, Resources
 from manifest_generation.shared_variants import Shared, SharedVariantError, apply_all, apply_file, orient, turned
 from manifest_generation.source_inventory import sha256_file
 from ogstores.bundle import lift_errors
@@ -59,6 +59,9 @@ class SharedVariantsTest(unittest.TestCase):
     def settle(self, prefix: Path, out: Path, resources: Resources, *, workers: int = 1) -> dict[str, int]:
         """``indel_references.write_table`` as it settles row 4 (REF is CA) and not row 5."""
         self.esi = Path(f"{prefix}.esi").read_text()
+        for path in (out, Path(f"{out}{UNSETTLED_SUFFIX}")):  # as the real one, it rewrites neither table
+            with open(path, "xb"):
+                pass
         packed(out, "chromosome\tposition\tref\talt\tsnp_id\tcpra\tdecided_by\n1\t5\tCA\tC\tx\t1:105:CA:C\tcommon_variant\n")
         return {"common_variant": 1}
 

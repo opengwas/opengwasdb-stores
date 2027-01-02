@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ogstores import bundle as release_bundle
+from ogstores import record_files
 
 #: Where the table is, under the repository root (the registry's parent).
 DIRECTORY: Path = Path("resources") / "annotations" / "ancestry"
@@ -63,7 +64,7 @@ class Estimates:
     def of_bundle(self, store_id: str, directory: Path, assigned: Mapping[str, str | None]) -> Mapping[str, Shares]:
         """A Store's shares by Analysis. ``assigned`` is the Assigned Ancestry of every admitted Analysis."""
         listed = self.table.get(store_id)
-        sidecar = directory / SIDECAR
+        sidecar = record_files.stored(directory / SIDECAR)
         if listed is None:
             return _sidecar(sidecar, assigned) if sidecar.exists() else {}
         if sidecar.exists():

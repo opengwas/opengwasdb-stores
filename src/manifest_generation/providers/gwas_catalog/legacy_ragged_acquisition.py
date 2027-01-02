@@ -50,6 +50,7 @@ from manifest_generation.acquisition_manifest import (
 from manifest_generation.connector_tsv import write_connector
 from manifest_generation.freeze import recorded_path
 from manifest_generation.source_inventory import InventoryError, atomic_write, sha256_file
+from ogstores import record_files
 
 COLUMNS: tuple[str, ...] = (
     "source_analysis_id", "status", "location", "bytes", "sha256", "source_url",
@@ -142,24 +143,27 @@ def write_legacy_manifest(bundle: Path, store_id: str, out: Path, rematerialised
             f"{len(unexplained)} filtered file(s) of {store_id} are neither R's recorded output nor a "
             f"re-materialisation {rematerialised} reviewed: " + "; ".join(unexplained[:10])
         )
+    rematerialised = record_files.plain(rematerialised)
+    reviewed_list = {"path": recorded_path(rematerialised), "sha256": record_files.sha256(rematerialised)}
+    evidence = {
+        name: {"path": recorded_path(path), "sha256": record_files.sha256(path)}
+        for name, path in (
+            ("filter_summary", bundle / "sidecars" / "filter_summary.tsv"),
+            ("sparse_regions", bundle / "sidecars" / "sparse_regions.tsv"),
+        )
+    }
     write_connector(out, ACQUISITION_MANIFEST, COLUMNS, rows)
     try:
         load_acquisition_manifest(out)
     except InventoryError:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
     document = {
         "acquisition_manifest": recorded_path(out),
         "written_by": "manifest_generation.providers.gwas_catalog.legacy_ragged_acquisition",
         "bundle": recorded_path(bundle),
-        "reviewed_rematerialisations": {"path": recorded_path(rematerialised), "sha256": sha256_file(rematerialised)},
-        "evidence": {
-            name: {"path": recorded_path(path), "sha256": sha256_file(path)}
-            for name, path in (
-                ("filter_summary", bundle / "sidecars" / "filter_summary.tsv"),
-                ("sparse_regions", bundle / "sidecars" / "sparse_regions.tsv"),
-            )
-        },
+        "reviewed_rematerialisations": reviewed_list,
+        "evidence": evidence,
     }
     atomic_write(
         pass_lineage_path(out), yaml.safe_dump(document, sort_keys=False, default_flow_style=False, width=100)
@@ -167,7 +171,7 @@ def write_legacy_manifest(bundle: Path, store_id: str, out: Path, rematerialised
 
 
 def _read(path: Path) -> list[dict[str, str]]:
-    with Path(path).open(encoding="utf-8", newline="") as fh:
+    with record_files.open_text(path) as fh:
         return list(csv.DictReader(fh, delimiter="\t"))
 
 

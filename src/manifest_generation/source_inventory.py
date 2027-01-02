@@ -47,6 +47,8 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import yaml
 
+from ogstores import record_files
+
 # ---------------------------------------------------------------------------
 # Contract constants
 # ---------------------------------------------------------------------------
@@ -209,9 +211,9 @@ class DuplicateContentGroup:
 
 
 def read_tsv(path: Path, required_columns: Sequence[str], what: str) -> list[dict[str, str]]:
-    if not path.is_file():
+    if not record_files.stored(path).is_file():
         raise InventoryError(f"{what} not found: {path}")
-    with path.open(newline="", encoding="utf-8") as fh:
+    with record_files.open_text(path) as fh:
         reader = csv.DictReader(fh, delimiter="\t")
         fieldnames = reader.fieldnames or []
         missing = [name for name in required_columns if name not in fieldnames]
@@ -295,9 +297,9 @@ def write_inventory(
     record to bind itself to the bytes that were frozen.
     """
     text = render_inventory_rows(rows)
-    atomic_write(inventory_path, text)
+    record_files.write_text(inventory_path, text)
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    atomic_write(provenance_path, render_provenance(digest))
+    record_files.write_text(provenance_path, render_provenance(digest))
     return digest
 
 
@@ -778,6 +780,8 @@ def preflight(
     declared_builds = _declared_builds(frozen_table)
     gate_expected: set[str] = set()
     not_ready_with_present_file: list[str] = []
+    # Thousands of Analyses share a file set, whose members are looked at once (#742).
+    checked_sets: dict[tuple[str, str], tuple[list[str], list[str]]] = {}
     for row in rows:
         if not row.ready:
             if row.data_file and Path(row.data_file).is_file():
@@ -788,7 +792,10 @@ def preflight(
         # is verified, never the prefix as if it were a file (#291).
         members = _file_set_members(frozen_manifest, row.analysis_id)
         if members is not None:
-            absent, changed = file_set_member_problems(row.data_file, members)
+            key = (row.data_file, repr(members))
+            if key not in checked_sets:
+                checked_sets[key] = file_set_member_problems(row.data_file, members)
+            absent, changed = checked_sets[key]
             if absent:
                 missing.append(f"{row.analysis_id} ({', '.join(absent)})")
                 continue
@@ -923,10 +930,12 @@ def preflight(
         )
 
     # --- inventory identity & accounting ------------------------------------
-    inventory_sha256 = sha256_file(inventory_path) if inventory_path.is_file() else ""
+    inventory_sha256 = (
+        record_files.sha256(inventory_path) if record_files.stored(inventory_path).is_file() else ""
+    )
     provenance_sha256 = ""
     inventory_snapshot_id = ""
-    if not provenance_path.is_file():
+    if not record_files.stored(provenance_path).is_file():
         failures.append(f"inventory provenance sidecar is missing: {provenance_path}")
     else:
         # Freeze's parse, cached by content (#290 review); freeze imports this
@@ -1106,7 +1115,7 @@ def _frozen_connectors(provenance_path: Path, failures: list[str]) -> tuple[Any,
     from manifest_generation.connector_tsv import FreezeError
     from manifest_generation.freeze import load_frozen_connectors
 
-    if not provenance_path.is_file():
+    if not record_files.stored(provenance_path).is_file():
         return None, None
     try:
         return load_frozen_connectors(provenance_path)

@@ -43,6 +43,8 @@ Artifacts live outside git, at a path that is a pure function of the store ID:
   work/analyses.exclusions.json   audit sidecar naming the dropped rows
   work/sparse_regions.tsv    a region-filtered bundle's recorded regions,
                              staged for the build that records them (#459)
+  work/besd_file_sets.tsv    the table of BESD file sets a bundle lists,
+                             staged for the build that reads them (#742)
   work/not_imputed.json      a bundle's bound not-imputed table, staged by
                              the step that reads it, a Hybrid completion (#618)
   records/<step>.json        one per executed step
@@ -611,8 +613,8 @@ rather than a summary. `OGS-00001` and `OGS-00002` keep their `<probe>::<tissue>
 `analysis_id` values, which an accepted bundle may not be edited to remove
 (ADR 0004); `check` reports them as a tolerated gap cited `#319` instead, the
 same second channel the `#134` blank-value exemption uses. For BESD builds,
-the non-empty `source_snapshot.besd_prefix` introduced by `908797f` is checked
-as frozen provenance metadata, but the referenced BESD files are not inspected.
+the non-empty `source_snapshot.besd_prefix` introduced by `908797f`, or the list
+`besd_file_sets` (#742), is checked as frozen provenance metadata, but the referenced BESD files are not inspected.
 An `artifacts` block is rejected: issue #126 made the artifact root deployment
 configuration resolved by `paths.artifact_root()`, not part of a valid immutable
 Release Bundle.

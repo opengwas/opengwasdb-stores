@@ -206,16 +206,15 @@ class TestBundleContract(unittest.TestCase):
         # by #312) past them. The GWAS Catalog EAS and AFR Hybrid candidates take the next
         # ids after the highest ever allocated, OGS-00032 and OGS-00033 (#441). OGS-00034 is
         # BrainMeta v2's cis-eQTLs, OGS-00035 Broadaway et al.'s liver cis-eQTLs,
-        # OGS-00036 Qin et al.'s gut microbiome, OGS-00039 Orru et al.'s immune cells,
-        # OGS-00040 Sun et al.'s plasma proteins and OGS-00041 Shin et al.'s blood metabolites
-        # (OGS-00037 and OGS-00038 are reserved for another release).
+        # OGS-00036 Qin et al.'s gut microbiome, OGS-00037 and OGS-00038 INTERVAL's blood
+        # cis-sQTLs and cis-eQTLs, OGS-00039 Orru et al.'s immune cells, OGS-00040 Sun et al.'s
+        # plasma proteins and OGS-00041 Shin et al.'s blood metabolites.
         allocated = [f"OGS-{number:05d}" for number in [*range(1, 18)]]
         self.assertEqual(
             store_ids,
             [store_id for store_id in allocated if store_id not in paths.RETIRED_STORE_IDS]
             + [f"OGS-{number:05d}" for number in range(22, 28)]
-            + ["OGS-00032", "OGS-00033", "OGS-00034", "OGS-00035", "OGS-00036", "OGS-00039", "OGS-00040",
-               "OGS-00041"],
+            + [f"OGS-{number:05d}" for number in range(32, 42)],
         )
         for store_id in store_ids:
             errors = bundle.check(

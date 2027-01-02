@@ -322,6 +322,30 @@ OGS-00036:
   assigned_ancestry: EUR
   sample_size: '5959'
   source_url: https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90032001-GCST90033000/
+OGS-00037:
+  n_manifest: 111890
+  n_admitted: 111890
+  n_excluded: 0
+  n_analyses: 111890
+  first_author: Tokolyi
+  publication_pmid: '40038547'
+  tissue: whole_blood
+  context: NA
+  assigned_ancestry: EUR
+  sample_size: '4732'
+  source_url: https://zenodo.org/records/10354433
+OGS-00038:
+  n_manifest: 19166
+  n_admitted: 19166
+  n_excluded: 0
+  n_analyses: 19166
+  first_author: Tokolyi
+  publication_pmid: '40038547'
+  tissue: whole_blood
+  context: NA
+  assigned_ancestry: EUR
+  sample_size: '4732'
+  source_url: https://zenodo.org/records/10354433
 OGS-00039:
   n_manifest: 731
   n_admitted: 731

@@ -38,6 +38,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ogstores import record_files
+
 EXCLUDE_COLUMN: str = "exclude_from_build"
 ANALYSIS_ID_COLUMN: str = "analysis_id"
 ANALYSIS_INDEX_COLUMN: str = "analysis_index"
@@ -104,7 +106,7 @@ class BuildManifestResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "source_manifest": str(self.source_path),
+            "source_manifest": str(record_files.plain(self.source_path)),
             "build_manifest": str(self.manifest_path),
             "columns": list(self.columns),
             "n_source_rows": self.n_source_rows,
@@ -228,7 +230,7 @@ def _derive_build_manifest(
     manifest = Path(manifest_path)
     sidecar = Path(sidecar_path)
 
-    with open(source, "r", encoding="utf-8", newline="") as f:
+    with record_files.open_text(source) as f:
         raw_reader = csv.reader(f, delimiter="\t")
         header = next(raw_reader, None)
         columns = list(header) if header is not None else []

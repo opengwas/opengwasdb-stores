@@ -1,0 +1,14 @@
+id	proposed_action	reason	target_store	trait	author	year	consortium	pmid	population	sex	sample_size	n_variants	unit	terms_group	ebi_match	agreed_outcome	agreed_same_as	agreed_note
+ieu-a-11	port VCF, not imputed	sparse: 154,590 variants; name in --not-imputed	OGS-00032	Crohn's disease	Liu	2015	IIBDGC	26192919	East Asian	Males and Females	5409	154590	log odds	other				
+ieu-a-293	port VCF, not imputed	sparse: 157,116 variants; name in --not-imputed	OGS-00032	Inflammatory bowel disease	Liu	2015	IIBDGC	26192919	East Asian	Males and Females	6543	157116	log odds	other				
+ieu-a-831	port VCF	no matching full statistics at EBI	OGS-00032	Rheumatoid arthritis	Okada Y	2014	NA	24390342	East Asian	Males and Females	22515	6619872	log odds	other				
+ieu-a-969	port VCF, not imputed	sparse: 156,116 variants; name in --not-imputed	OGS-00032	Ulcerative colitis	Liu	2015	IIBDGC	26192919	East Asian	Males and Females	4853	156116	log odds	other				
+ieu-a-983	port VCF	no matching full statistics at EBI	OGS-00032	Hirschsprung's disease	Tang	2010	NA	20361209	East Asian	Males and Females	788	6512684	log odds	other				
+ieu-a-1015	port VCF	no matching full statistics at EBI	OGS-00032	C-reactive protein	Okada Y	2016	BioBank Japan Project	21196492	East Asian	Males and Females	10112	2178019	SD	other				
+ieu-a-1021	port VCF	no matching full statistics at EBI	OGS-00032	Percent emphysema	Manichaikul A	2014	MESA	24383474	East Asian	Males and Females	702	2011196	log (% emphysema + 1)	other				
+ieu-a-1284	port VCF	no matching full statistics at EBI	OGS-00032	Estimated glomerular filtration rate (eGFR)	Kanai	2018	Biobank Japan Project	29403010	East Asian	Males and Females	143658	5961601	NA	other				
+ieu-b-70	port VCF	no matching full statistics at EBI	OGS-00032	Breast cancer	NA	2020	NA	32514122	East Asian	Females			NA	other				
+ieu-b-71	port VCF	no matching full statistics at EBI	OGS-00032	Breast cancer	NA	2020	NA	32514122	East Asian	Females			NA	other				
+ieu-b-5070	port VCF	no matching full statistics at EBI	OGS-00032	Schizophrenia	Lam et al.	2019	NA	31740837	East Asian	Males and Females	58140	10663823	NA	other				
+ieu-b-5071	port VCF	GCST009405 at EBI is not usable: OGS-00032:not ready	OGS-00032	Cigarettes per day	Kanai M	2021	Biobank Japan		East Asian	Males and Females	74893		NA	other	GCST009405			
+ieu-b-5101	port VCF	no matching full statistics at EBI	OGS-00032	Schizophrenia	Trubetskoy V	2022	PGC	35396580	East Asian	Males and Females	27363		logOR	PGC				

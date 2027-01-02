@@ -60,7 +60,7 @@ check(any(grepl("sample_size_scope", missing_column$output, fixed = TRUE)),
 LEGACY_BESD_RELEASES <- c("OGS-00001", "OGS-00002")
 real_bundles <- Filter(
   function(path) !(basename(dirname(path)) %in% LEGACY_BESD_RELEASES),
-  Sys.glob("stores/OGS-*/analyses.tsv")
+  sub("[.]gz$", "", Sys.glob(c("stores/OGS-*/analyses.tsv", "stores/OGS-*/analyses.tsv.gz")))
 )
 check(length(real_bundles) >= 5, "expected to find the registered Release Bundles under stores/, found %d", length(real_bundles))
 check(all(c("OGS-00006", "OGS-00007") %in% basename(dirname(real_bundles))),

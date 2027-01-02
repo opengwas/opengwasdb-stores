@@ -82,6 +82,7 @@ from manifest_generation.source_inventory import (
     counts,
     sha256_file,
 )
+from ogstores import record_files
 
 #: The provider-manifest columns acquisition reads; the rest are intent.
 REQUIRED_MANIFEST_COLUMNS: tuple[str, ...] = ("phenocode", "path_https")
@@ -330,7 +331,7 @@ def write_pass_lineage(
     sidecar = pass_lineage_path(out)
     document = {
         "acquisition_manifest": str(out),
-        "sha256": sha256_file(out),
+        "sha256": record_files.sha256(out),
         "rows": rows,
         "readiness_counts": dict(readiness),
         "written_by": __spec__.name,
@@ -358,7 +359,7 @@ def recorded_identities(out: Path) -> dict[str, Identity]:
     publishes no digests to pin the first run against.
     """
     out = Path(out)
-    if not out.is_file():
+    if not record_files.stored(out).is_file():
         return {}
     manifest = load_acquisition_manifest(out)
     return {
@@ -410,7 +411,7 @@ def acquire_endpoints(
     try:
         manifest = load_acquisition_manifest(out)
     except InventoryError:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
     readiness = counts(record["status"] for record in acquired)
     sidecar = write_pass_lineage(

@@ -246,3 +246,10 @@ notes: 'The candidate pool is 852 Analyses across 139 publications. EBI publishe
   Not corrected here, and known (#643): the effect scale of 36 Analyses (24 held as Z-scores, 12 log
   odds divided by an SD), the case counts of 20, and GCST90002237 and GCST90002243, whose SE and P come
   from different analyses. They are as in the replaced release.'
+
+# A shared Hybrid (ADR 0046 §1, §2, amended 29 December 2026), on the owner's
+# approval: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8190333018
+# The digest is `generate-candidate OGS-00032 --print-shared-declaration`'s.
+shared_hybrid:
+  ancestry: EAS
+  policy_digest: b56080049a6ad1a503655e979f0aa41bac09e90fda14bf338d05a72bd4fe3767

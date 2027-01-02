@@ -335,10 +335,15 @@ checksummed copy named by its content
 (`resources/generators/opengwas-legacy-eur-hybrid/inputs/<digest>/`,
 `pixi run opengwas-legacy refresh`); it never reads the data session's working
 directory directly, which another session is still editing. The splice list's
-`ieu` rows with status `in` are the rows: no other study is written. Each study's
+`ieu` and `bbj` rows with status `in` are the rows: no other study is written. Each study's
 facts come from the legacy site's own JSON (`ieu-ab-legacy-metadata.tsv`), else the
 legacy public catalogue's entry (`ieu-ab-triage.tsv`), and a study in neither is
 refused by name.
+
+The code serves each legacy collection, one per release config: `opengwas-ieu-ab` for
+OGS-00011, and `opengwas-legacy-eas` for OGS-00032, whose Biobank Japan studies (`bbj-a`)
+the splice list marks `bbj`. `opengwas-legacy --config <release config>` says which, and
+the collection's id, its `inputs/` and its connectors folder follow from that config.
 
 | Legacy field | Canonical column |
 |---|---|
@@ -437,6 +442,8 @@ That check compares variants within a study, so it passes a study reversed throu
 `blank_chromosome_x` is for a file whose effects are wrong on chromosome X alone. It blanks the effect, SE and interval there and leaves every other cell, so the engine reads no association on X. It refuses a file with no row on X. GCST005626 needs it: its `odds_ratio` column holds betas on X and odds ratios elsewhere.
 
 Two repairs change a scale by formula (ADR 0046 §9). `z_to_beta` is for a file whose effect is a Z-score: it writes `beta = z/sqrt(2p(1-p)(n + z²))` and `SE = 1/sqrt(2p(1-p)(n + z²))` from the row's `effect_allele_frequency` and its `n` (or `N`), the engine's own z-score formula, so `beta/SE` is the z and P stays. It reads z from `beta` beside an SE of exactly 1 on every row, or, where there is no `beta`, from a `z-score`, `z_score`, `Zscore`, `ZScore` or `z` column beside an SE missing on every row, which it renames `beta`; a duplicate z-score beside `beta` is not read. It refuses any other file, and one whose `|z|` differs from the z of its P by more than 1e-5 in more than 1 row in 10,000; the record gives the form read (`z_form`), the rows compared and disagreeing, and the largest difference. A row with no z, no frequency in (0, 1) or no positive `n` is blanked and counted: a z-less row's SE of 1 is no precision. "Missing" is the engine's missing cells and the Catalog's `#NA`, which the engine's reader takes as it takes any cell that is not a number, as no value (it derives an SE from P for it, as for `NA`); every repair reads `#NA` as no value, without parsing it cell by cell. An infinite SE is a value, and refused. An `effect_scale_decisions` row names it with scale `sd` and no counts, and the Analysis is built `declared_standardised` with `original_effect_scale` `z_score`. `or_to_log_or` is for a harmonised file whose `beta` holds an odds ratio, negated where the alleles were swapped: it writes `beta = sign(beta) ln|beta|` and keeps the SE, which is already on the log scale. A zero `beta` is no odds ratio and is blanked with its SE and counted. It refuses a file with an `odds_ratio` of its own, and one whose median `ln|beta|` is more than 0.05 from 0 (`median_abs_beta` in the record), and one where more than 1% of the converted `|beta|` are under 0.1 (`abs_beta_under_0_1`): an odds ratio is never near 0, and an ordinary beta nearly always is. The share is from real files: GCST002047 has none, 59 of 61 sampled GWAS Catalog `odds_ratio` columns 0.04% or fewer (the other two hold log odds ratios and fail the centring), and 279 of 285 sampled `beta` columns more than 1%, the other 6 failing the centring. Its decision has scale `log_or`.
+
+`inverse_se` is for a file whose `standard_error` column holds 1/SE (GCST90726610: `|beta| x standard_error` is the z of P on every row). It writes the reciprocal, blanks an interval beside it that is not beta ± 1.96 corrected SEs (to 5%), and keeps and counts a cell that is no positive number. Unlike `se_from_p` it gives a beta of 0 its SE, where `se_from_p` would keep the wrong one. It judges the file on the rows whose P can tell the two apart: those where `|beta|` over the written SE and over its reciprocal differ by more than 0.1 (a P of 0 counts as a |z| of at least 37). It refuses a file with such rows for fewer than half of those it rewrites, one whose repaired `|beta/SE|` is over 0.05 from the P-value's |z| on more than 1% of them (`beta_z_rows` and `beta_z_share_apart` in the record), and one with a reciprocal the Store would leave out (over 65,504). A version 7 copy, made before these checks, stands in a repeat run only if it passes them and has the same text.
 
 Several files are repaired at once by a process each, with `--jobs` divided among them: reading files in threads of one process serialised them on its GIL (#643). Those readers stage their copies in directories the command made, and only the command publishes them; one file at a time runs in the command's own thread. An interrupt waits while a staging directory is made or a copy published, and otherwise stops the run where it is: SIGTERM or SIGINT to it, or a reader's death, which fails the run at once and names the file, stops every reader and band worker and removes every staging directory. A worker or reader exits when the process that started it does, even one killed outright. A repeat run takes a version 5 receipt as this version's for the eleven repairs version 6 left as they were (`beta_in_odds_ratio` among them), and a reversal's of any version, with every other check kept and the recorded version left as it is. The 24 Z-score files of OGS-00032 and GCST002047, 327 million rows, take 48 s at `--jobs 112` on 128 cores, with at most 26 GB resident across the processes.
 
@@ -722,10 +729,10 @@ checked by checksum:
 
 | Step | Record | Folder |
 |---|---|---|
-| lift GRCh37 → GRCh38 | `<id>.conversion.json` | `gwas-ssf/ieu-ab/` |
+| lift GRCh37 → GRCh38 | `<id>.conversion.json` | `gwas-ssf/ieu-ab/`, or `gwas-ssf/bbj-a/` for Biobank Japan |
 | merge an X-chromosome pair | `<id>.merge.json` (both halves' lifts followed) | `gwas-ssf/ieu-ab-merged/` |
 | drop frequencies | none: the copy is compared with its lifted file, every column but the frequency, which must be `NA` | `gwas-ssf/frequency-dropped/` |
-| fill frequencies from an LD panel | `<id>.frequency.json` | `gwas-ssf/panel-frequency/ieu-ab/` |
+| fill frequencies from an LD panel | `<id>.frequency.json` | `gwas-ssf/panel-frequency/ieu-ab/`, or `gwas-ssf/panel-frequency/bbj-a/` |
 | repair | `<id>.repair.json` | `gwas-ssf/repaired/` |
 
 The records are read first, and each names the files it read and wrote and
@@ -903,8 +910,8 @@ config names as a Reference Resource (#292).
 
 ### QTL studies published as per-chromosome BESD files
 
-`src/manifest_generation/providers/besd/` has five modules for a gene-level QTL study
-whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the first user:
+`src/manifest_generation/providers/besd/` has eight modules for QTL studies
+published as BESD files, usually one file set per chromosome, as SMR's are (BrainMeta v2, the first user:
 `resources/generators/brainmeta-cis-eqtl/README.md` has its commands).
 
 - **`acquire`** joins the file sets into the one `build-ragged-besd` reads and writes the
@@ -926,11 +933,18 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   (`1.6e+07`) read back as one digit, which also lost associations. Both are put right, and
   a published row with no SE is left out. GTEx's `variant_id` names the reference allele, so
   the indel table comes from it. The counts are in `<out>.published-values.yaml`.
+- **`interval_values`** writes a whole file set from the INTERVAL blood RNA study's own
+  tables, eQTL or sQTL, and reads no BESD copy of them. The study's effect allele is usually
+  GRCh38's reference allele, so `<out>.indel-declared.tsv.gz` names it as each indel's, for
+  `indel_directions` to check. An insertion and a deletion of the same bases at one place
+  are both left out, because an indel table cannot tell them apart, and so is a row with no
+  SE. The counts are in `<out>.published-values.yaml`.
 - **`source_metadata_adapter`** writes the Source Metadata Table from the `.epi`, one row
   per Ensembl gene. The Analysis id is the probe as the file spells it, with any version;
   the target gene is unversioned; the label is the `.epi`'s gene symbol. The tissue and
   publication are the operator's statements, the same on every row. So is the sample size,
-  unless `--sample-size-table` gives each probe its published one.
+  unless `--sample-size-table` gives each probe its published one. With `--introns`, the
+  study's table of its LeafCutter introns, each Analysis is an intron and not a gene.
 - **`indel_references`** writes the table `build-ragged-besd --indel-references` reads
   (opengwasdb ADR 0129). A BESD file does not say which allele of an indel is the
   reference, so each indel is read both ways on GRCh38. The reading kept is the one that is
@@ -938,7 +952,23 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   matches the `.esi`'s. An indel is left out where neither settles it, where the two
   disagree, where the chosen variant's panel frequency is more than 0.2 away, and where only
   the genome sequence would settle it. It is also left out where the chosen reference allele
-  is not the source build's own sequence. A GRCh38 file set is read with `--source-build GRCh38`, with no lift. The counts are in `<table>.provenance.yaml`.
+  is not the source build's own sequence. A GRCh38 file set is read with `--source-build GRCh38`, with no lift. The counts are in `<table>.provenance.yaml`, and each
+  indel left out, with the reason, in `<table>.unsettled.tsv.gz`.
+- **`indel_directions`** is for a study whose own tables say which allele is the reference, but
+  which imputed on GRCh37, whose reference allele is sometimes GRCh38's other one. It sets
+  the study's declaration against the table `indel_references` writes, and then against the
+  reading to which dbSNP gives the study's rsid. Either turns the declaration round. An
+  indel whose evidence conflicts is left out, and where neither says anything the
+  declaration stands. The counts are in `<table>.provenance.yaml`.
+- **`file_sets`** takes the place of `acquire` and `source_metadata_adapter` for a study with one
+  file set a tissue, which the engine builds into one Store without joining them
+  ([release metadata schema](../release-metadata-schema.md#several-besd-file-sets)). It reads the
+  table the release config names and a table of each tissue's sample size, and writes both
+  connectors: an Analysis is a gene in a tissue, `<probe><separator><tissue>`. Each file set must be
+  named for its tissue, because a BESD file does not say which it is of. The lineage of a
+  file set that `gtex_values` corrected is taken from its `<prefix>.published-values.yaml`,
+  which must still describe the file set and its indel table. The pass lineage has every
+  member's checksum, and each indel table's.
 
 ## Selection
 
@@ -1035,7 +1065,7 @@ The sidecar keeps the counts preflight re-checks, computed by
 | `acquisition_manifest.frozen` | The same, for the frozen manifest. |
 | `acquisition_manifest.original` | `path`, `sha256`, `bytes`, `rows`, `readiness_counts` of the manifest freeze read, and `pass_lineage`: the `path` and `sha256` of its pass lineage, or null when it has none. |
 | `acquisition_manifest.unselected_entries` | Rows claimed by Analyses the Selection leaves out. |
-| `lineage` | One entry per selected reformatted file: `analysis_id` and its lineage. |
+| `lineage` | One entry per selected reformatted file: `analysis_id` and its lineage. Analyses that share a BESD file set have one entry between them: `file_set`, how many `analyses`, and the lineage. |
 
 A release config drives this freeze (`pixi run inventory-freeze --config
 <release config>`, or the candidate entry point's `freeze` stage, #287): it

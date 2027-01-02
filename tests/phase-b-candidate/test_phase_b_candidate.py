@@ -50,6 +50,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -4176,6 +4177,53 @@ class CandidateWorkflowTests(unittest.TestCase):
         self.assertIn("store_id", missing.stderr + missing.stdout)
 
 
+class GenerateWorkflowEmitTests(unittest.TestCase):
+    @unittest.skipUnless(
+        SNAKEMAKE, "snakemake is not on PATH; run under `pixi run --environment dev`"
+    )
+    def test_a_second_emit_finds_the_bundle_the_first_one_wrote(self) -> None:
+        """Snakemake deletes a rule's declared output first, so no file of the bundle may be one (ADR 0048)."""
+        with tempfile.TemporaryDirectory(prefix="generate-smk-") as scratch:
+            root = Path(scratch)
+            registry = root / "my stores"  # a space, as a path may have
+            bundle_dir, work = registry / STORE_ID, root / "work" / STORE_ID
+            bundle_dir.mkdir(parents=True)
+            for name in ("release.yaml", "build.yaml", "analyses.tsv.gz"):
+                (bundle_dir / name).write_text("kept\n", encoding="utf-8")
+            rendered = work / "bundle" / "analyses.tsv"
+            rendered.parent.mkdir(parents=True)
+            rendered.write_text("analysis_id\n", encoding="utf-8")
+            # A stand-in for the command line: it records what the emit stage finds in the registry.
+            (root / "bin").mkdir()
+            stub = root / "bin" / "python3"
+            stub.write_text(f"#!/bin/sh\nls '{bundle_dir}' >> {root}/found\n", encoding="utf-8")
+            stub.chmod(0o755)
+            command = [
+                str(SNAKEMAKE), "--snakefile", str(REPO_ROOT / "workflow/generate.smk"), "--cores", "1",
+                "--allowed-rules", "emit", "all", "--forcerun", "emit", "--config", f"store_id={STORE_ID}", "config=c",
+                f"snapshot_id={SNAPSHOT_ID}", f"work_root={root / 'work'}", f"registry_root={registry}",
+            ]
+            for _ in range(2):
+                run = subprocess.run(
+                    command, cwd=root, capture_output=True, text=True, check=False,
+                    env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}"})
+                self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+            self.assertEqual(
+                (root / "found").read_text(encoding="utf-8").split(), ["analyses.tsv.gz", "build.yaml", "release.yaml"] * 2)
+            # Unforced, nothing is emitted again; and a bundle that has gone is an error, never "up to date".
+            forced = command.index("--forcerun")
+            del command[forced:forced + 2]
+            for gone in (False, True):
+                if gone:
+                    shutil.rmtree(bundle_dir)
+                run = subprocess.run(
+                    command, cwd=root, capture_output=True, text=True, check=False,
+                    env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}"})
+                self.assertEqual(run.returncode != 0, gone, run.stderr + run.stdout)
+                self.assertEqual(len((root / "found").read_text(encoding="utf-8").split()), 6)
+            self.assertIn("run again with --forcerun emit", run.stderr + run.stdout)
+
+
 class ReferenceCompletionTests(unittest.TestCase):
     """A release config's completion recipe reaches the emitted bundle (#340, ADR 0037).
 
@@ -6400,9 +6448,17 @@ class IncrementAnalysesColumnsTests(unittest.TestCase):
         self.assertEqual(candidate_workflow.increment_analyses_columns(parent, [], [self.BLANK]), parent)
 
     def test_a_column_its_rows_need_and_the_parent_lacks_is_refused(self) -> None:
-        with self.assertRaisesRegex(CandidateError, r"sample_size_column_exclusion_reason.*does not have"):
+        with self.assertRaisesRegex(CandidateError, r"tissue.*does not have"):
             candidate_workflow.increment_analyses_columns(
-                candidate_workflow.ANALYSES_COLUMNS, [], [self.BLANK | {"sample_size_column_exclusion_reason": "fractions"}])
+                candidate_workflow.ANALYSES_COLUMNS, [], [self.BLANK | {"tissue": "liver"}])
+
+    def test_a_sample_size_reason_its_rows_set_is_added_to_a_parent_without_it(self) -> None:
+        """OGS-00032's legacy studies are its first to leave a sample-size column out (#647)."""
+        parent = candidate_workflow.ANALYSES_COLUMNS
+        self.assertEqual(
+            candidate_workflow.increment_analyses_columns(
+                parent, [], [self.BLANK | {"sample_size_column_exclusion_reason": "fractions"}]),
+            (*parent, "sample_size_column_exclusion_reason"))
 
     def test_eaf_source_its_rows_set_is_added_last_to_a_parent_without_it(self) -> None:
         """OGS-00011 predates `eaf_source`: its first panel-frequency row brings the column (opengwasdb ADR 0123)."""
@@ -6412,6 +6468,28 @@ class IncrementAnalysesColumnsTests(unittest.TestCase):
                          (*parent, "eaf_source"))
         self.assertEqual(candidate_workflow.increment_analyses_columns(parent, [], [self.BLANK]), parent)
         self.assertEqual(candidate_workflow.analyses_columns([], [panel]), (*parent, "eaf_source"))
+
+
+class UndeclaredInfoTests(unittest.TestCase):
+    """A study new to a Store may not escape its INFO floor by an `info` column nobody declared (#647)."""
+
+    def test_an_undeclared_info_column_refuses_a_new_file_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "a.h.tsv.gz"
+            row = types.SimpleNamespace(analysis_id="A1", data_file=str(path), sha256="x")
+            config = types.SimpleNamespace(info_score_threshold="0.6")
+            refuse = candidate_workflow.undeclared_info_refusal
+            self.assertEqual(refuse(row, config, {}), "")  # not on this host
+            for header, refused in (("beta\tinfo\n", True), ("beta\tinformative\n", False)):
+                with gzip.open(path, "wt", encoding="utf-8") as handle:
+                    handle.write(header)
+                self.assertEqual(refuse(row, config, {}).startswith("A1: its file has an `info` column"), refused)
+            with gzip.open(path, "wt", encoding="utf-8") as handle:
+                handle.write("beta\tinfo\n")
+            self.assertEqual(refuse(row, config, {"A1": ("x", "sd")}), "")
+            self.assertNotEqual(refuse(row, config, {"A1": ("y", "sd")}), "")
+            for floor in ("NaN", "0"):
+                self.assertEqual(refuse(row, types.SimpleNamespace(info_score_threshold=floor), {}), "")
 
 
 if __name__ == "__main__":

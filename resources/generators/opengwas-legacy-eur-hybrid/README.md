@@ -27,6 +27,7 @@ PGC and SSGAC studies among them, permitted earlier by the owner's confirmation 
 | `inputs/<digest>/pgc-ssgac.tsv` | the PGC and SSGAC studies, and their terms group | `opengwas-legacy refresh` |
 | `ancestry-admissions.tsv` | the studies whose source label is mixed or names another ancestry, admitted by the owner by file checksum (ADR 0046 §5) | hand, citing the owner's decision |
 | `direction-checks.tsv`, `effect-scale-decisions.tsv`, … | the data session's reviewed rows, checked and placed (`reviewed-rows.meta.yaml` records each) | `opengwas-legacy place-reviewed` |
+| `score-declarations.tsv` | the ten studies whose file has an `info` column. Increment 0001 was built without it, so nine of them hold variants under the 0.6 floor until they are rebuilt (`ieu-b-5115` has none) | hand |
 
 The GWAS Catalog's reviewed tables (`../gwas-catalog-eur-hybrid/`) are never named
 here: each collection of a shared Hybrid has its own (`collection_policy`).

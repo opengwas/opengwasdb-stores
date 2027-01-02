@@ -1,0 +1,11 @@
+analysis_id	imputation_score_column	imputation_score_kind	imputation_score_provenance
+ieu-b-4809	info	imputation_info	the GWAS-VCF's SI field, 'Accuracy score of summary data imputation', which the GRCh38 lift wrote as `info`
+ieu-b-4810	info	imputation_info	the GWAS-VCF's SI field, 'Accuracy score of summary data imputation', which the GRCh38 lift wrote as `info`
+ieu-b-4874	info	imputation_info	the GWAS-VCF's SI field, 'Accuracy score of summary data imputation', which the GRCh38 lift wrote as `info`
+ieu-b-4875	info	imputation_info	the GWAS-VCF's SI field, 'Accuracy score of summary data imputation', which the GRCh38 lift wrote as `info`
+ieu-b-4876	info	imputation_info	the GWAS-VCF's SI field, 'Accuracy score of summary data imputation', which the GRCh38 lift wrote as `info`
+ieu-b-4878	info	imputation_info	the GWAS-VCF's SI field, 'Accuracy score of summary data imputation', which the GRCh38 lift wrote as `info`
+ieu-b-5102	info	imputation_info	the GWAS-VCF's SI field, 'Accuracy score of summary data imputation', which the GRCh38 lift wrote as `info`
+ieu-b-5115	info	imputation_info	the GWAS-VCF's SI field, 'Accuracy score of summary data imputation', which the GRCh38 lift wrote as `info`
+ieu-b-5120	info	imputation_info	the GWAS-VCF's SI field, 'Accuracy score of summary data imputation', which the GRCh38 lift wrote as `info`
+ieu-b-5121	info	imputation_info	the GWAS-VCF's SI field, 'Accuracy score of summary data imputation', which the GRCh38 lift wrote as `info`

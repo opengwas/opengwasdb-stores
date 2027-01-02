@@ -1,0 +1,1 @@
+- **The legacy studies' imputation scores are declared (#647).** Ten `ieu-b` studies in OGS-00011 have an `info` column no table named, so the 0.6 floor did not apply, and nine hold 50,008 to 86,216 variants each below it. Their rows change only when those nine are rebuilt. No Store changes yet.

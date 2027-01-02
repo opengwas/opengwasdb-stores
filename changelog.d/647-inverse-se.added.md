@@ -1,0 +1,1 @@
+- **`repair-source` repairs a file whose `standard_error` column holds 1/SE (#647).** `inverse_se` writes the reciprocal, and refuses a file whose `|beta/SE|` is then not the z of its P, or whose P-values can't tell 1/SE from SE. It is for GCST90726610, whose betas of 0 `se_from_p` would leave with an SE about 400 times too large. No Store changes.

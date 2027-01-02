@@ -86,6 +86,7 @@ from manifest_generation.source_metadata_table import (
     SOURCE_METADATA_TABLE,
     load_source_metadata_table,
 )
+from ogstores import record_files
 
 #: The declared selection's columns the adapter reads. ``analysis_id`` and
 #: ``source_analysis_id`` are the same id in this file; ``source_label`` is the
@@ -201,7 +202,7 @@ def convert(
     try:
         load_source_metadata_table(out)
     except InventoryError:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
 
 

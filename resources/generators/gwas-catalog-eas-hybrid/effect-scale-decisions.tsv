@@ -1,0 +1,31 @@
+analysis_id	scale	repair	n_cases	n_controls	source	reason	original_sd_method	implied_sd
+GCST90278651	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278652	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278653	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278654	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278655	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278656	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278657	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278658	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278659	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278660	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278661	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278662	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278663	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278664	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278665	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278666	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278667	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278668	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278669	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278670	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278671	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278672	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278673	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90278674	sd	z_to_beta			owner's decision, 27 December 2026 (#643)	rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated from Z-scores		
+GCST90726610	log_or	inverse_se	1514	6628	PMID 41581221; counts: GWAS Catalog	the standard_error column holds 1/SE: |beta| x standard_error is the z of P on every row		
+GCST90995090	log_or		16353	47144	PMID 41702882	logistic model of isolation (yes/no); counts: paper, Results		
+GCST90995091	log_or		9418	54079	PMID 41702882	logistic model of isolation (yes/no); counts: paper, Results		
+GCST90995092	log_or		21638	41859	PMID 41702882	logistic model of isolation (yes/no); counts: paper, Results		
+GCST91000483	log_or		16243	42357	PMID 39198834	logistic model of the yes/no component; counts: estimated from SE, the paper gives none		
+GCST91000485	log_or		14189	44411	PMID 39198834	logistic model of the yes/no component; counts: estimated from SE, the paper gives none		

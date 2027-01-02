@@ -25,6 +25,7 @@ from typing import Sequence
 
 import yaml
 
+from manifest_generation.freeze import recorded_path
 from manifest_generation.source_inventory import (
     INVENTORY_COLUMNS,
     READY_STATUSES,
@@ -32,6 +33,7 @@ from manifest_generation.source_inventory import (
     read_inventory,
     sha256_file,
 )
+from ogstores import record_files
 
 SAMPLE_COLUMNS: tuple[str, ...] = INVENTORY_COLUMNS + ("stratum",)
 
@@ -148,6 +150,7 @@ def write_sample_manifest(
     snapshot_id: str,
 ) -> None:
     """Write the sample TSV and its provenance sidecar."""
+    inventory_hash = record_files.sha256(inventory_path)
     output_tsv.parent.mkdir(parents=True, exist_ok=True)
     output_meta.parent.mkdir(parents=True, exist_ok=True)
 
@@ -163,7 +166,6 @@ def write_sample_manifest(
     # 2. Build metadata provenance
     tsv_hash = sha256_file(output_tsv)
     tsv_bytes = output_tsv.stat().st_size
-    inventory_hash = sha256_file(inventory_path)
 
     strata_counts: dict[str, int] = {}
     for s in sample_rows:
@@ -177,7 +179,7 @@ def write_sample_manifest(
     provenance = {
         "sample_snapshot_id": snapshot_id,
         "source_inventory": {
-            "path": "resources/inventories/gwas-catalog-ssf-eur-hybrid-2026-09-10.tsv",
+            "path": recorded_path(record_files.plain(inventory_path)),
             "sha256": inventory_hash,
         },
         "created_at": "2026-09-21T00:00:00Z",

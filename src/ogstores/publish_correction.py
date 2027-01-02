@@ -100,7 +100,7 @@ from typing import Any, Mapping, Sequence
 import yaml
 
 from ogstores import (
-    bundle, correction_review, engine, manifest, paths, post_additions, register, release_facts, release_identity, run,
+    bundle, correction_review, engine, manifest, paths, post_additions, record_files, register, release_facts, release_identity, run,
     runtime, staged_publication,
 )
 from ogstores.plan import COMPLETION_PHASE, REGISTER_STEPS, Step, plan
@@ -195,6 +195,7 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
             raise correction_review.CorrectionReviewRefused(f"the acceptance record is {acceptance.store_id}'s")
         table = None
         if isinstance(acceptance, correction_review.RescaleAcceptance):
+            correction_review.require_plain_rows(b)
             table = acceptance.table_file(b.root)
             table.read_bytes()
         else:
@@ -458,7 +459,7 @@ def _stage_work(p: _Publication) -> dict[str, Any]:
     if getattr(p, "bundle_text", None) is not None:  # an effect-scale correction's
         source, bundle_rows = _stage_bundle_rows(p, staging)
     materialised = manifest.materialise_build_manifest(source, new_manifest, new_sidecar)
-    audit = {**materialised.to_dict(), "source_manifest": str(p.bundle.analyses_path), "build_manifest": str(live[0])}
+    audit = {**materialised.to_dict(), "source_manifest": str(record_files.plain(p.bundle.analyses_path)), "build_manifest": str(live[0])}
     register.write_text_atomically(json.dumps(audit, indent=2) + "\n", new_sidecar)
     files = {}
     for path in live:

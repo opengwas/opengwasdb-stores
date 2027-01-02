@@ -51,7 +51,13 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 
 from manifest_generation.gwas_vcf_to_ssf import analysis_id
-from manifest_generation.providers.besd.indel_references import NoIndelSettled, Resources, read_contig, write_table
+from manifest_generation.providers.besd.indel_references import (
+    UNSETTLED_SUFFIX,
+    NoIndelSettled,
+    Resources,
+    read_contig,
+    write_table,
+)
 from manifest_generation.source_inventory import InventoryError, atomic_write, sha256_file
 
 VERSION = 2
@@ -194,6 +200,7 @@ def _settle_indels(
     atomic_write(esi, "".join(
         f"{contig}\t{contig}:{start}:{a1}:{a2}\t0\t{start}\t{a1}\t{a2}\tnan\n" for contig, start, a1, a2 in indels))
     table.unlink(missing_ok=True)
+    Path(f"{table}{UNSETTLED_SUFFIX}").unlink(missing_ok=True)
     try:
         write_table(out_dir / "indels", table, resources, workers=workers)
     except NoIndelSettled:

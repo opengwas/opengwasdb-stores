@@ -81,7 +81,6 @@ from manifest_generation.selection import Selection, load_selection, select
 from manifest_generation.source_inventory import (
     InventoryError,
     SourceInventoryRow,
-    atomic_write,
     counts,
     inventory_counts,
     sha256_file,
@@ -92,6 +91,7 @@ from manifest_generation.source_metadata_table import (
     SourceMetadataTable,
     load_source_metadata_table,
 )
+from ogstores import record_files
 
 __all__ = [
     "FreezeError",
@@ -248,8 +248,8 @@ def write_frozen_inventory(frozen: FrozenInventory, inventory_path: Path, proven
     paths = frozen_paths(inventory_path.parent, inventory_path.name.removesuffix(".tsv"))
     table_text = render_connector(SOURCE_METADATA_TABLE, frozen.table.columns, frozen.frozen_table_rows())
     manifest_text = render_connector(ACQUISITION_MANIFEST, frozen.manifest.columns, frozen.frozen_manifest_rows())
-    atomic_write(paths.source_metadata_table, table_text)
-    atomic_write(paths.acquisition_manifest, manifest_text)
+    record_files.write_text(paths.source_metadata_table, table_text)
+    record_files.write_text(paths.acquisition_manifest, manifest_text)
     frozen_files = {
         "source_metadata_table": _frozen_file(paths.source_metadata_table, table_text),
         "acquisition_manifest": _frozen_file(paths.acquisition_manifest, manifest_text),
@@ -319,11 +319,31 @@ def render_provenance_yaml(
             },
             "unselected_entries": frozen.unselected_entries,
         },
-        "lineage": [
-            {"analysis_id": analysis_id, **entry.as_dict()} for analysis_id, entry in frozen.lineage
-        ],
+        "lineage": _lineage_document(frozen),
     }
     return yaml.safe_dump(document, sort_keys=False, default_flow_style=False, width=100, allow_unicode=True)
+
+
+def _lineage_document(frozen: FrozenInventory) -> list[dict[str, Any]]:
+    """Each changed file's lineage: by Analysis, or once for a BESD file set its Analyses share.
+
+    The frozen Acquisition Manifest has every row's own, so a file set of 20,000
+    genes is not written 20,000 times over (#742).
+    """
+    documents: list[dict[str, Any]] = []
+    shared: dict[tuple[str, str], dict[str, Any]] = {}
+    for analysis_id, lineage in frozen.lineage:
+        entry = frozen.manifest.entry(analysis_id)
+        document = lineage.as_dict()
+        if entry.members is None:
+            documents.append({"analysis_id": analysis_id, **document})
+            continue
+        key = (entry.location, repr(document))
+        if key not in shared:
+            shared[key] = {"file_set": entry.location, "analyses": 0, **document}
+            documents.append(shared[key])
+        shared[key]["analyses"] += 1
+    return documents
 
 
 class _ProvenanceParses:
@@ -368,7 +388,7 @@ def load_provenance(provenance_path: Path) -> Mapping[str, Any]:
     """A frozen snapshot's provenance document, cached by the content it was read from."""
     path = Path(provenance_path)
     try:
-        data = path.read_bytes()
+        data = record_files.read_bytes(path)
     except OSError as exc:
         raise FreezeError(f"frozen Source Inventory provenance not found: {path}") from exc
     return _parsed_provenance.parse(hashlib.sha256(data).hexdigest(), data)
@@ -382,7 +402,7 @@ def load_frozen_connectors(provenance_path: Path) -> tuple[SourceMetadataTable, 
     changed or gone.
     """
     provenance_path = Path(provenance_path)
-    if not provenance_path.is_file():
+    if not record_files.stored(provenance_path).is_file():
         raise FreezeError(f"frozen Source Inventory provenance not found: {provenance_path}")
     document = load_provenance(provenance_path)
     paths: list[Path] = []
@@ -395,9 +415,9 @@ def load_frozen_connectors(provenance_path: Path) -> tuple[SourceMetadataTable, 
             raise FreezeError(
                 f"{provenance_path} records no frozen {key}; it was not written by manifest_generation.freeze"
             ) from None
-        if not path.is_file():
+        if not record_files.stored(path).is_file():
             raise FreezeError(f"frozen {key} {path} named in {provenance_path} is missing")
-        actual = sha256_file(path)
+        actual = record_files.sha256(path)
         if actual != expected:
             raise FreezeError(
                 f"frozen {key} {path} has sha256 {actual}, but {provenance_path} records {expected}; "
@@ -448,7 +468,7 @@ def load_collection_intent(provenance_path: Path) -> CollectionIntent:
     optional can tell it from a changed one.
     """
     provenance_path = Path(provenance_path)
-    if not provenance_path.is_file():
+    if not record_files.stored(provenance_path).is_file():
         raise FreezeError(f"frozen Source Inventory provenance not found: {provenance_path}")
     document = load_provenance(provenance_path) or {}
     paths: list[Path] = []
@@ -462,12 +482,12 @@ def load_collection_intent(provenance_path: Path) -> CollectionIntent:
                 f"{provenance_path} records no original {key}; it was not written by "
                 "manifest_generation.freeze, so the collection's intent cannot be read"
             ) from None
-        if not path.is_file():
+        if not record_files.stored(path).is_file():
             raise OriginalMissingError(
                 f"the {key} original {path} named in {provenance_path} is missing, so the "
                 "Source Collection's intent cannot be read"
             )
-        actual = sha256_file(path)
+        actual = record_files.sha256(path)
         if actual != expected:
             raise FreezeError(
                 f"the {key} original {path} has sha256 {actual}, but {provenance_path} records "
@@ -520,7 +540,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     paths = frozen_paths(args.out_dir, args.snapshot_id)
     try:
-        existing = [str(path) for path in paths.all if path.exists()]
+        existing = [str(path) for path in map(record_files.stored, paths.all) if path.exists()]
         if existing:
             raise FreezeError(
                 f"{', '.join(existing)} already exists; a frozen Source Inventory is never "
