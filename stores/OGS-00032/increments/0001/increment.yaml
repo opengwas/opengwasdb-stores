@@ -1,34 +1,34 @@
 increment: 1
 store_id: OGS-00032
-status: candidate
-reason: Add 277 East Asian studies, Biobank Japan among them (#647), and store 24 Z-score studies per
-  SD (#643)
+status: accepted
+reason: Add 277 East Asian studies, Biobank Japan among them (#647), and store 24
+  Z-score studies per SD (#643)
 created_at: '2027-01-02T08:50:36Z'
 generator:
   version: sha256:de3aceb891c087b0acb1ededb45163c21952a11f33e721861aecc6e74d258614
   commands:
   - python3 -m manifest_generation.generate_candidate OGS-00032 --config resources/generators/gwas-catalog-eas-hybrid/release-eas-hybrid-full.yaml
     --collection-config resources/generators/opengwas-legacy-eas-hybrid/release-legacy-eas-hybrid.yaml
-    --increment --selection /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/roster.tsv --replacements
-    /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/tables/replacements.tsv --erratum-issue
-    643 --erratum-text-file /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/erratum.txt --reason
-    'Add 277 East Asian studies, Biobank Japan among them (#647), and store 24 Z-score studies per SD
-    (#643)' --registry-root stores --work-root /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/official
+    --increment --selection /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/roster.tsv
+    --replacements /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/tables/replacements.tsv
+    --erratum-issue 643 --erratum-text-file /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/erratum.txt
+    --reason 'Add 277 East Asian studies, Biobank Japan among them (#647), and store
+    24 Z-score studies per SD (#643)' --registry-root stores --work-root /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/official
     --cores 24 --stage all
   - opengwasdb resolve-analyses /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/official/OGS-00032/increment/sources/gwas-catalog-ssf/resolver/analyses.tsv
     /data/opengwasdb/work/resolution/gwas-catalog-ssf/checkpoint/cb035b3d5e01cafdbc7b97338703354fdac3a1fb52c566efb18473c84770e99b
-    --ancestry-reference /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz --ancestry-groups
-    /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv --reference-build GRCh38 --variant-reference
-    /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EAS-variants.txt.gz --default-source-reader-capability
-    opengwasdb.gwas-ssf --maf-floor 0.01 --tau 0.5 --delta 0.2 --n-min 5000 --residual-max 0.06 --n-workers
-    19 --resume
+    --ancestry-reference /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+    --ancestry-groups /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+    --reference-build GRCh38 --variant-reference /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EAS-variants.txt.gz
+    --default-source-reader-capability opengwasdb.gwas-ssf --maf-floor 0.01 --tau
+    0.5 --delta 0.2 --n-min 5000 --residual-max 0.06 --n-workers 19 --resume
   - opengwasdb resolve-analyses /data/opengwasdb/work/legacy-migration/eas-refresh-20261230/official/OGS-00032/increment/sources/opengwas-legacy-eas/resolver/analyses.tsv
     /data/opengwasdb/work/resolution/opengwas-legacy-eas/checkpoint/cb035b3d5e01cafdbc7b97338703354fdac3a1fb52c566efb18473c84770e99b
-    --ancestry-reference /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz --ancestry-groups
-    /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv --reference-build GRCh38 --variant-reference
-    /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EAS-variants.txt.gz --default-source-reader-capability
-    opengwasdb.gwas-ssf --maf-floor 0.01 --tau 0.5 --delta 0.2 --n-min 5000 --residual-max 0.06 --n-workers
-    4 --resume
+    --ancestry-reference /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+    --ancestry-groups /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+    --reference-build GRCh38 --variant-reference /data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EAS-variants.txt.gz
+    --default-source-reader-capability opengwasdb.gwas-ssf --maf-floor 0.01 --tau
+    0.5 --delta 0.2 --n-min 5000 --residual-max 0.06 --n-workers 4 --resume
 source_snapshot:
   shared_policy_digest: b56080049a6ad1a503655e979f0aa41bac09e90fda14bf338d05a72bd4fe3767
   sources:
@@ -71,11 +71,13 @@ source_snapshot:
       settings_formula: 2
     collection_policy_digest: 31e08b19444120dde6faf18ecdad8271bcca8aa32d33abe8cae1db0ce3bce27b
     redistribution:
-      terms: 'NHGRI-EBI GWAS Catalog summary statistics: CC0 1.0 unless the study page or a readme.txt
-        beside the file states otherwise (GWAS Catalog About, FAQ A6 and H7, https://www.ebi.ac.uk/gwas/docs/faq#faqH7CC0License);
-        files submitted before March 2021 are under the EMBL-EBI Terms of Use, which place no restriction
-        on redistribution beyond the data owner''s (Terms of Use, Data 3). Per-study licence fields not
-        read. The owner ruled these terms permitted on 27 December 2026.'
+      terms: 'NHGRI-EBI GWAS Catalog summary statistics: CC0 1.0 unless the study
+        page or a readme.txt beside the file states otherwise (GWAS Catalog About,
+        FAQ A6 and H7, https://www.ebi.ac.uk/gwas/docs/faq#faqH7CC0License); files
+        submitted before March 2021 are under the EMBL-EBI Terms of Use, which place
+        no restriction on redistribution beyond the data owner''s (Terms of Use, Data
+        3). Per-study licence fields not read. The owner ruled these terms permitted
+        on 27 December 2026.'
       url: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8131260403
       read_on: '2026-12-27'
       status: permitted
@@ -119,8 +121,8 @@ source_snapshot:
       settings_formula: 2
     collection_policy_digest: 3f5a5527ed8e5eaf9a076e90c9b9553c59a7c72126c7d0629022712cb2b57a06
     redistribution:
-      terms: 'Owner''s decision of 27 December 2026: the legacy OpenGWAS studies may be redistributed,
-        all of them, recorded as permitted under ADR 0046 §6.'
+      terms: 'Owner''s decision of 27 December 2026: the legacy OpenGWAS studies may
+        be redistributed, all of them, recorded as permitted under ADR 0046 §6.'
       url: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8130376157
       read_on: '2026-12-27'
       status: permitted
@@ -144,8 +146,8 @@ resolver:
 require_added: []
 drops: []
 replacements:
-- fault: 'rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)), per SD, estimated
-    from Z-scores'
+- fault: 'rebuild:z_to_beta: the beta column holds a Z-score; beta = z/sqrt(2p(1-p)(n+z^2)),
+    per SD, estimated from Z-scores'
   issue: https://github.com/opengwas/opengwasdb-stores/issues/643
   repaired:
   - checksum
@@ -179,38 +181,365 @@ replacements:
   - GCST90278674
 erratum:
   issue: '643'
-  text: 'Release Erratum: OGS-00032, 24 blood and serum studies put on a per-SD scale, and 277 studies
-    added (#643, #647)
+  text: 'Release Erratum: OGS-00032, 24 blood and serum studies put on a per-SD scale,
+    and 277 studies added (#643, #647)
 
 
     What was wrong
 
-    The source files of 24 published studies hold Z-scores in their effect column, each beside a standard
-    error of 1. The Store served them as effects, so their beta and SE were not on the scale they were
-    labelled with.
+    The source files of 24 published studies hold Z-scores in their effect column,
+    each beside a standard error of 1. The Store served them as effects, so their
+    beta and SE were not on the scale they were labelled with.
 
 
     What changed
 
-    Each was rebuilt under its own identifier from a copy of its file where beta and SE are converted
-    from the Z-score, the allele frequency and the sample size. Their effects are now per SD, estimated
-    from Z-scores. For every source association both releases hold, its Z-score and P value are as before,
-    but for rounding; a few rows differ in coverage, and imputed values are recomputed. If you used beta
+    Each was rebuilt under its own identifier from a copy of its file where beta and
+    SE are converted from the Z-score, the allele frequency and the sample size. Their
+    effects are now per SD, estimated from Z-scores. For every source association
+    both releases hold, its Z-score and P value are as before, but for rounding; a
+    few rows differ in coverage, and imputed values are recomputed. If you used beta
     or SE for any of these studies from an earlier release, fetch them again.
 
 
-    GCST90278651, GCST90278652, GCST90278653, GCST90278654, GCST90278655, GCST90278656, GCST90278657,
-    GCST90278658, GCST90278659, GCST90278660, GCST90278661, GCST90278662, GCST90278663, GCST90278664,
-    GCST90278665, GCST90278666, GCST90278667, GCST90278668, GCST90278669, GCST90278670, GCST90278671,
-    GCST90278672, GCST90278673, GCST90278674 are now per SD, estimated from Z-scores.
+    GCST90278651, GCST90278652, GCST90278653, GCST90278654, GCST90278655, GCST90278656,
+    GCST90278657, GCST90278658, GCST90278659, GCST90278660, GCST90278661, GCST90278662,
+    GCST90278663, GCST90278664, GCST90278665, GCST90278666, GCST90278667, GCST90278668,
+    GCST90278669, GCST90278670, GCST90278671, GCST90278672, GCST90278673, GCST90278674
+    are now per SD, estimated from Z-scores.
 
 
     What was added
 
-    277 East Asian studies: 220 from Sakaue 2021, 6 other GWAS Catalog studies, 40 from Biobank Japan
-    through legacy OpenGWAS, and 11 more legacy studies. The case and control counts of GCST91000483 and
-    GCST91000485 are estimates from their standard errors, because the paper gives none. The other 345
-    published studies keep their values.'
-acceptance: null
-accepted_warnings: []
+    277 East Asian studies: 220 from Sakaue 2021, 6 other GWAS Catalog studies, 40
+    from Biobank Japan through legacy OpenGWAS, and 11 more legacy studies. The case
+    and control counts of GCST91000483 and GCST91000485 are estimates from their standard
+    errors, because the paper gives none. The other 345 published studies keep their
+    values.'
+acceptance:
+  accepted_by: 'Gibran Hemani (explodecomputer), approvals on opengwasdb-stores#647:
+    issuecomment-8303053684 and -8306250926; entered by the orchestrator'
+  accepted_at: '2027-01-02T11:36:29Z'
+  reviewed_analysis_ids:
+  - GCST90018563
+  - GCST90018564
+  - GCST90018565
+  - GCST90018566
+  - GCST90018567
+  - GCST90018568
+  - GCST90018569
+  - GCST90018570
+  - GCST90018571
+  - GCST90018572
+  - GCST90018573
+  - GCST90018574
+  - GCST90018575
+  - GCST90018576
+  - GCST90018577
+  - GCST90018578
+  - GCST90018579
+  - GCST90018580
+  - GCST90018581
+  - GCST90018582
+  - GCST90018583
+  - GCST90018584
+  - GCST90018585
+  - GCST90018586
+  - GCST90018587
+  - GCST90018588
+  - GCST90018589
+  - GCST90018590
+  - GCST90018591
+  - GCST90018592
+  - GCST90018593
+  - GCST90018594
+  - GCST90018595
+  - GCST90018596
+  - GCST90018597
+  - GCST90018598
+  - GCST90018599
+  - GCST90018600
+  - GCST90018601
+  - GCST90018602
+  - GCST90018603
+  - GCST90018604
+  - GCST90018605
+  - GCST90018606
+  - GCST90018607
+  - GCST90018608
+  - GCST90018609
+  - GCST90018610
+  - GCST90018611
+  - GCST90018612
+  - GCST90018613
+  - GCST90018614
+  - GCST90018615
+  - GCST90018616
+  - GCST90018617
+  - GCST90018618
+  - GCST90018619
+  - GCST90018620
+  - GCST90018621
+  - GCST90018622
+  - GCST90018623
+  - GCST90018624
+  - GCST90018625
+  - GCST90018626
+  - GCST90018627
+  - GCST90018628
+  - GCST90018629
+  - GCST90018630
+  - GCST90018631
+  - GCST90018632
+  - GCST90018633
+  - GCST90018634
+  - GCST90018635
+  - GCST90018636
+  - GCST90018637
+  - GCST90018638
+  - GCST90018639
+  - GCST90018640
+  - GCST90018641
+  - GCST90018642
+  - GCST90018643
+  - GCST90018644
+  - GCST90018645
+  - GCST90018646
+  - GCST90018647
+  - GCST90018648
+  - GCST90018649
+  - GCST90018650
+  - GCST90018651
+  - GCST90018652
+  - GCST90018653
+  - GCST90018654
+  - GCST90018655
+  - GCST90018656
+  - GCST90018657
+  - GCST90018658
+  - GCST90018659
+  - GCST90018660
+  - GCST90018661
+  - GCST90018662
+  - GCST90018663
+  - GCST90018664
+  - GCST90018665
+  - GCST90018666
+  - GCST90018667
+  - GCST90018668
+  - GCST90018669
+  - GCST90018670
+  - GCST90018671
+  - GCST90018672
+  - GCST90018673
+  - GCST90018674
+  - GCST90018675
+  - GCST90018676
+  - GCST90018677
+  - GCST90018678
+  - GCST90018679
+  - GCST90018680
+  - GCST90018681
+  - GCST90018682
+  - GCST90018683
+  - GCST90018684
+  - GCST90018685
+  - GCST90018686
+  - GCST90018687
+  - GCST90018688
+  - GCST90018689
+  - GCST90018690
+  - GCST90018691
+  - GCST90018692
+  - GCST90018693
+  - GCST90018694
+  - GCST90018695
+  - GCST90018696
+  - GCST90018697
+  - GCST90018698
+  - GCST90018699
+  - GCST90018700
+  - GCST90018701
+  - GCST90018702
+  - GCST90018703
+  - GCST90018704
+  - GCST90018705
+  - GCST90018706
+  - GCST90018707
+  - GCST90018708
+  - GCST90018709
+  - GCST90018710
+  - GCST90018711
+  - GCST90018712
+  - GCST90018713
+  - GCST90018714
+  - GCST90018715
+  - GCST90018716
+  - GCST90018717
+  - GCST90018718
+  - GCST90018719
+  - GCST90018720
+  - GCST90018721
+  - GCST90018722
+  - GCST90018723
+  - GCST90018724
+  - GCST90018725
+  - GCST90018726
+  - GCST90018727
+  - GCST90018728
+  - GCST90018729
+  - GCST90018730
+  - GCST90018731
+  - GCST90018732
+  - GCST90018733
+  - GCST90018734
+  - GCST90018735
+  - GCST90018736
+  - GCST90018737
+  - GCST90018738
+  - GCST90018739
+  - GCST90018740
+  - GCST90018741
+  - GCST90018742
+  - GCST90018743
+  - GCST90018744
+  - GCST90018745
+  - GCST90018746
+  - GCST90018747
+  - GCST90018748
+  - GCST90018749
+  - GCST90018750
+  - GCST90018751
+  - GCST90018752
+  - GCST90018753
+  - GCST90018754
+  - GCST90018755
+  - GCST90018756
+  - GCST90018757
+  - GCST90018758
+  - GCST90018759
+  - GCST90018760
+  - GCST90018761
+  - GCST90018762
+  - GCST90018763
+  - GCST90018764
+  - GCST90018765
+  - GCST90018766
+  - GCST90018767
+  - GCST90018768
+  - GCST90018769
+  - GCST90018770
+  - GCST90018771
+  - GCST90018772
+  - GCST90018773
+  - GCST90018774
+  - GCST90018775
+  - GCST90018776
+  - GCST90018777
+  - GCST90018778
+  - GCST90018779
+  - GCST90018780
+  - GCST90018781
+  - GCST90018782
+  - GCST90278651
+  - GCST90278652
+  - GCST90278653
+  - GCST90278654
+  - GCST90278655
+  - GCST90278656
+  - GCST90278657
+  - GCST90278658
+  - GCST90278659
+  - GCST90278660
+  - GCST90278661
+  - GCST90278662
+  - GCST90278663
+  - GCST90278664
+  - GCST90278665
+  - GCST90278666
+  - GCST90278667
+  - GCST90278668
+  - GCST90278669
+  - GCST90278670
+  - GCST90278671
+  - GCST90278672
+  - GCST90278673
+  - GCST90278674
+  - GCST90726610
+  - GCST90854289
+  - GCST90939790
+  - GCST91000483
+  - GCST91000485
+  - GCST91006849
+  - bbj-a-111
+  - bbj-a-125
+  - bbj-a-13
+  - bbj-a-159
+  - bbj-a-16
+  - bbj-a-18
+  - bbj-a-19
+  - bbj-a-2
+  - bbj-a-21
+  - bbj-a-22
+  - bbj-a-28
+  - bbj-a-29
+  - bbj-a-3
+  - bbj-a-30
+  - bbj-a-32
+  - bbj-a-33
+  - bbj-a-34
+  - bbj-a-35
+  - bbj-a-4
+  - bbj-a-42
+  - bbj-a-43
+  - bbj-a-45
+  - bbj-a-47
+  - bbj-a-48
+  - bbj-a-51
+  - bbj-a-59
+  - bbj-a-60
+  - bbj-a-62
+  - bbj-a-63
+  - bbj-a-7
+  - bbj-a-71
+  - bbj-a-75
+  - bbj-a-78
+  - bbj-a-79
+  - bbj-a-80
+  - bbj-a-81
+  - bbj-a-82
+  - bbj-a-83
+  - bbj-a-86
+  - bbj-a-92
+  - ieu-a-1015
+  - ieu-a-1021
+  - ieu-a-11
+  - ieu-a-293
+  - ieu-a-831
+  - ieu-a-969
+  - ieu-a-983
+  - ieu-b-5070
+  - ieu-b-5071
+  - ieu-b-5101
+  - ieu-b-70
+  content_sha256: 646c25dc61facdafd88904de48d8b5588058c2f3cc2bf586254e96d07400ddc7
+accepted_warnings:
+- message: analysis 'bbj-a-62' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approvals on opengwasdb-stores#647:
+    issuecomment-8303053684 and -8306250926; entered by the orchestrator; direction-checks.tsv:
+    passed against GCST90029036 at 4814325 variants'
+  accepted_at: '2027-01-02T11:36:29Z'
+- message: analysis 'bbj-a-63' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approvals on opengwasdb-stores#647:
+    issuecomment-8303053684 and -8306250926; entered by the orchestrator; direction-checks.tsv:
+    passed against GCST90029037 at 4812249 variants'
+  accepted_at: '2027-01-02T11:36:29Z'
+- message: analysis 'ieu-a-831' stores the LD panel's frequencies (eaf_source=reference_panel),
+    so its effect direction has not been checked against them
+  accepted_by: 'Gibran Hemani (explodecomputer), approvals on opengwasdb-stores#647:
+    issuecomment-8303053684 and -8306250926; entered by the orchestrator; direction-checks.tsv:
+    passed against GCST90018690 at 958888 variants'
+  accepted_at: '2027-01-02T11:36:29Z'
 published: null
