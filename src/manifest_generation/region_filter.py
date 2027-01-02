@@ -15,6 +15,12 @@ generator's, reproduced row for row:
 - **suggestive leads**: of the remaining rows with ``significant_p < p_value
   <= suggestive_p``, the strongest first, each kept only when no lead already
   kept on its chromosome is within ``suggestive_lead_min_distance_bp``;
+- **suggestive ranges** (only a policy with ``suggestive_flank_bp``): every row
+  within that flank of a suggestive row outside the cis and trans regions whose
+  minor allele frequency is at least ``suggestive_min_maf``, so a weaker signal
+  can be fine-mapped later. Rarer suggestive rows, whose chance low p-values
+  would otherwise open windows across the genome, keep the lead rule; a lead
+  inside a range is part of it. A row with no allele frequency counts as rare. Both kinds of region are ``suggestive_trans``;
 - **the QC panel**: every row at a QC-panel position, whatever its p-value, so
   Analysis Resolution can still measure ancestry and phenotype SD. It is part
   of every region policy, never optional.
@@ -37,6 +43,7 @@ import gzip
 import math
 import os
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Iterator
 
@@ -75,8 +82,13 @@ REQUIRED_SOURCE_COLUMNS: tuple[str, ...] = (
     "beta", "standard_error", "p_value",
 )
 
+#: The column a policy with suggestive ranges also needs.
+FREQUENCY_COLUMN: str = "effect_allele_frequency"
+
 #: The values that mean "no value" in a source cell (``data.table::fread``'s).
 _MISSING: frozenset[bytes] = frozenset({b"", b"NA"})
+#: The engine's readers' missing values (``opengwasdb.readers.columnar``), for a frequency.
+_MISSING_FREQUENCY: frozenset[bytes] = frozenset({b"", b".", b"NA", b"#NA", b"NaN", b"nan", b"None"})
 
 
 class RegionFilterError(ValueError):
@@ -95,6 +107,10 @@ class RegionPolicy:
     suggestive_lead_min_distance_bp: int
     #: Only for ``cis_and_signals``.
     cis_flank_bp: int | None = None
+    #: Bases kept around each suggestive row at ``suggestive_min_maf`` or more.
+    #: Declared together or not at all; without them only leads are kept.
+    suggestive_flank_bp: int | None = None
+    suggestive_min_maf: float | None = None
 
 
 @dataclass(frozen=True)
@@ -145,8 +161,8 @@ REGION_KINDS: tuple[str, ...] = ("cis", "significant_trans", "suggestive_trans",
 class Region:
     """One region a filtered file kept, as R's ``sparse_regions.tsv`` recorded it.
 
-    A cis window or a merged significant-trans range, each with the rows kept
-    in it; a suggestive lead, a one-base region named by its ``variant_id``
+    A cis window or a merged significant-trans or suggestive range, each with
+    the rows kept in it; a suggestive lead, a one-base region named by its ``variant_id``
     (else its ``rsid``); or the QC-panel rows kept on one chromosome, spanning
     the first to the last. Ends are included.
     """
@@ -171,7 +187,7 @@ class FilterSummary:
     suggestive_leads: int
     qc_panel_rows: int
     #: The plan in R's order: cis, then trans ranges by chromosome (as text) and
-    #: start, then leads and QC-panel chromosomes in file order.
+    #: start, then suggestive ranges likewise, then leads and QC-panel chromosomes in file order.
     regions: tuple[Region, ...] = ()
 
     def counts(self) -> dict[str, int]:
@@ -187,6 +203,8 @@ class _Signal:
     chromosome: str
     position: int
     p_value: float
+    #: At or above the policy's ``suggestive_min_maf``; False when it has none.
+    common: bool = False
 
 
 def filter_file(
@@ -200,9 +218,14 @@ def filter_file(
     """Filter ``source`` to ``policy`` into ``destination`` (gzip), atomically."""
     source, destination = Path(source), Path(destination)
     header, columns = _read_header(source)
+    if policy.suggestive_flank_bp is not None and FREQUENCY_COLUMN not in columns:
+        raise RegionFilterError(
+            f"{source}: the region policy keeps suggestive ranges by allele frequency, and the "
+            f"file has no {FREQUENCY_COLUMN} column"
+        )
     signals = [
-        _Signal(index, chromosome, position, p_value)
-        for index, _line, chromosome, position, p_value in _rows(source, columns)
+        _Signal(index, chromosome, position, p_value, _is_common(line, columns, policy, source, index))
+        for index, line, chromosome, position, p_value in _rows(source, columns)
         if p_value <= policy.suggestive_p
     ]
     cis = _cis_intervals(policy, target)
@@ -213,14 +236,23 @@ def filter_file(
         if signal.p_value <= policy.significant_p
         and not _contains(cis, signal.chromosome, signal.position)
     )
-    leads = pick_leads(
-        (
-            signal for signal in signals
-            if signal.p_value > policy.significant_p
-            and not _contains(cis, signal.chromosome, signal.position)
-            and not _contains(trans, signal.chromosome, signal.position)
-        ),
-        policy.suggestive_lead_min_distance_bp,
+    weaker = [
+        signal for signal in signals
+        if signal.p_value > policy.significant_p
+        and not _contains(cis, signal.chromosome, signal.position)
+        and not _contains(trans, signal.chromosome, signal.position)
+    ]
+    flank = policy.suggestive_flank_bp or 0
+    suggestive = merge_intervals(
+        (signal.chromosome, max(1, signal.position - flank), signal.position + flank)
+        for signal in weaker if signal.common
+    )
+    # Picked among them all, as without ranges, so a range only ever adds rows;
+    # a lead inside one is part of it, not a region of its own.
+    by_index = {signal.index: signal for signal in weaker}
+    leads = frozenset(
+        index for index in pick_leads(weaker, policy.suggestive_lead_min_distance_bp)
+        if not _contains(suggestive, by_index[index].chromosome, by_index[index].position)
     )
 
     input_rows = retained = cis_rows = trans_rows = qc_rows = 0
@@ -237,14 +269,19 @@ def filter_file(
                     input_rows += 1
                     in_cis = _contains(cis, chromosome, position)
                     in_trans = _contains(trans, chromosome, position)
+                    in_suggestive = _contains(suggestive, chromosome, position)
                     in_panel = (chromosome, position) in qc_panel.positions
-                    if in_cis or in_trans or in_panel or index in leads:
+                    if in_cis or in_trans or in_suggestive or in_panel or index in leads:
                         out.write(line if line.endswith(b"\n") else line + b"\n")
                         retained += 1
                         cis_rows += in_cis
                         trans_rows += in_trans
                         qc_rows += in_panel
-                        for kind, intervals, inside in (("cis", cis, in_cis), ("significant_trans", trans, in_trans)):
+                        for kind, intervals, inside in (
+                            ("cis", cis, in_cis),
+                            ("significant_trans", trans, in_trans),
+                            ("suggestive_trans", suggestive, in_suggestive),
+                        ):
                             if inside:
                                 key = (kind, chromosome, _locate(intervals, chromosome, position))
                                 in_interval[key] = in_interval.get(key, 0) + 1
@@ -271,7 +308,9 @@ def filter_file(
         qc_panel_rows=qc_rows,
         regions=tuple(
             Region(kind, chromosome, start, end, in_interval.get((kind, chromosome, at), 0))
-            for kind, intervals in (("cis", cis), ("significant_trans", trans))
+            for kind, intervals in (
+                ("cis", cis), ("significant_trans", trans), ("suggestive_trans", suggestive),
+            )
             for chromosome in sorted(intervals)
             for at, (start, end) in enumerate(intervals[chromosome])
         )
@@ -320,6 +359,27 @@ def _read_header(path: Path) -> tuple[bytes, dict[str, int]]:
     if missing:
         raise RegionFilterError(f"{path}: source file is missing required column(s) {', '.join(missing)}")
     return header, {name: position for position, name in enumerate(names)}
+
+
+def _is_common(
+    line: bytes, columns: dict[str, int], policy: RegionPolicy, path: Path, index: int
+) -> bool:
+    """Whether a row's minor allele frequency reaches the policy's ``suggestive_min_maf``."""
+    if policy.suggestive_min_maf is None:
+        return False
+    value = line.rstrip(b"\r\n").split(b"\t")[columns[FREQUENCY_COLUMN]]
+    if value in _MISSING_FREQUENCY:
+        return False
+    try:
+        frequency = Decimal(value.decode("utf-8"))
+    except (ArithmeticError, ValueError):
+        raise RegionFilterError(
+            f"{path}: data row {index + 1}: {value!r} is not an allele frequency"
+        ) from None
+    if frequency.is_nan():
+        return False
+    # Decimal, so 0.9 is a minor allele frequency of 0.1 and not just under it.
+    return min(frequency, 1 - frequency) >= Decimal(str(policy.suggestive_min_maf))
 
 
 def _rows(path: Path, columns: dict[str, int]) -> Iterator[tuple[int, bytes, str, int, float]]:

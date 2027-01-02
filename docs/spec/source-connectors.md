@@ -408,7 +408,7 @@ file for that Analysis -- an explained absence (see Freeze).
 | `original_bytes` | No; only with lineage | The original's size. It stands in for `original_sha256` only for an original filtered before acquisition checksummed it, and since deleted: Chen 2023's files, filtered by the retired R generator, whose `filter_summary.tsv` recorded each original's size and no checksum. |
 | `fault`, `repair` | No; both or neither, only with lineage | The reviewed source defect and the correction acquisition made in this copy (ADR 0046 §9). `original_sha256` is the input's checksum and `sha256` the corrected copy's; both are required. The original is kept. |
 | `repair_parameters` | Only with `repair`; required in effect for the counted repairs (`linear_0_1`, `neff_z_to_log_or`, `per_genotype_sd_standardised`, `per_genotype_sd_lmor`) | What the copy was made with, from its `repair-source` record, one canonical JSON object bound to the copy by `sha256` (#643): `case_fraction`, and for `neff_z_to_log_or` also `neff_expected`. A `per_genotype_sd_*` copy's factor besides `1/sqrt(2p(1-p))` is `1/sqrt(k(1-k))` or `sqrt(k(1-k))`; a `linear_0_1` copy's factor is `1/(k(1-k))`, so Manifest Generation refuses to resolve a copy whose parameters are not those the reviewed counts give, and refuses one that records none. |
-| `region_policy` | No; only with lineage | The region policy a region-filtered file was filtered to: one JSON object with sorted keys and no spaces, naming `region_policy_id` and `association_coverage` (`signals_only` or `cis_and_signals`), `trans_flank_bp` and `suggestive_lead_min_distance_bp` (whole bases), `significant_p` and `suggestive_p` (in (0, 1]), the QC panel's `resource_id` and `sha256` (every policy keeps one, ADR 0036), and for a cis policy `cis_flank_bp` and the `target` span used (`chromosome`, `start`, `end`). A policy missing any of them, or a cis flank or target on a signals-only one, is refused. |
+| `region_policy` | No; only with lineage | The region policy a region-filtered file was filtered to: one JSON object with sorted keys and no spaces, naming `region_policy_id` and `association_coverage` (`signals_only` or `cis_and_signals`), `trans_flank_bp` and `suggestive_lead_min_distance_bp` (whole bases), `significant_p` and `suggestive_p` (in (0, 1]), the QC panel's `resource_id` and `sha256` (every policy keeps one, ADR 0036), for a policy that keeps suggestive ranges `suggestive_flank_bp` (whole bases) and `suggestive_min_maf` (in (0, 0.5]), both or neither, and for a cis policy `cis_flank_bp` and the `target` span used (`chromosome`, `start`, `end`). A policy missing any of them, or a cis flank or target on a signals-only one, is refused. |
 | `source_probe_id`, `members` | No; both or neither, only on a ready row | A BESD file set several Analyses share (#291): `location` is the file set's prefix, `source_probe_id` the `.epi` probe this Analysis reads, and `members` one JSON object with sorted keys and no spaces naming exactly `.besd`, `.epi` and `.esi`, each with its `bytes` and lower-case `sha256`. The `bytes` and `sha256` columns are the `.besd` member's and are refused if they are not. Identity and verification are defined once, in the [release metadata schema](../release-metadata-schema.md#besd-file-sets). |
 
 A duplicate `source_analysis_id` is refused, and so is a file -- a `location`
@@ -487,7 +487,11 @@ the strongest first, each kept only when every lead already kept on its
 chromosome is more than `suggestive_lead_min_distance_bp` away (equal p-values in
 file order); and every row at a QC-panel position, whatever its p-value, so
 Analysis Resolution can still measure ancestry and phenotype SD. A row with no
-position or p-value is dropped. Kept rows are the source's own lines, with its
+position or p-value is dropped. A policy that declares `suggestive_flank_bp` and
+`suggestive_min_maf` also keeps every row within that flank of a suggestive row
+outside the cis and significant regions whose minor allele frequency is at least
+the floor; a lead inside such a range is part of it, not a region of its own. The
+source must have an `effect_allele_frequency` column. Kept rows are the source's own lines, with its
 header: the filter selects and never reformats.
 
 Before a filtered file's row is recorded, its plan and counts go beside the
@@ -499,7 +503,7 @@ bind them:
   `region_kind`, `chromosome`, `start`, `end`, `source_genome_build`,
   `target_id`, `target_label`, `lead_variant_id`, `pvalue_threshold`,
   `n_variants_retained`, `region_policy_id`): the cis window and each merged
-  significant-trans range with the rows kept in it, each suggestive lead as a
+  significant-trans and suggestive range with the rows kept in it, each suggestive lead as a
   one-base region named by its `variant_id` (else `rsid`), and the QC-panel rows
   kept on each chromosome, first to last;
 - `<manifest-stem>.filter-summary.tsv`, one row per filtered file:
@@ -905,7 +909,7 @@ config names as a Reference Resource (#292).
 
 ### QTL studies published as per-chromosome BESD files
 
-`src/manifest_generation/providers/besd/` has three modules for a gene-level QTL study
+`src/manifest_generation/providers/besd/` has five modules for a gene-level QTL study
 whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the first user:
 `resources/generators/brainmeta-cis-eqtl/README.md` has its commands).
 
@@ -915,10 +919,24 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   lineage, and comment lines are not copied. A probe's lineage is the chromosome file set it came from. A probe
   in two files, a file that is not SPARSE_FILE_TYPE_3 and one its own counts do not fill
   are refused. An existing output is never rewritten, and a refused join leaves none.
+- **`published_values`** puts a study's published betas and SEs into its GRCh38 per-chromosome
+  file sets, before `acquire`. A BESD file SMR made from text has SEs worked out from the P
+  values, which are too large for strong associations where the P came from a t-test, so a
+  file set is compared with its source first. The published GRCh37 table is lifted here, and
+  an association with no published match at its position and alleles is left out and
+  counted. It also writes each probe's published sample size.
+- **`gtex_values`** does the same for a GTEx v10 tissue, from GTEx's per-chromosome Parquet
+  files. It writes a new file set from the published rows and checks the given one against
+  them: a beta, allele frequency or variant that differs for any other reason than the two
+  known faults stops it. The faults are SEs worked out from P values, and round positions
+  (`1.6e+07`) read back as one digit, which also lost associations. Both are put right, and
+  a published row with no SE is left out. GTEx's `variant_id` names the reference allele, so
+  the indel table comes from it. The counts are in `<out>.published-values.yaml`.
 - **`source_metadata_adapter`** writes the Source Metadata Table from the `.epi`, one row
   per Ensembl gene. The Analysis id is the probe as the file spells it, with any version;
-  the target gene is unversioned; the label is the `.epi`'s gene symbol. The sample size,
-  tissue and publication are the operator's statements, the same on every row.
+  the target gene is unversioned; the label is the `.epi`'s gene symbol. The tissue and
+  publication are the operator's statements, the same on every row. So is the sample size,
+  unless `--sample-size-table` gives each probe its published one.
 - **`indel_references`** writes the table `build-ragged-besd --indel-references` reads
   (opengwasdb ADR 0129). A BESD file does not say which allele of an indel is the
   reference, so each indel is read both ways on GRCh38. The reading kept is the one that is
@@ -926,7 +944,7 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   matches the `.esi`'s. An indel is left out where neither settles it, where the two
   disagree, where the chosen variant's panel frequency is more than 0.2 away, and where only
   the genome sequence would settle it. It is also left out where the chosen reference allele
-  is not GRCh37's own sequence. The counts are in `<table>.provenance.yaml`.
+  is not the source build's own sequence. A GRCh38 file set is read with `--source-build GRCh38`, with no lift. The counts are in `<table>.provenance.yaml`.
 
 ## Selection
 

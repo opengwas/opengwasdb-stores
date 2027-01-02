@@ -1,0 +1,25 @@
+acquisition_manifest: resources/generators/gwas-catalog-ragged/connectors/qin-2022.acquisition-manifest.tsv
+written_by: manifest_generation.region_filtered_acquisition
+originals:
+  path: resources/generators/gwas-catalog-ragged/connectors/qin-2022.originals.acquisition-manifest.tsv
+  sha256: 1ec75d39e65af6bad2cba47da1300c436e533aafea62d4a70c134b3aff002bee
+filter_tool: manifest_generation.region_filter sha256:a28a69d508b5c5ca809c10d885402d601410ee66d2bc39010cb066b0102062d0
+region_policy:
+  region_policy_id: sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
+  association_coverage: signals_only
+  trans_flank_bp: 1000000
+  significant_p: 5.0e-08
+  suggestive_p: 1.0e-05
+  suggestive_lead_min_distance_bp: 100000
+  qc_panel:
+    resource_id: qc-panel-hg38
+    sha256: 0bfe49c9f8083b7f8a3c9bb79b40b7540e8eb47f3e5e9524dbd0d591dc5bca88
+  suggestive_flank_bp: 1000000
+  suggestive_min_maf: 0.01
+evidence:
+  filter_summary:
+    path: resources/generators/gwas-catalog-ragged/connectors/qin-2022.acquisition-manifest.filter-summary.tsv
+    sha256: 46fa5360a80265a58883901d2652e68ff7651174528308cfa1fc85f54c98cb47
+  sparse_regions:
+    path: resources/generators/gwas-catalog-ragged/connectors/qin-2022.acquisition-manifest.sparse-regions.tsv
+    sha256: 9c0cabfd28ca326fdc01bfac92c2d10bde2308db7707bfb520bb12c71b84f676

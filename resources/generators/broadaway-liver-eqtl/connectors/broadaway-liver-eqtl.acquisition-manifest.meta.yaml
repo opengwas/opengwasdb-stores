@@ -1,0 +1,398 @@
+acquisition_manifest: resources/generators/broadaway-liver-eqtl/connectors/broadaway-liver-eqtl.acquisition-manifest.tsv
+sha256: 83b582e577279e11b956431303e0798f4b9956d0baeb8e067776eadad95f73a1
+rows: 19021
+readiness_counts:
+  ok: 19021
+written_by: manifest_generation.providers.besd.acquire sha256:36076a37919bf0ab0e553918ef8bf2a6ab9335900809b131d5df88b497441306
+joined_from:
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr1
+  members:
+    .besd:
+      bytes: 158483248
+      sha256: 961b42b91d61a836a48564cc1cb797aeef1e91cfd3783d335d525bea9605aa24
+    .epi:
+      bytes: 77781
+      sha256: 433e7bd0dcfe336068df9fc4c00d7f0eb2840f88c80ffcb8548f1f81b1789ac8
+    .esi:
+      bytes: 23784035
+      sha256: 134104c828237372c7d00c4675ede2928dc1da1bb5f92d1b32404fb477234fb1
+  counts:
+    probes: 2047
+    snps: 585697
+    associations: 9903151
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr2
+  members:
+    .besd:
+      bytes: 110094848
+      sha256: d1020adaa57449e3397fbd4bf6062454c067e8c2f980ffbb0a5153494baf6008
+    .epi:
+      bytes: 48923
+      sha256: 523fb0ed602005216d3aee6c4acf6844703d90715bbda0f8c55106e50ac29faa
+    .esi:
+      bytes: 26261487
+      sha256: 977e9e6a442981356591df1ac626c8a0523ea09f72001e09fab3ed9b0724f1fd
+  counts:
+    probes: 1284
+    snps: 647014
+    associations: 6879639
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr3
+  members:
+    .besd:
+      bytes: 93976128
+      sha256: 1ad2ebd424b683bb352c321efaf1cb9772d033622398162f2860f0a533b604d9
+    .epi:
+      bytes: 41393
+      sha256: c9d1693380dc3e4c372429336972f6df5edfff4a818068220341afaabd482efd
+    .esi:
+      bytes: 22515437
+      sha256: 868e92db7fbc565333880c493052369f3d0511beefd08b2cd5257e9c5795aaab
+  counts:
+    probes: 1090
+    snps: 557687
+    associations: 5872413
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr4
+  members:
+    .besd:
+      bytes: 72480384
+      sha256: 36d6dba7f452c1f44c5e2c95bb8874a29cbddd384c4c3462714c08651a58d7b6
+    .epi:
+      bytes: 28785
+      sha256: 45f91cbc2a41a1a6e36d7859b6a164827fe22a046a6b1c36b5af5787b2b58c2f
+    .esi:
+      bytes: 21449586
+      sha256: 89fa1df5fec0397721a527bfe8a0f19d07da082e8710be1c9108264e045f9483
+  counts:
+    probes: 763
+    snps: 531089
+    associations: 4529256
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr5
+  members:
+    .besd:
+      bytes: 76208656
+      sha256: 6c781421be3c018bd02449e5f548be96ff7fa05ce6176fca43202a63665f31e2
+    .epi:
+      bytes: 33717
+      sha256: ab6c2fb36064184c348b566fe54a65192b17cbb45592434e74a59856289dcd8b
+    .esi:
+      bytes: 19951166
+      sha256: 26939ee42d5aa34b8f11549651e9f238fd017f543ea8dbee45848cbae3e393b2
+  counts:
+    probes: 883
+    snps: 494924
+    associations: 4762153
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr6
+  members:
+    .besd:
+      bytes: 87066448
+      sha256: cbfe1fa8956e35d23fab2e4388e3be50bafd7607ee7dc4fa8715a933ca75764a
+    .epi:
+      bytes: 39453
+      sha256: 59e6cc4cfe25ade88028383bf0b4ee87d76556c63109b81abbe1b9b15d4463da
+    .esi:
+      bytes: 20034828
+      sha256: ca866e9697f92774c84fb0fb2a065791757cb7d79de8d52bdda0ea6831378505
+  counts:
+    probes: 1046
+    snps: 498017
+    associations: 5440602
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr7
+  members:
+    .besd:
+      bytes: 74076448
+      sha256: aaf9de43f2e8354f8550cd892e434fb70d6f3b69a1783dcc91edc27ce6fc4b43
+    .epi:
+      bytes: 34774
+      sha256: d13c84492bd1312a3f627fb5b8ae1448351b938ba77fc2ee60fe0faccfe6566c
+    .esi:
+      bytes: 17690995
+      sha256: 2a3d4e338f218ac9723d08c12480fb1b94a4e95dc1c8a0402341b381c649fbd8
+  counts:
+    probes: 916
+    snps: 441605
+    associations: 4628857
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr8
+  members:
+    .besd:
+      bytes: 59101488
+      sha256: 2429fc7ad2945b5400f0baf2c8d6a8baa8ebd71c7f0d6cf9e1e879bef22fbb73
+    .epi:
+      bytes: 26050
+      sha256: 563719b95b1822fac84b35c2a65d95f05ca6f5c455b9c06b895c3fcaf2084781
+    .esi:
+      bytes: 16894594
+      sha256: 980cf4c1a874c4cdf3f94c2a33a22d84f582426b334619d7effbb30a5b37d1d5
+  counts:
+    probes: 689
+    snps: 424126
+    associations: 3693149
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr9
+  members:
+    .besd:
+      bytes: 63071008
+      sha256: c5c22d3646caf65bf24da8cf7ff5fd6becdc53df4ed72665f0e2e3aac43458f2
+    .epi:
+      bytes: 29422
+      sha256: 83a7abd6b0cfc91eada48f294c1d4ace9e5f9e950483c1563b244f8ac7a727a9
+    .esi:
+      bytes: 13082940
+      sha256: b0fab9d1ef820d0dd6da6f812b758f490e6ead056765071b5d3d283a91033a4d
+  counts:
+    probes: 774
+    snps: 328026
+    associations: 3941159
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr10
+  members:
+    .besd:
+      bytes: 68313456
+      sha256: 1a8561d0b65a0d372dc90772dfe176300dba787f6c9efcd10163b602087434f9
+    .epi:
+      bytes: 29225
+      sha256: 9b52cade4d3c96625f3e1a50a9110c197ea8eb28079f27590b52876756fc9644
+    .esi:
+      bytes: 16501320
+      sha256: b90c98152032009a1a7d5daf3f92e959bbb0fc459de40387229ee5bdc378ae7f
+  counts:
+    probes: 752
+    snps: 394641
+    associations: 4268834
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr11
+  members:
+    .besd:
+      bytes: 114512384
+      sha256: 546d9a1929056714ae0c251568e1a9c44cd9a1607a9156d361c192424e0a696b
+    .epi:
+      bytes: 49807
+      sha256: 092c9cbaa4eb3cf56cdd102ee5c76549009fed2bbb85b2e1a4b3032445e5d418
+    .esi:
+      bytes: 15866990
+      sha256: fed9448968c7b82831220d12180efadf4a6b7062a9ddda06bb8728d316075aed
+  counts:
+    probes: 1292
+    snps: 378655
+    associations: 7155727
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr12
+  members:
+    .besd:
+      bytes: 90510000
+      sha256: b9d16f8789250566442fd2a60f2946388cada2b359751a5799d4f96ddeda72c6
+    .epi:
+      bytes: 40085
+      sha256: bf8834b090af92ab9c37c42be9237d5483776a609244275cc926f2eb8744a10f
+    .esi:
+      bytes: 15924713
+      sha256: 2b5b1853878270f4c27c1c16ba1ff7999a0072a136457b257293962e1f9a1aeb
+  counts:
+    probes: 1038
+    snps: 380041
+    associations: 5655832
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr13
+  members:
+    .besd:
+      bytes: 32240496
+      sha256: aa46c605880c372e72b024d2497035e2bd934a1d93c4db3746a6ab9a3c6f0b9e
+    .epi:
+      bytes: 12903
+      sha256: f1f5eb7a1675f5220e7d072118ccf54722d1def66cadce2260dfe168b3be9db6
+    .esi:
+      bytes: 11588391
+      sha256: 8b68c015395c0ac980e3176c74f96c7d479979636653ce0751366680b6f1fbb5
+  counts:
+    probes: 333
+    snps: 276613
+    associations: 2014693
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr14
+  members:
+    .besd:
+      bytes: 55731792
+      sha256: 3ec34720401ff938728d2253bdf50cb72675fa7c02ed1bc8b2d9cda6b72fc693
+    .epi:
+      bytes: 23911
+      sha256: 47a7e4860f74309e90102939d227b804786d5bc153b8e3d9161b16930c7c5b14
+    .esi:
+      bytes: 10239368
+      sha256: 503df3b03c4bafeffd621c0f416c12b317ffb308b0f3cae6ec0aa9d8b0bbb8d2
+  counts:
+    probes: 618
+    snps: 245790
+    associations: 3482614
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr15
+  members:
+    .besd:
+      bytes: 47092032
+      sha256: fe6bf8c76ef38d4ef05d7e48ff96568e5af4613a723872d02d5de70a1ac87c7f
+    .epi:
+      bytes: 23260
+      sha256: 560f1eb609edc8c1c7215ce7bde584fde1e2c5c2b4e4b39794633f251b0ade7b
+    .esi:
+      bytes: 9100007
+      sha256: 465ca18bd54c63ff6936692ca46382e75a4804e852b1a65983c3f63c59ebbb42
+  counts:
+    probes: 602
+    snps: 218665
+    associations: 2942645
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr16
+  members:
+    .besd:
+      bytes: 55630304
+      sha256: 63cd6ac791e5f89d506ec0982d85c6f70e4f67e5db1a85aba6de722dcdadec11
+    .epi:
+      bytes: 31763
+      sha256: 7dcf532019f8588cef2ba2784cb46ce717367e29227da2ca77d85844aba2a067
+    .esi:
+      bytes: 8329228
+      sha256: bc4c3582d6b3dad8a9532deeb889986642ff674eca6274676f844ab6148c48a3
+  counts:
+    probes: 832
+    snps: 202037
+    associations: 3476057
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr17
+  members:
+    .besd:
+      bytes: 77253152
+      sha256: af839c4c76cab4813c861368fc246fd3fb8df6a420cf8f634cce3acaaee5370c
+    .epi:
+      bytes: 44794
+      sha256: d0254f93ed4c9e9140a20822ebb80dd088dd6f02e92e10f6292b9403e0ded769
+    .esi:
+      bytes: 7301051
+      sha256: 22c03c2350879d1de5b361c669d9db14415d0ab1e8a3c7c23a88df59240404ff
+  counts:
+    probes: 1167
+    snps: 176566
+    associations: 4827150
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr18
+  members:
+    .besd:
+      bytes: 26407664
+      sha256: 19afca7dd8ee1807fad1eedb8fea05147d591a68b7a0d2c59dfe20595278b772
+    .epi:
+      bytes: 10922
+      sha256: 1970dffd6be98857d129a987023096ae95e837057449ebecaaf5c29f6ae1f04a
+    .esi:
+      bytes: 9184989
+      sha256: f1c94365d69ec0246b55c2e5a5a07bc62d35e376224453157bb91ae766ecea26
+  counts:
+    probes: 283
+    snps: 222971
+    associations: 1650191
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr19
+  members:
+    .besd:
+      bytes: 80163856
+      sha256: 61bb30d5fea5e2174a9ba7538c3ed2dc0ead88e8ea2a7a568c19f61de40fddcb
+    .epi:
+      bytes: 53648
+      sha256: b619056b5bfe85a2ca1deab7605ae9f289ba625a3fdfa879d683761d7931c980
+    .esi:
+      bytes: 4767087
+      sha256: 4b236f71c479bf544a82ba0ddb42293f23beffeb22c25e0caa8502ec4b841526
+  counts:
+    probes: 1400
+    snps: 115179
+    associations: 5008836
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr20
+  members:
+    .besd:
+      bytes: 44553120
+      sha256: bf36ca18c80ebb721665029c9435c8d494fe1ea4f147ea28efefd7cd3fd7e755
+    .epi:
+      bytes: 20902
+      sha256: 2d354ccb8952b7de3a7576366ac957402e2d87f5b7697705ea2d88080a8c668d
+    .esi:
+      bytes: 6928600
+      sha256: c2f9bc187bb9abdc57a22f8705f8925a6919d861e9d078b6e0f1c6b10872131a
+  counts:
+    probes: 546
+    snps: 168454
+    associations: 2784019
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr21
+  members:
+    .besd:
+      bytes: 23792656
+      sha256: 5d65f542d316fb7c09d49824df368f091388aaf5dde4dfca42147037b328d108
+    .epi:
+      bytes: 9791
+      sha256: a4572af23cafe227fee8a96743ecc06200a457eb2e624c8e7ac13f8cfa209a0b
+    .esi:
+      bytes: 4380462
+      sha256: 2288fbf95542c029e0709f6ad804480aca51eb481c517d68c897551cf6aec7b4
+  counts:
+    probes: 248
+    snps: 105397
+    associations: 1486788
+- prefix: /data/opengwasdb/raw/broadaway-liver/published-values/Liver-chr22
+  members:
+    .besd:
+      bytes: 34826976
+      sha256: 7aa3cdd6067d44659be60a6c45966789bf4cfb3d0754c7823d4f17538d69d4bf
+    .epi:
+      bytes: 17855
+      sha256: 8510a4df01c07d6ec250078d0ff038bcd9f48dbf0e0e4ac107a331a2a014d8d2
+    .esi:
+      bytes: 3883624
+      sha256: adf47c02113038104a2d39c5d4323f93738fd8e947374e87e19f1550cbc72fd7
+  counts:
+    probes: 461
+    snps: 93237
+    associations: 2176220
+joined:
+  prefix: /data/opengwasdb/raw/broadaway-liver/full
+  members:
+    .besd:
+      bytes: 1545584176
+      sha256: e14c05609bb5d8147ed9bf362dfdefb0aaddd361ad439fae1985dc095d530f95
+    .epi:
+      bytes: 727485
+      sha256: 92945b5d7da167cbff3a3ab613126d6bb2490803b15d63eaddba2d387489ef53
+    .esi:
+      bytes: 305660898
+      sha256: 38e149cba01b299e4f2de2a8883cf7fb8cbdb88f043f37fa877b2150ea37c23d
+  counts:
+    probes: 19021
+    snps: 7486431
+    associations: 96579985
+probes_without_associations:
+- ENSG00000265808
+- ENSG00000263353
+- ENSG00000271567
+- ENSG00000266338
+- ENSG00000288905
+- ENSG00000293296
+- ENSG00000272031
+- ENSG00000121851
+- ENSG00000265972
+- ENSG00000168509
+- ENSG00000271425
+- ENSG00000264343
+- ENSG00000177144
+- ENSG00000178104
+- ENSG00000269713
+- ENSG00000274675
+- ENSG00000281831
+- ENSG00000227357
+- ENSG00000230463
+- ENSG00000272398
+- ENSG00000204779
+- ENSG00000147996
+- ENSG00000184659
+- ENSG00000260220
+- ENSG00000265354
+- ENSG00000290956
+- ENSG00000266412
+- ENSG00000263639
+- ENSG00000262315
+- ENSG00000281038
+- ENSG00000262191
+- ENSG00000261936
+- ENSG00000278522
+- ENSG00000233917
+- ENSG00000274102
+- ENSG00000183706
+- ENSG00000290539
+- ENSG00000179938
+- ENSG00000261247
+- ENSG00000277725
+- ENSG00000276425
+- ENSG00000274243
+- ENSG00000276686
+source_url: https://zenodo.org/records/20433104

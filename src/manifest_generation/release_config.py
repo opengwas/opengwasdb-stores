@@ -377,7 +377,7 @@ REGION_POLICY_REQUIRED = (
     "suggestive_lead_min_distance_bp", "qc_panel_resource_id",
 )
 #: Only for ``cis_and_signals``, and required there.
-REGION_POLICY_OPTIONAL = ("cis_flank_bp",)
+REGION_POLICY_OPTIONAL = ("cis_flank_bp", "suggestive_flank_bp", "suggestive_min_maf")
 METHOD_TIER_KEYS = ("stored_effect_scale", "original_effect_scale", "original_sd_method",
                     "sample_size_kind")
 RELEASE_POLICY_OPTIONAL = (
@@ -1144,7 +1144,7 @@ def _region_policy(value: Any, where: str, declared) -> tuple[RegionPolicy, str]
         except ValueError:
             parsed = math.nan
         if not 0 < parsed <= 1:
-            raise ReleaseConfigError(f"{where}.{key} must be a p-value in (0, 1], not {number!r}")
+            raise ReleaseConfigError(f"{where}.{key} must be a number in (0, 1], not {number!r}")
         return parsed
 
     significant_p, suggestive_p = probability("significant_p"), probability("suggestive_p")
@@ -1162,6 +1162,21 @@ def _region_policy(value: Any, where: str, declared) -> tuple[RegionPolicy, str]
         raise ReleaseConfigError(
             f"{where}.cis_flank_bp is only for cis_and_signals; this policy is {coverage}"
         )
+    suggestive_flank_bp = suggestive_min_maf = None
+    declared_range = [key for key in ("suggestive_flank_bp", "suggestive_min_maf") if block.get(key) is not None]
+    if len(declared_range) == 1:
+        raise ReleaseConfigError(
+            f"{where} declares {declared_range[0]} alone: suggestive_flank_bp and "
+            "suggestive_min_maf are declared together or not at all"
+        )
+    if declared_range:
+        suggestive_flank_bp = bases("suggestive_flank_bp")
+        suggestive_min_maf = probability("suggestive_min_maf")
+        if suggestive_min_maf > 0.5:
+            raise ReleaseConfigError(
+                f"{where}.suggestive_min_maf must be a minor allele frequency in (0, 0.5], not "
+                f"{block['suggestive_min_maf']!r}"
+            )
     policy = RegionPolicy(
         region_policy_id=_text(block["region_policy_id"], f"{where}.region_policy_id"),
         association_coverage=coverage,
@@ -1170,5 +1185,7 @@ def _region_policy(value: Any, where: str, declared) -> tuple[RegionPolicy, str]
         suggestive_p=suggestive_p,
         suggestive_lead_min_distance_bp=bases("suggestive_lead_min_distance_bp"),
         cis_flank_bp=cis_flank_bp,
+        suggestive_flank_bp=suggestive_flank_bp,
+        suggestive_min_maf=suggestive_min_maf,
     )
     return policy, declared(block["qc_panel_resource_id"], f"{where}.qc_panel_resource_id", QC_PANEL_KIND)

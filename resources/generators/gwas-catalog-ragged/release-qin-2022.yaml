@@ -1,0 +1,141 @@
+# Release config for Qin et al. 2022, gut microbiome abundances in the Finnish
+# FINRISK 2002 cohort (PMID 35115689): the 469 Analyses the legacy OpenGWAS
+# serves. EBI's copies of the paper's other four (GCST90032348, GCST90032412,
+# GCST90032474, GCST90032510) are truncated part-way through chromosome 21 or 22,
+# so acquisition records them as failed and they are left out. The schema is docs/spec/release-config.md.
+#
+# The authors' original files are read, not EBI's harmonised copies: they are
+# on GRCh38 already and carry allele frequencies. The region filter also keeps
+# the flanks of common suggestive signals, so that credible sets can be
+# computed for them later without a second download.
+
+release_config_version: 1
+
+label: 2022-qin-gut-microbiome
+association_coverage: signals_only
+access_posture: public
+description: >
+  Genome-wide association studies of the abundance of 469 gut microbial taxa in
+  5,959 Finnish individuals (Qin et al. 2022, PMID 35115689), as a signals-only
+  ragged release. Each source file is filtered at acquisition to 1 Mb either side
+  of every association at P <= 5e-8 and, outside those regions, of every one at
+  P <= 1e-5 whose minor allele frequency is at least 1%; rarer associations at
+  P <= 1e-5 keep their lead variant only. The QC panel is kept too.
+notes: >
+  The cohort is Finnish. Assigned Ancestry and the LD panel are European, so
+  imputation and clumping fit less well where Finnish LD differs.
+
+  Four more studies of the paper (GCST90032348, GCST90032412, GCST90032474 and
+  GCST90032510) are left out as unavailable: EBI's copies stop part-way through
+  chromosome 21 or 22. The legacy OpenGWAS did not have them either.
+
+source_collection:
+  source_collection_id: gwas-catalog-ssf
+  # Each study's licence, read from the Catalog (#647).
+  licences: resources/annotations/licences/gwas-catalog-ssf.tsv
+  connectors:
+    source_metadata_table: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-10-20/gwas-catalog-ssf.source-metadata.tsv
+    acquisition_manifest: resources/generators/gwas-catalog-ragged/connectors/qin-2022.acquisition-manifest.tsv
+  inventory:
+    snapshot_id: gwas-catalog-ssf-qin-2022-2027-01-01
+    directory: resources/inventories
+
+selection:
+  where:
+    store_key: ragged__pmid-35115689__European
+
+build:
+  layout: ragged
+  completion_state: observed_only
+  command: build-ragged-ssf
+  options:
+    n-workers: 16
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+  post:
+    top_hits: false
+    overview: false
+
+defaults:
+  source_genome_build: GRCh38
+  license: CC0-1.0
+  publication_doi: 10.1038/s41588-021-00991-z
+  consortium: FINRISK 2002
+  sample_size_scope: analysis_level
+  analysis_group_id: PMID35115689
+  tissue: stool
+  context: gut microbiome
+  by_study_design:
+    quantitative:
+      stored_effect_scale: sd
+      # Centred log-ratio abundances, as the paper's Methods say; the files' own
+      # standard errors give phenotype SDs of 0.07 to 1.4, 0.44 in the middle.
+      original_effect_scale: source_units
+      # Source allele frequencies (ADR 0019): OpenGWASDB estimates the SD from
+      # the filtered rows, the QC panel among them.
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+
+release_policy:
+  selection_superpopulation: EUR
+
+region_policy:
+  region_policy_id: sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
+  association_coverage: signals_only
+  trans_flank_bp: 1000000
+  significant_p: 5.0e-8
+  suggestive_p: 1.0e-5
+  suggestive_flank_bp: 1000000
+  suggestive_min_maf: 0.01
+  suggestive_lead_min_distance_bp: 100000
+  qc_panel_resource_id: qc-panel-hg38
+
+reference_resources:
+  - resource_id: ukb-ancestry-mixture-hg38
+    kind: ancestry_mixture
+    ancestry: multi
+    super_populations: [AFR, AMR, EAS, EUR, MID, NAF, SAS]
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+    location_kind: external_file
+    fine_group_map: /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+  - resource_id: qc-panel-hg38
+    kind: qc_panel
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: resources/reference-resources/qc-panel-hg38/qc_panel.tsv
+    location_kind: tracked_file
+  - resource_id: canonical-trait-mapping-efo
+    kind: trait_ontology_mapping
+    location: resources/reference-resources/canonical-trait-mapping-efo
+    location_kind: tracked_directory
+    version: "4"
+
+ancestry_assignment:
+  reference_resource_id: ukb-ancestry-mixture-hg38
+  maf_floor: 0.01
+  extraction_panel: null
+  # The R generator's gates: a filtered file overlaps the reference at its QC
+  # panel and signal rows only, so the overlap floor is 200, not 5,000.
+  gates:
+    tau: 0.50
+    delta: 0.20
+    n_min: 200
+    residual_max: 0.06
+
+effect_scale_validation:
+  maf_min: 0.01
+  maf_max: 0.5
+  dispersion_max: 0.5
+  reference_resources: []
+
+trait_ontology_mapping:
+  reference_resource_id: canonical-trait-mapping-efo
+
+runtime:
+  cores: 32
+  min_free_gb: 10
+
+output:
+  work_root: /data/opengwasdb/work/gwas-catalog-ragged

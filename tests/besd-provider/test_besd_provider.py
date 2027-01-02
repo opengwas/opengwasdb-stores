@@ -10,6 +10,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import struct
 import tempfile
@@ -25,12 +26,17 @@ from manifest_generation.acquisition_manifest import load_acquisition_manifest, 
 from manifest_generation.providers.besd.acquire import AcquisitionError, acquire, chromosome_names, join
 from manifest_generation.providers.besd.indel_references import (
     IndelReferenceError,
+    Indel,
     Reading,
+    Resources,
     decide,
+    main,
+    read_common_indels,
     read_contig,
     read_indels,
+    settle_chromosome,
 )
-from manifest_generation.providers.besd.source_metadata_adapter import AdapterError, convert
+from manifest_generation.providers.besd.source_metadata_adapter import AdapterError, convert, read_sample_sizes
 from manifest_generation.source_metadata_table import load_source_metadata_table
 
 
@@ -181,6 +187,23 @@ class BesdProviderTest(unittest.TestCase):
             ["ENSG00000000001.5", "ENSG00000000001.5", "ENSG00000000001", "GENE10", "2443", "1", "500",
              "brain_cortex"])
 
+    def test_each_probe_takes_its_own_published_sample_size(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            prefix = write(directory / "in" / "x", "1", ["a"], {p: [(0, 1.0, 1.0)] for p in (
+                "ENSG00000000001", "ENSG00000000002")})
+            table, out = directory / "sizes.tsv", directory / "out.tsv"
+            study = {"tissue": "liver", "first_author": "A", "publication_pmid": "1"}
+            table.write_text("source_probe_id\tsample_size\nENSG00000000001\t145\n")
+            with self.assertRaisesRegex(AdapterError, "ENSG00000000002 has no sample size"):
+                convert(prefix, out, sample_size=read_sample_sizes(table), **study)
+            table.write_text(table.read_text() + "ENSG00000000002\t1183\n")
+            convert(prefix, out, sample_size=read_sample_sizes(table), **study)
+            self.assertEqual([row["sample_size"] for row in load_source_metadata_table(out).rows], ["145", "1183"])
+            table.write_text(table.read_text() + "ENSG00000000002\t9\n")
+            with self.assertRaisesRegex(AdapterError, "twice"):
+                read_sample_sizes(table)
+
     def test_a_recorded_table_is_not_rewritten(self) -> None:
         self.convert()
         before = (self.tmp / "table.tsv").read_bytes()
@@ -251,6 +274,61 @@ class IndelReferenceTest(unittest.TestCase):
             esi.write_text("1\trs1\t0\t10\tC\tCA\n")
             with self.assertRaisesRegex(IndelReferenceError, "6 column"):
                 read_indels(esi)
+
+    def _settled(self, directory: Path, resources: Resources) -> tuple[list[str], list[str]]:
+        """Settle one insertion whose C>CA reading the panel has at the source's frequency; the command run too."""
+        tables = resources.panel / "1"
+        tables.mkdir(parents=True)
+        (tables / "b.tsv").write_text("1:10:C:CA\tx\t0.3\n")
+        ran: list[list[str]] = []
+
+        def to_cpra(command, **_):
+            ran.append(command)
+            rows = Path(command[2]).read_text().splitlines()[1:]
+            cpras = [f"1:{pos}:{ref}:{alt}" for _chr, pos, alt, ref, _ref in (row.split("\t") for row in rows)]
+            Path(command[command.index("--output") + 1]).write_text("\n".join(["grch38_cpra", *cpras]) + "\n")
+            return mock.Mock(returncode=0)
+
+        with mock.patch("manifest_generation.providers.besd.indel_references.subprocess.run", to_cpra):
+            lines, _ = settle_chromosome([Indel("1", "rs1", 10, "CA", "C", 0.3)], frozenset(), resources)
+        return lines, ran[0]
+
+    def test_the_common_variants_are_read_once_and_by_chromosome(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name) / "common.gz"
+            path.write_bytes(gzip.compress(b"cpra\n1:10:C:CA\n1:11:C:T\n2:5:GA:G\n"))
+            self.assertEqual(read_common_indels(path), {"1": {"1:10:C:CA"}, "2": {"2:5:GA:G"}})
+
+    def test_a_grch38_source_is_not_lifted_and_needs_no_other_genome(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            common = directory / "common.gz"
+            common.write_bytes(gzip.compress(b""))
+            resources = Resources(None, directory / "genome", None, common, directory / "panel")
+            lines, command = self._settled(directory, resources)
+        self.assertEqual(lines, ["1\t10\tC\tCA\trs1\t1:10:C:CA\tpanel_frequency"])
+        self.assertEqual(command[command.index("--assembly") + 1], "GRCh38")
+        self.assertNotIn("--chain-file", command)
+
+    def test_a_grch37_source_is_lifted_and_read_against_its_own_genome(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            common, fasta = directory / "common.gz", directory / "old.fa"
+            common.write_bytes(gzip.compress(b""))
+            fasta.write_text(">1\nAAAAAAAAAGAA\n")
+            Path(f"{fasta}.fai").write_text("1\t12\t3\t12\t13\n")
+            resources = Resources(fasta, directory / "genome", directory / "chain", common, directory / "panel")
+            lines, command = self._settled(directory, resources)
+        self.assertEqual(lines, [])
+        self.assertEqual(command[command.index("--assembly") + 1], "GRCh37")
+        self.assertIn("--chain-file", command)
+
+    def test_the_lift_files_are_given_for_grch37_and_only_for_it(self) -> None:
+        common = ["--prefix", "x", "--byte-genome", "g", "--common-variants", "c", "--panel", "p", "--out", "o"]
+        lift = ["--source-fasta", "f", "--chain-file", "c"]
+        for arguments in (common, [*common, *lift[:2]], [*common, "--source-build", "GRCh38", *lift]):
+            with self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+                main(arguments)
 
 
 if __name__ == "__main__":

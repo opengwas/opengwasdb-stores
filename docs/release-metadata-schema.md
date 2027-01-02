@@ -1575,7 +1575,8 @@ acquisition records each filtered file's plan beside its Acquisition Manifest
 frozen inventory's provenance, and the candidate carries the Selection's rows
 verbatim, in acquisition's order, refusing a file changed since the freeze
 (`candidate_workflow.acquisition_evidence`). Regions are listed cis, then
-significant-trans ranges by chromosome (as text) and start, then suggestive
+significant-trans ranges by chromosome (as text) and start, then any suggestive
+ranges likewise, then suggestive
 leads and QC-panel chromosomes in file order; `region_id` is
 `<analysis_id>__<cis|sig_trans|suggestive|qc_panel>__<nnn>`, numbered per kind.
 A release acquired from the retired R generator's files carries that bundle's
