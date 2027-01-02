@@ -322,3 +322,15 @@ OGS-00036:
   assigned_ancestry: EUR
   sample_size: '5959'
   source_url: https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90032001-GCST90033000/
+OGS-00039:
+  n_manifest: 731
+  n_admitted: 731
+  n_excluded: 0
+  n_analyses: 731
+  first_author: Orru V
+  publication_pmid: '32929287'
+  tissue: blood
+  context: immune cells
+  assigned_ancestry: EUR
+  sample_size: 1244-3669
+  source_url: https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/

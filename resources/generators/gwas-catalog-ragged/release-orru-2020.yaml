@@ -116,13 +116,17 @@ ancestry_assignment:
   reference_resource_id: ukb-ancestry-mixture-hg38
   maf_floor: 0.01
   extraction_panel: null
-  # The R generator's gates: a filtered file overlaps the reference at its QC
-  # panel and signal rows only, so the overlap floor is 200, not 5,000.
+  # A filtered file overlaps the reference at its QC panel and signal rows only, so the
+  # overlap floor is 200, not 5,000, as in the other ragged configs. The residual limit is
+  # 0.09, not 0.06, for the same reason: the kept rows crowd into a few regions, which
+  # spreads the residual of this one cohort over 0.049 to 0.085, and 0.06 would exclude 216
+  # of its 731 Analyses. Read from their complete files instead (2 January 2027), all 216
+  # pass at 0.06: residual 0.054 to 0.056, 94% to 95% European.
   gates:
     tau: 0.50
     delta: 0.20
     n_min: 200
-    residual_max: 0.06
+    residual_max: 0.09
 
 effect_scale_validation:
   maf_min: 0.01

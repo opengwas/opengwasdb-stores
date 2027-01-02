@@ -93,6 +93,8 @@ copy are indels.
   483502 with gaps).
   Added on 1 January 2027: the 469 studies of Qin et al. 2022 in OGS-00036, all
   `CC0-1.0` (answers in `evidence-2027-01-01/`).
+  Added on 2 January 2027: the 731 studies of Orru et al. 2020 in OGS-00039, all
+  `EMBL-EBI-Terms-of-Use` (answers in `evidence-2027-01-02/`).
 - **`opengwas-ieu-ab.tsv`**: the 393 legacy studies on the splice list that are
   not out (`/data/opengwasdb/work/legacy-migration/splice-list.tsv`), each on
   the owner's permission.
