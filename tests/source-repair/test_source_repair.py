@@ -386,6 +386,66 @@ class SourceRepair(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn(message, error)
 
+    def test_inverse_se_writes_the_reciprocal_and_keeps_a_cell_that_has_none(self) -> None:
+        # GCST90726610's first rows: |beta| x "SE" is the z of P.
+        source = self.write_source([
+            self.reversal_row(beta="0.02202", standard_error="19.7683923705722", p_value="0.6633",
+                              ci_lower="-38.7", ci_upper="38.8"),
+            self.reversal_row(beta="-0.03183", standard_error="19.6826892868363", p_value="0.531"),
+            # The interval of the corrected SE, 0.05, stays; a P of 0 says only that |z| is large.
+            self.reversal_row(beta="3", standard_error="20", p_value="0", ci_lower="2.902", ci_upper="3.098"),
+            # An interval as wide as the corrected SE's, but not centred on beta, goes.
+            self.reversal_row(beta="0", standard_error="20", p_value="1", ci_lower="-0.05", ci_upper="0.146"),
+            self.reversal_row(beta="0.1", standard_error="0", p_value="0.5"),
+            self.reversal_row(beta="0.1", standard_error="NA", p_value="0.5"),
+        ])
+        record, rows = self.repair(source, "inverse_se")
+        self.assertAlmostEqual(float(rows[0]["standard_error"]), 0.0505858, places=6)
+        self.assertEqual((rows[0]["beta"], rows[0]["ci_lower"], rows[0]["ci_upper"]), ("0.02202", "", ""))
+        # se_from_p would keep the wrong SE of a beta of 0.
+        self.assertEqual([row["standard_error"] for row in rows[2:]],
+                         ["0.050000000000000003", "0.050000000000000003", "0", "NA"])
+        self.assertEqual((rows[2]["ci_lower"], rows[2]["ci_upper"]), ("2.902", "3.098"))
+        self.assertEqual((rows[3]["ci_lower"], rows[3]["ci_upper"]), ("", ""))
+        self.assertEqual((record["repair"], record["fault"]), ("inverse_se", "one_over_se_written_as_se"))
+        self.assertEqual((record["rows_scaled"], record["rows_kept_unusable"], record["beta_z_rows"]), (4, 2, 3))
+
+    def test_inverse_se_refuses_a_file_whose_column_holds_the_se(self) -> None:
+        source = self.write_source([self.reversal_row(beta="0.02202", standard_error="0.0506", p_value="0.6633")])
+        code, error = self.invoke(self.write_review([("A1", source, "inverse_se", "", "", "PMID 1", "reviewed")]),
+                                  self.dir / "out")
+        self.assertEqual(code, 2)
+        self.assertIn("the column does not hold 1/SE", error)
+
+    def test_inverse_se_refuses_a_lost_reciprocal_and_a_file_it_cannot_judge(self) -> None:
+        good = self.reversal_row(beta="0.02202", standard_error="19.7683923705722", p_value="0.6633")
+        for bad, message in (([self.reversal_row(beta="0.1", standard_error="1e-310", p_value="0.5")], "no usable reciprocal"),
+                             ([self.reversal_row(beta="0.1", standard_error="1e-5", p_value="0.5")], "no usable reciprocal"),
+                             # A correct SE: both z are near 0, so its P tells nothing, and its interval is its own.
+                             ([self.reversal_row(beta="0.001", standard_error="0.1", p_value="0.992021287",
+                                                 ci_lower="-0.195", ci_upper="0.197")] * 2, "only 1 of the 3"),
+                             ([self.reversal_row(beta="0.1", standard_error="0.01", p_value="0")] * 2, "does not hold 1/SE"),
+                             # A P of 0 that both SEs satisfy tells nothing; a P of 1 refuses a |z| that is far from 0.
+                             ([self.reversal_row(beta="400", standard_error="0.1", p_value="0",
+                                                 ci_lower="399.804", ci_upper="400.196")] * 2, "only 1 of the 3"),
+                             ([self.reversal_row(beta="0.1", standard_error="100", p_value="1")] * 2, "does not hold 1/SE")):
+            with self.subTest(message=message):
+                source = self.write_source([good, *bad])
+                code, error = self.invoke(self.write_review([("A1", source, "inverse_se", "", "", "PMID 1", "reviewed")]),
+                                          self.dir / "out")
+                self.assertEqual(code, 2)
+                self.assertIn(message, error)
+
+    def test_an_earlier_inverse_se_copy_stands_only_if_it_passes_todays_checks(self) -> None:
+        source = self.write_source([self.reversal_row(beta="0.02202", standard_error="19.7683923705722", p_value="0.6633")])
+        record, _ = self.repair(source, "inverse_se")
+        path = Path(record["output_file"]).with_name("A1.repair.json")
+        path.write_text(json.dumps({**record, "repair_tool_version": "7"}), encoding="utf-8")
+        review = self.write_review([("A1", source, "inverse_se", "", "", "PMID 1", "reviewed fault")])
+        self.assertEqual(self.invoke(review, path.parent)[0], 0)
+        with unittest.mock.patch.object(source_repair, "_check_inverse_se", side_effect=source_repair.RepairError("no")):
+            self.assertEqual(self.invoke(review, path.parent)[0], 2)
+
     def test_only_an_interval_that_encloses_beta_on_its_own_scale_is_scaled(self) -> None:
         common = dict(chromosome="1", base_pair_location="611317", effect_allele="A", other_allele="G",
                       rsid="rs1", n="100", z_score="", p_value="0.5", HetPVal="")

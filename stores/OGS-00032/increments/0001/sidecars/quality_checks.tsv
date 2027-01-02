@@ -1,0 +1,302 @@
+analysis_id	exclude_from_build	exclusion_reason	build_eligible_rows	build_eligible_rows_measured	effect_placeholder_rows	effect_placeholder_rows_measured	eaf_orientation	eaf_orientation_measured	assigned_ancestry	assigned_ancestry_measured	phenotype_sd	phenotype_sd_measured
+GCST90018563			passed	8192803	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691195483202071	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018564			passed	8192529	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691215562577002	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018565			passed	8192656	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691112922621591	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018566			passed	8193669	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869110442571295	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018567			passed	8192660	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691107387144448	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018568			passed	8192777	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691150253986605	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018569			passed	8192854	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691140269021652	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018570			passed	8192735	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691139851036555	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018571			passed	8192828	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691138199697955	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018572			passed	8192639	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869119176911408	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018573			passed	8193024	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691005432573581	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018574			passed	8192863	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691176289285092	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018575			passed	8192812	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691122466141953	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018576			passed	8192819	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691315889020232	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018577			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018578			passed	8192986	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691133658258706	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018579			passed	8193841	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691251492310963	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018580			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018581			passed	8192894	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691131470076753	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018582			passed	8192800	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691112253879278	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018583			passed	8192490	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691204493555729	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018584			passed	8192611	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.86912204287963	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018585			passed	8192830	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691114565074078	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018586			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018587			passed	8192740	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691252008443577	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018588			passed	8192575	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691309048406107	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018589			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018590			passed	8193669	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869110442571295	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018591			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018592			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018593			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018594			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018595			passed	8193244	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691333100395701	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018596			passed	8193185	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691318145158244	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018597			passed	8193041	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691727193589062	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018598			passed	8192930	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691218917846311	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018599			passed	8192870	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691183061453769	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018600			passed	8192793	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691161661806789	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018601			passed	8192764	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691151539754747	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018602			passed	8192828	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691201512611244	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018603			passed	8192500	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691314284922137	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018604			passed	8192917	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691141243420931	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018605			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018606			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018607			passed	8192819	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691063355808832	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018608			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018609			passed	8192771	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691128254604056	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018610			passed	8192857	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691337733773249	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018611			passed	8192895	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691135370493848	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018612			passed	8192925	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691179943442263	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018613			passed	8192866	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691140473110537	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018614			passed	8192912	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691108848012735	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018615			passed	8192879	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691210899565553	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018616			passed	8192853	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691148382901104	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018617			passed	8193669	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869110442571295	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018618			passed	8193091	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691864735588133	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018619			passed	8193669	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869110442571295	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018620			passed	8192865	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869115613337881	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018621			passed	8192527	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691211730589847	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018622			passed	8192951	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691162232616936	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018623			passed	8192804	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691167595285727	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018624			passed	8192777	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869115541309145	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018625			passed	8192861	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691270740818454	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018626			passed	8192976	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691292318600362	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018627			passed	8192721	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691139953483036	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018628			passed	8192903	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691121862560237	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018629			passed	8192829	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691116956685052	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018630			passed	8192493	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691183618162697	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018631			passed	8192642	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691192229916389	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018632			passed	8192887	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691161183764465	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018633			passed	8192853	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869115985108441	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018634			passed	8192639	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691111983441406	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018635			passed	8192725	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691202954198813	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018636			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018637			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018638			passed	8192516	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691205728320649	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018639			passed	8192645	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869112985003104	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018640			passed	8192762	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691145550089674	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018641			passed	8192829	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691108644094774	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018642			passed	8192760	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691187158082863	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018643			passed	8192851	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691126882950457	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018644			passed	8192684	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869112270584214	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018645			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018646			passed	8192964	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691136200614611	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018647			passed	8192766	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691155892489307	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018648			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018649			passed	8192810	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869116529521742	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018650			passed	8193100	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691411480234261	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018651			passed	8192866	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691205102265727	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018652			passed	8192812	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691152923973355	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018653			passed	8193032	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691146677986508	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018654			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018655			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018656			passed	8192801	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691139222086943	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018657			passed	8192936	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691120381455911	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018658			passed	8192811	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691149120220504	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018659			passed	8193669	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869110442571295	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018660			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018661			passed	8192922	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691324188904078	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018662			passed	8192844	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691077663112119	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018663			passed	8192486	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691379319557978	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018664			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018665			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018666			passed	8192914	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691229159501496	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018667			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018668			passed	8192732	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691769263610359	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018669			passed	8193669	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869110442571295	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018670			passed	8192914	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691116229062129	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018671			passed	8192721	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869109302952053	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018672			passed	8192827	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691133185734823	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018673			passed	8192561	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691160195436081	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018674			passed	8192758	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691127276685192	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018675			passed	8192901	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691157654373194	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018676			passed	8192826	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691070195709566	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018677			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018678			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018679			passed	8192862	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691144339984778	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018680			passed	8192834	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691130176293668	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018681			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018682			passed	8192813	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691130617989393	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018683			passed	8192766	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691103129784694	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018684			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018685			passed	8192735	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691366189438965	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018686			passed	8193722	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691124423653872	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018687			passed	8192901	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142940531625	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018688			passed	8192786	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691125078654084	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018689			passed	8192981	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691149924658457	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018690			passed	8192853	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869114312254938	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018691			passed	8193046	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691030938796801	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018692			passed	8193081	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691045103212124	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018693			passed	8192880	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691244581615503	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018694			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018695			passed	8192732	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691034640951675	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018696			passed	8192835	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691134789659016	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018697			passed	8192730	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691099353946201	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018698			passed	8192826	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691113478831466	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018699			passed	8192866	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691168915176232	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018700			passed	8192705	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691090306906194	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018701			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018702			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018703			passed	8193074	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691305966139681	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018704			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018705			passed	8192880	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869105655831489	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018706			passed	8192828	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142404320057	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018707			passed	8192874	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691115229403223	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018708			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018709			passed	8192812	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869114246236866	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018710			passed	8192455	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869136433413986	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018711			passed	8192831	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691141421042423	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018712			passed	8192874	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8690947663252496	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018713			passed	8192810	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691135874183435	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018714			passed	8193608	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691141467904979	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018715			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018716			passed	8192881	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691212222006909	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018717			passed	8193669	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869110442571295	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018718			passed	8192879	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691204852458834	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018719			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018720			passed	8192771	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691392834215079	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018721			passed	8192554	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691177254137412	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018722			passed	8192985	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691680302002329	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9496629542170231
+GCST90018723			passed	8193291	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691574924460508	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9348137143711819
+GCST90018724			passed	8193083	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691549051836068	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9561392677279894
+GCST90018725			passed	8192797	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691701951036254	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9275843406231182
+GCST90018726			passed	8194353	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691390380982214	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9693195347633387
+GCST90018727			passed	8193351	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691358588714014	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9157972529813694
+GCST90018728			passed	8192975	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691588766915399	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9214696619548594
+GCST90018729			passed	8193209	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691343259384945	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.7830774192818317
+GCST90018730			passed	8193645	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8692378141038472	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9607491778875612
+GCST90018731			passed	8192757	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869170856032576	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9720647329502301
+GCST90018732			passed	8193254	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691159936131699	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9443790401605869
+GCST90018733			passed	8194265	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691321987519635	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9604916105133272
+GCST90018734			passed	8192898	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691571731472806	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9013010397001648
+GCST90018735			passed	8192715	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691153793390847	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.8908328544738469
+GCST90018736			passed	8192683	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691279482119357	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9168878036802948
+GCST90018737			passed	8193194	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691206908937372	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.8513443899460014
+GCST90018738			passed	8192027	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8692536720203368	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.7995725143775476
+GCST90018739			passed	8193181	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691335079559978	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.5810762243637313
+GCST90018740			passed	8193015	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691290988485255	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.8687584114150083
+GCST90018741			passed	8193799	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691246139701054	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9197149799973168
+GCST90018742			passed	8194212	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691571521837899	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9712112170100412
+GCST90018743			passed	8193252	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691166778339153	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9272708306916009
+GCST90018744			passed	8193004	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691262704122061	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9233199367528354
+GCST90018745			passed	8193070	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691236538937702	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9451061339399196
+GCST90018746			passed	8193197	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691248848929842	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9206764521155886
+GCST90018747			passed	8194076	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.86916765578334	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9618377679311557
+GCST90018748			passed	8194797	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691395295481327	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.949549663633269
+GCST90018749			passed	8193245	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691206787356959	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9074835607969549
+GCST90018750			passed	8193284	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691175637756923	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9144555947678314
+GCST90018751			passed	8193140	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691221630274949	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.8697144423007077
+GCST90018752			passed	8193257	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691164154528641	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9036900993186753
+GCST90018753			passed	8192806	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691298524366089	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9476673491752021
+GCST90018754			passed	8192946	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691490612130035	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9345747675374154
+GCST90018755			passed	8193318	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691030933819676	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9515608196473481
+GCST90018756			passed	8192735	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691556594019191	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9727330730147709
+GCST90018757			passed	8192784	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869136294687445	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.8944486504471825
+GCST90018758			passed	8193034	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869132979333206	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9484612833400499
+GCST90018759			passed	8193100	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691344896467532	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.7840769497165561
+GCST90018760			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018761			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018762			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018763			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018764			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018765			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018766			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018767			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018768			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018769			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018770			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018771			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018772			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018773			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018774			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018775			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018776			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018777			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018778			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018779			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018780			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018781			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90018782			passed	8192824	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8691142885048556	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90278651			passed	9607597	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8778774426089605	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278652			passed	9598604	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8772585336433392	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278653			passed	9598420	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8772659468425609	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278654			passed	9594872	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8771416934891009	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278655			passed	9598933	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8773848341829381	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278656			passed	9598481	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8774670757679499	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278657			passed	9600080	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8773283357684677	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278658			passed	9603404	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8776350134879002	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278659			passed	9603489	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8776124354714047	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278660			passed	9597860	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8773295740570094	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278661			passed	9627407	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8787216961811434	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278662			passed	9597384	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.877241620578075	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278663			passed	9626665	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8784964572244058	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278664			passed	9594329	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8770434773806554	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278665			passed	9627906	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8786274325133275	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278666			passed	9599166	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8774513744569717	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278667			passed	9597552	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8773131728565566	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278668			passed	9600098	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8774731122254212	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278669			passed	9606394	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8777130600394731	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278670			passed	9602825	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8774731107405638	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278671			passed	9611619	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8780747666755043	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278672			passed	9604994	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.877712366562916	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278673			passed	9597288	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8772573748856337	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90278674			passed	9594328	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.877146679022458	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	status=skipped reason=scale_already_declared
+GCST90726610			passed	3044144	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8480297559647477	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90854289			passed	10475794	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8869351624880837	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST90939790			passed	4293525	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8265794005542523	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST91000483			passed	7517847	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8641932323734857	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST91000485			passed	7518166	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8638453673746368	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+GCST91006849			passed	4838351	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.9083837227197341	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-111			passed	7699860	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8694682148250436	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-125			passed	7699825	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8694703881694948	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-13			passed	6071971	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9564851179757614
+bbj-a-159			passed	7891303	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8694703881694948	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-16			passed	6071972	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0038859934581328
+bbj-a-18			passed	6071961	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0069189174743154
+bbj-a-19			passed	6071964	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0053777511573678
+bbj-a-2			passed	6071929	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0044038936094501
+bbj-a-21			passed	6071964	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.005409123471058
+bbj-a-22			passed	6071972	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0064956921859085
+bbj-a-28			passed	6071964	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0054486050046334
+bbj-a-29			passed	6071972	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0038712392645166
+bbj-a-3			passed	6072023	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.004955041521864
+bbj-a-30			passed	6071972	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0039004955277022
+bbj-a-32			passed	6071964	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0053866903101163
+bbj-a-33			passed	6071964	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.005404471742131
+bbj-a-34			passed	6071964	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.005534739923734
+bbj-a-35			passed	6071964	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0056420843082137
+bbj-a-4			passed	6071972	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0040436593077924
+bbj-a-42			passed	6071972	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0040640371963785
+bbj-a-43			passed	6071972	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.00390049818663
+bbj-a-45			passed	6071970	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0047711993148225
+bbj-a-47			passed	6071969	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0043572387819806
+bbj-a-48			passed	6071964	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0054752802361093
+bbj-a-51			passed	6071964	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0054948841971831
+bbj-a-59			passed	6071971	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0070817081968073
+bbj-a-60			passed	6071972	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0038001001080783
+bbj-a-62			passed	6431016	passed	not_listed	passed	eaf_orientation=passed (reviewed: compared with GCST90029036 at 4814325 variants, r=0.142; opengwasdb-stores#647, whole-study direction check, 1 January 2027)	passed	assigned_ancestry=EAS gate_reason=panel_frequencies	passed	status=estimated reason=none sd=1.6473758850298466
+bbj-a-63			passed	6431016	passed	not_listed	passed	eaf_orientation=passed (reviewed: compared with GCST90029037 at 4812249 variants, r=0.068; opengwasdb-stores#647, whole-study direction check, 1 January 2027)	passed	assigned_ancestry=EAS gate_reason=panel_frequencies	passed	status=estimated reason=none sd=3.9840026507838275
+bbj-a-7			passed	6071971	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612202954782556	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=1.0050795463224844
+bbj-a-71			passed	4999279	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8528764984765362	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-75			passed	5929652	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.861234150700587	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-78			passed	5924131	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612442749610366	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-79			passed	6090305	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612710577697055	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-80			passed	6070404	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8611268479660472	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-81			passed	5924388	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612710367566271	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-82			passed	6090533	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612102679193003	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-83			passed	6069621	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8612842408995429	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-86			passed	7699825	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8694703881694948	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+bbj-a-92			passed	7699708	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8694727197774595	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+ieu-a-1015			passed	2174880	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8377577554524747	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9854310056578655
+ieu-a-1021			passed	2005640	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8466062486747176	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.5824025169064577
+ieu-a-11			passed	91462	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8597392972066665	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+ieu-a-293			passed	91635	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8597538915197294	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+ieu-a-831			passed	5004741	passed	not_listed	passed	eaf_orientation=passed (reviewed: compared with GCST90018690 at 958888 variants, r=0.567; opengwasdb-stores#647, whole-study direction check, 1 January 2027)	passed	assigned_ancestry=EAS gate_reason=panel_frequencies	not_applicable	
+ieu-a-969			passed	91570	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8597525375464241	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+ieu-a-983			passed	6269143	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8589029579249179	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+ieu-b-5070			passed	10353372	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8915523470932311	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+ieu-b-5071			passed	8586410	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8709791857653612	passed	assigned_ancestry=EAS gate_reason=ok	passed	status=estimated reason=none sd=0.9160265037558586
+ieu-b-5101			passed	6317837	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.8941962852780667	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	
+ieu-b-70			passed	7891214	passed	not_listed	passed	eaf_orientation=passed gate_reason=ok r=0.869463768858351	passed	assigned_ancestry=EAS gate_reason=ok	not_applicable	

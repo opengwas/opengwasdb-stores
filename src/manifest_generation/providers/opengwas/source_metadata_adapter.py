@@ -1,7 +1,7 @@
 """The legacy OpenGWAS collection's Source Metadata Table (#647, ADR 0046).
 
 Reads the checked snapshot (``legacy_inputs.load_snapshot``) and writes one canonical row per
-legacy study the splice list takes (``set`` ``ieu``, ``status`` ``in``). The splice list is the
+legacy study the splice list takes (``set`` ``ieu`` or ``bbj``, ``status`` ``in``). The splice list is the
 intent; the study facts come from three of the data session's tables, in this order:
 
 1. ``ieu-ab-legacy-metadata.tsv``: the legacy site's own JSON for each study (``json`` ``yes``);
@@ -45,7 +45,7 @@ import yaml
 
 from manifest_generation import REPO_ROOT
 from manifest_generation.connector_tsv import write_connector
-from manifest_generation.providers.opengwas.legacy_inputs import Snapshot, repository_path, sha256_file
+from manifest_generation.providers.opengwas.legacy_inputs import LEGACY_SETS, Snapshot, repository_path, sha256_file
 from manifest_generation.source_ancestry import (
     SourceLabelTranslation,
     UnknownSourceAncestryLabel,
@@ -180,7 +180,7 @@ class LegacyMetadata:
 
 def legacy_metadata(snapshot: Snapshot, translation: SourceLabelTranslation) -> LegacyMetadata:
     """One canonical row per study the splice list takes, in splice-list order."""
-    splice = [row for row in snapshot.tables["splice-list.tsv"] if row["set"] == "ieu" and row["status"] == "in"]
+    splice = [row for row in snapshot.tables["splice-list.tsv"] if row["set"] in LEGACY_SETS and row["status"] == "in"]
     legacy = {row["id"]: row for row in snapshot.tables["ieu-ab-legacy-metadata.tsv"]}
     catalogue = {row["id"]: row for row in snapshot.tables["ieu-ab-triage.tsv"]}
     papers = {row["id"]: row for row in snapshot.tables["ieu-b-papers.tsv"]}

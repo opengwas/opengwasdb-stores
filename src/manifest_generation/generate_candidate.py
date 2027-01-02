@@ -142,10 +142,10 @@ from manifest_generation.candidate_workflow import (
     parent_policy_differences,
     receipt_build,
     receipt_settings_difference,
+    resolver_variant_reference,
     release_checkpoint_digest,
     require_build_agreement,
     resolver_tool_identity,
-    EAF_SOURCE_COLUMN,
     collection_policy_digest,
     shared_policy_differences,
     shared_hybrid_declaration,
@@ -197,6 +197,7 @@ from manifest_generation.source_inventory import (
 from ogstores import bundle as bundle_module
 from ogstores import engine
 from ogstores import increment as increment_module
+from ogstores.increment import FIRST_USE_ROW_COLUMNS
 from ogstores.paths import require_valid_store_id
 
 #: The module this entry point runs as, recorded in the bundle's command log.
@@ -350,6 +351,8 @@ class Pipeline:
         self.drops: tuple[dict, ...] = ()
         self.drop_sidecars: dict[str, str] = {}
         self.recorded_build: tuple[str, str | None] | None = None
+        #: Whether the Increment resolves against another variant list than the bundle did, as a review allows.
+        self.variant_lists: tuple[str | None, str | None] | None = None
 
     def _config_path(self) -> Path:
         path = self._config_file if self._config_file is not None else Path(self.args.config)
@@ -631,6 +634,14 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
                 f"{pipeline.config.base.source_collection_id!r}, and the bundle's rows were resolved for {own!r}; "
                 "a Store that is not a shared Hybrid takes rows only from its own collection (ADR 0046 §1)"
             )
+    try:
+        current = resolver_tool_identity(pipeline.config)
+        if receipt_build(bundle_receipt) != current:
+            pipeline.variant_lists = agreement.variant_lists(bundle_receipt, resolver_variant_reference(pipeline.config))
+        if pipeline.variant_lists:
+            bundle_receipt = agreement.under_reviewed_reference(bundle_receipt, current, pipeline.variant_lists)
+    except agreement.AgreementError as exc:
+        raise CandidateError(f"{pipeline.store_id}: the bundle's resolver receipt {exc}") from exc
     difference = receipt_settings_difference(bundle_receipt, pipeline.config)
     if difference is not None:
         raise CandidateError(
@@ -661,7 +672,7 @@ def require_bundle_release_config(pipeline: Pipeline) -> None:
     recorded_build = pipeline.recorded_build = receipt_build(bundle_receipt)
     if recorded_build is not None:
         pipeline.build_review = require_build_agreement(
-            recorded_build, resolver_tool_identity(pipeline.config), what=f"{pipeline.store_id}'s bundle"
+            recorded_build, current, what=f"{pipeline.store_id}'s bundle", lists=pipeline.variant_lists
         )
 
 
@@ -1444,11 +1455,12 @@ def shared_increment_sources(pipeline: Pipeline) -> list[Pipeline]:
             continue
         try:
             moved = require_build_agreement(
-                pipeline.recorded_build, resolver_tool_identity(source.config), what=f"{pipeline.store_id}'s bundle")
+                pipeline.recorded_build, resolver_tool_identity(source.config), what=f"{pipeline.store_id}'s bundle",
+                lists=pipeline.variant_lists)
         except CandidateError as exc:
             problems.append(f"{source.config.base.source_collection_id!r}: {exc}")
             continue
-        if moved is not None and moved != pipeline.build_review:
+        if moved != pipeline.build_review:
             problems.append(f"{source.config.base.source_collection_id!r} resolves with another build than "
                             f"{own.base.source_collection_id!r}; one Increment is resolved by one")
     if problems:
@@ -1510,10 +1522,10 @@ def split_roster(pipeline: Pipeline, sources: Sequence[Pipeline]) -> dict[str, t
 def merge_tables(texts: Sequence[str], what: str, *, renumber: bool = False) -> str:
     """One TSV from several Source Collections' renders of it, in order.
 
-    Each is one header and its rows. The headers are one, except that one may add
-    ``eaf_source`` last where another collection's rows need none (its rows are then
-    blank there, as an increment's are for a parent without it). ``renumber`` gives
-    ``analysis_index`` the merged order.
+    Each is one header and its rows. The headers are one, except that each may end with the
+    columns its own rows brought at their first use (``FIRST_USE_ROW_COLUMNS``): the table has
+    them all, in that order, and another collection's rows hold each one's default.
+    ``renumber`` gives ``analysis_index`` the merged order.
     """
     parsed = []
     for text in texts:
@@ -1523,15 +1535,18 @@ def merge_tables(texts: Sequence[str], what: str, *, renumber: bool = False) -> 
         parsed.append((lines[0].split("\t"), [line.split("\t") for line in lines[1:]]))
     if not parsed:
         return ""
-    header = max((h for h, _ in parsed), key=len)
-    for found, _ in parsed:
-        if found != header and found + [EAF_SOURCE_COLUMN] != header:
+    headers = [found for found, _ in parsed]
+    shared = len(os.path.commonprefix(headers))
+    brought = [column for column in FIRST_USE_ROW_COLUMNS if any(column in found[shared:] for found in headers)]
+    header = [*headers[0][:shared], *brought]
+    for found in headers:
+        if found[shared:] != [column for column in brought if column in found[shared:]]:
             raise CandidateError(
                 f"{what}: two Source Collections render it with different columns ({found} and {header}), "
                 "so their rows cannot be one table"
             )
     rows = [
-        [dict(zip(found, row)).get(column, "") for column in header]
+        [dict(zip(found, row)).get(column, FIRST_USE_ROW_COLUMNS.get(column, "")) for column in header]
         for found, body in parsed for row in body
     ]
     if renumber and "analysis_index" in header:

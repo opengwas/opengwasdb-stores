@@ -124,6 +124,50 @@
         "at": "2026-12-30",
         "where": "https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8220192320"
       }
+    },
+    {
+      "builds": [
+        {
+          "opengwasdb_version": "0.3.3",
+          "opengwasdb_resolver_sha256": "4feda5a2a7c54042e4a4317f0adee1a342a9b342bca92954018ea8c5d54f7b24",
+          "opengwasdb_commit": "1f1e289a47e84f79434263235e01ff8a94c4d37c"
+        },
+        {
+          "opengwasdb_version": "0.59.3",
+          "opengwasdb_resolver_sha256": "0ce2301f9ebb5d5fb4e692d411e2968598626fcb6eac78ff2e68f1fc2b8a6cae",
+          "opengwasdb_commit": "5bdad0e62eee4faed9faa8edff4029f6c556a4d3"
+        }
+      ],
+      "variant_reference": {
+        "from": {
+          "path": "/data/opengwasdb/reference/gnomad-v4-common-hg38/EAS-variants.txt.gz",
+          "sha256": "11779344436fa4f52d44b238874b7aaf004e062d88efc5b5eef713bb15bc7a95"
+        },
+        "to": {
+          "path": "/data/opengwasdb/reference/gnomad-v4-common-hg38-v2/EAS-variants.txt.gz",
+          "sha256": "e9e1336555ec55933b08820ebd22c9ac32b64b1c9e7528230181b4d8668ccfb1"
+        }
+      },
+      "reviewed": "For opengwas/opengwasdb-stores#647: OGS-00032's resolution under opengwasdb 0.3.3 against the same 709 Analyses resolved again under 0.59.3 with the same settings, but for one INFO floor, and the later East Asian variant list, so that Increments to OGS-00032 may be resolved by the pinned engine.",
+      "evidence": [
+        "All 709 Analyses OGS-00032 resolved under 0.3.3 were resolved again under 0.59.3. 694 succeed under both, with the same assigned ancestry, gate reason and phenotype SD status.",
+        "15 Analyses succeed under 0.3.3 and are refused under 0.59.3, by its check that effects agree with their own P-values (median_abs_delta): GCST90432173, GCST90454398, GCST90454400, GCST90454402, GCST90454404, GCST90454405, GCST90454406, GCST90454408, GCST90454410, GCST90454411, GCST90454413, GCST90454414, GCST90454415, GCST90454417 and GCST90503328. OGS-00032 already excludes all 15 (mis_scaled_z or effect_placeholder_rows), so none of its 369 published Analyses changes decision.",
+        "Over the 369 published Analyses the largest change in an estimated phenotype SD is 0.29% (GCST90278665), and in an ancestry proportion 0.0043 (GCST90474869). Over the other 325, no larger SD change, and 0.065 in an ancestry proportion (GCST90652245), with the same assigned ancestry.",
+        "GCST010006 was resolved again with an INFO floor of 0.6 that its first resolution lacked. It is excluded, and has no build-eligible row under either.",
+        "Rows read fall where a file holds rows the newer reader does not count: the median change is under 0.001%, and 18 Analyses lose more than 1%, the largest 9.2% (GCST90011866). Build-eligible rows fall by more than 1% for 8 Analyses; the largest loss among the 369 published is 7.0% (GCST90091053, 6,900,675 to 6,418,400). Read row by row, that file holds 482,158 insertions and deletions, and its loss is 482,275.",
+        "The owner's confirmation: https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8303053684."
+      ],
+      "not_covered": [
+        "The source of the row differences in files other than GCST90091053, which were not read row by row.",
+        "Any Analysis OGS-00032 did not resolve, and any other build: a review names each build it covers.",
+        "Any other move of the variant list: this review names one, from the list OGS-00032 was resolved against to its later copy."
+      ],
+      "recorded": "2027-01-02",
+      "confirmed": {
+        "by": "explodecomputer",
+        "at": "2027-01-02",
+        "where": "https://github.com/opengwas/opengwasdb-stores/issues/647#issuecomment-8303053684"
+      }
     }
   ]
 }

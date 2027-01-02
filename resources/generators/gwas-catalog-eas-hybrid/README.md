@@ -12,7 +12,17 @@ twin, acquired and frozen the same day.
 release-eas-hybrid-full.yaml   OGS-00032's release config (docs/spec/release-config.md)
 score-declarations.tsv         derived INFO score declarations (derive_score_declarations.py, #176)
 effect-placeholder-exclusions.tsv  reviewed effect-placeholder listing (#285, #441)
+effect-scale-screen.tsv        the scale screen of Increment 0001's candidates and replacements (#647)
+effect-scale-decisions.tsv     their reviewed scales and repairs (#643, #647)
 ```
+
+This is one of OGS-00032's two Source Collections. The other, the legacy OpenGWAS
+studies of East Asian ancestry, is
+[`../opengwas-legacy-eas-hybrid/`](../opengwas-legacy-eas-hybrid/) (ADR 0046,
+amended 29 December 2026).
+
+Everything below down to [The 2027-01-01 snapshot](#the-2027-01-01-snapshot)
+describes the first generation, of 5 November 2026.
 
 ## What differs from OGS-00011
 
@@ -128,3 +138,39 @@ Its work root is `/data/opengwasdb/work/gwas-catalog-eas-afr-hybrid/work/OGS-000
 The resolution receipt binds the reviewed tables by absolute path, so `verify`
 and `emit` must run from the checkout that resolved:
 `/data/opengwasdb/work/gwas-catalog-eas-afr-hybrid/checkout`.
+
+## The 2027-01-01 snapshot
+
+`gwas-catalog-ssf-eas-hybrid-2027-01-01` (1,082 rows, 939 ready) is the first one
+plus 230 candidates for OGS-00032's Increment 0001 (#647), four of them held (below): the 220 East Asian studies
+of Sakaue 2021 (PMID 34594039) and 10 the Catalog has added since. It also reads 24
+published studies (GCST90278651 to 674) from repaired copies, whose `beta` column
+held a Z-score (owner's decision, 27 December 2026, #643).
+
+```sh
+C=$R/connectors/2027-01-01
+I=$C/inputs   # the download manifests, splice list, decisions and replacements
+pixi run python3 -m manifest_generation.providers.gwas_catalog.write_acquisition_manifest \
+  --pass base=$R/eas-hybrid-download-manifest.tsv \
+  --pass retry_transient=$R/eas-hybrid-download-retry-transient-manifest.tsv \
+  --pass sakaue_2026_12=$I/sakaue-2021-download-manifest.tsv \
+  --pass new_2026_12_30=$I/new-2026-12-30-download-manifest.tsv \
+  --splice-list $I/splice-list-ebi.tsv --repairs /data/opengwasdb/raw/gwas-ssf/repaired \
+  --effect-scale-decisions $I/decisions-ebi.tsv --replacements $I/replacements.tsv \
+  --hash-cache $C/sha256-cache.tsv \
+  --out $C/gwas-catalog-ssf-eas-hybrid.acquisition-manifest.tsv
+pixi run python3 -m manifest_generation.providers.gwas_catalog.source_metadata_adapter \
+  --candidates $C/store-candidates-analyses.tsv \
+  --acquisition-manifest $C/gwas-catalog-ssf-eas-hybrid.acquisition-manifest.tsv \
+  --out $C/gwas-catalog-ssf-eas-hybrid.source-metadata.tsv
+pixi run inventory-freeze --config resources/generators/gwas-catalog-eas-hybrid/release-eas-hybrid-full.yaml
+```
+
+A full read of the 254 files found four of the 10 new studies with `+-DBL_MIN`
+effects, each a zero effect with p >= 0.99: GCST90726393 and GCST90995090 to 092.
+They are in `effect-placeholder-exclusions.tsv` under the same rule as the first
+99. None of the 254 has an `effect_allele_frequency` of 0.0 on every row, and
+`score-declarations.tsv`, derived again, did not change.
+
+Two sets of counts are estimates: the papers of GCST91000483 and GCST91000485 give
+no cases and controls, so they come from the standard errors.

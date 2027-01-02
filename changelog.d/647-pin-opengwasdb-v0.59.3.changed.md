@@ -1,0 +1,1 @@
+- **The engine is opengwasdb v0.59.3 (#647).** A splice counts only observed SEs against its 2% limit and keeps a kept Analysis's stored completion quality and top-hit SEs. Completion is unchanged from v0.57.2. OGS-00032's Increments may be resolved by it, under the comparison the owner confirmed.

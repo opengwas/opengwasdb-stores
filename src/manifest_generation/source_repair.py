@@ -63,7 +63,7 @@ from scipy.special import ndtri
 
 from ogstores.bundle import COUNTED_REPAIRS
 
-REPAIR_TOOL_VERSION = "7"
+REPAIR_TOOL_VERSION = "8"
 REPAIRS = {
     "se_from_p": "rounded_se",
     "se_from_p_single_cohort": "single_cohort_firth_p_with_wald_se",
@@ -79,6 +79,7 @@ REPAIRS = {
     "blank_chromosome_x": "effects_misfiled_on_chromosome_x",
     "z_to_beta": "effect_is_a_z_score",
     "or_to_log_or": "odds_ratio_written_as_beta",
+    "inverse_se": "one_over_se_written_as_se",
 }
 #: Repairs that turn an effect round, for the allele the row states (#640, #652). They change
 #: a beta's or z-score's sign, or invert an odds ratio, and nothing else; the SE and P stand.
@@ -91,9 +92,12 @@ SE_FROM_P = ("se_from_p", "se_from_p_single_cohort")
 #: `NEAR_ZERO_EFFECT` of 0 or a derived SE that is not finite and positive as a float32: an earlier
 #: copy of it stands only if this version writes the same text (`version_stands`); its compression
 #: may differ. Every other check of the receipt still applies, and its recorded version is kept.
+#: ``inverse_se`` came within version 7 (#647), and version 8 holds it to stricter checks and keeps
+#: an interval of the corrected SE: a version 7 copy stands only if it passes those checks and has the
+#: text this version writes. Version 8 changed no other repair's rows.
 EARLIER_VERSIONS: dict[str, tuple[str, ...]] = {
-    repair: ("5", "6") if repair not in ("z_to_beta", "or_to_log_or") else ("6",) for repair in REPAIRS
-}
+    repair: ("5", "6", "7") for repair in REPAIRS
+} | {"z_to_beta": ("6", "7"), "or_to_log_or": ("6", "7"), "inverse_se": ("7",)}
 #: The smallest normal double. A source that rounds a beta to 0 may write it as +-this (DBL_MIN, the
 #: sentinel `candidate_workflow.read_effect_placeholder_exclusions` describes): ``se_from_p`` takes
 #: it for 0, because its |beta| / z(P), about 1e-308, is 0 in the Store's dtype (#643).
@@ -111,22 +115,34 @@ _EXTREME_NUMBER = re.compile(
 def version_stands(repair: str, version: object, same_text: Callable[[], bool] | None = None) -> bool:
     """Whether a copy that `version` of this tool made by `repair` is this version's copy.
 
-    An earlier ``se_from_p`` copy stands only if ``same_text()`` says this version
-    writes the same text (`_earlier_copy_unchanged`).
+    A ``se_from_p`` copy from before version 7, and an ``inverse_se`` copy of version 7, stand only
+    if ``same_text()`` says this version writes the same text (`_earlier_copy_unchanged`).
     """
     if version == REPAIR_TOOL_VERSION or repair in REVERSALS:
         return True
     if version not in EARLIER_VERSIONS.get(repair, ()):
         return False
-    return repair not in SE_FROM_P or (same_text is not None and same_text())
+    if repair not in SE_FROM_P and repair != "inverse_se" or (repair in SE_FROM_P and version == "7"):
+        return True
+    return same_text is not None and same_text()
 
 
 #: ``beta_in_odds_ratio`` renames the column. The GWAS Catalog's harmonisation took the values for
 #: ratios, so where it swapped the alleles it inverted them: there the beta for the stated allele is
 #: -1/value. Two things must show the values are betas (#640): some are negative, which no ratio is,
 #: and |beta/SE| is the P-value's |z| to within the tolerance on all but this share of rows.
+#: ``inverse_se`` is held to the same tolerance and share, with the SE it writes (#647).
 BETA_Z_TOLERANCE = 0.05
 BETA_Z_MAX_SHARE = 0.01
+#: The least share of the rows ``inverse_se`` rewrites whose P must tell 1/SE from the SE written: their
+#: two |z| are over twice the tolerance apart. A file whose SEs are all near 1, or betas near 0, has none.
+INVERSE_SE_MIN_COMPARED = 0.5
+#: The largest SE the Store holds (format 0.2.3, docs/runtime.md): it leaves out an association above it.
+LARGEST_STORED_SE = 65504.0
+#: A P of 0, or too small to trust its z: |z| is at least this one's.
+SMALLEST_P = 1e-300
+#: How far each bound may be from 1.96 corrected SEs off beta, as a share of that distance, and still be theirs.
+INTERVAL_TOLERANCE = 0.05
 #: Repairs whose factor or guard reads the reviewed case and control counts: the copies'
 #: contract's, whose receipts record the case fraction (``ogstores.bundle.COUNTED_REPAIRS``).
 COUNTED = tuple(COUNTED_REPAIRS)
@@ -368,6 +384,8 @@ def plan_for(header: bytes, repair: str, factor: float) -> Plan:
             raise RepairError(f"the source has {'no' if not found else 'more than one'} hm_code column")
         columns["hm_code"] = found[0]
         return Plan(repair, len(names), factor, columns, rename=((columns["odds_ratio"], "beta"),))
+    elif repair == "inverse_se":
+        need("beta", "standard_error", "p_value")
     else:
         need("beta", "standard_error")
     return Plan(repair, len(names), factor, columns)
@@ -413,7 +431,7 @@ def output_header(header: bytes, plan: Plan) -> bytes:
 class Band:
     """One band's compressed copy, its counts and a guard's sample.
 
-    The sample is 2pq SE^2 for Neff, ``||beta/SE| - |z(P)||`` for ``beta_in_odds_ratio``, else SE.
+    The sample is 2pq SE^2 for Neff, ``||beta/SE| - |z(P)||`` for ``beta_in_odds_ratio`` and ``inverse_se``, else SE.
     """
 
     member: bytes
@@ -910,8 +928,58 @@ def _beta_from_ratio_column(lines: _Lines, plan: Plan, edits: _Edits, counts: di
             usable = swapped & np.isfinite(bound) & (bound != 0)
             edits.write(plan.at(name), usable, -1.0 / np.where(usable, bound, 1.0))
             edits.blank(plan.at(name), swapped & ~usable)
+    return _z_apart(beta, se, p)
+
+
+def _z_apart(beta: np.ndarray, se: np.ndarray, p: np.ndarray) -> np.ndarray:
+    """How far |beta/SE| is from the P-value's |z|, on the rows that have all three."""
     rows = np.isfinite(beta) & np.isfinite(se) & (se > 0) & (p > 1e-300) & (p < 1)
     return np.abs(np.abs(beta[rows] / se[rows]) + ndtri(p[rows] / 2.0))
+
+
+def _inverse_se(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> np.ndarray:
+    """Write 1/SE where the column holds the SE's reciprocal; return how far each telling row's z is then from its P's.
+
+    A cell that is no positive number has no reciprocal to take, and is kept and counted. One whose
+    reciprocal the Store could not hold (not positive as a float32, or over `LARGEST_STORED_SE`)
+    refuses the file. An interval stays where it is the corrected SE's, and goes where it is not. A row
+    whose z is much the same either way tells nothing, and is returned only if it fits neither.
+    """
+    beta, _ = lines.numbers(plan.at("beta"))
+    written, _ = lines.numbers(plan.at("standard_error"))
+    rows = np.isfinite(written) & (written > 0)
+    with np.errstate(over="ignore"):
+        se = 1.0 / np.where(rows, written, np.nan)
+        stored = se.astype(np.float32)
+    lost = np.flatnonzero(rows & ~((stored <= LARGEST_STORED_SE) & (stored > 0)))
+    if lost.size:
+        raise RepairError(f"line {lines.first_line + int(lost[0])}: standard_error {written[lost[0]]:g} has no usable "
+                          "reciprocal, so the column is not 1/SE throughout")
+    edits.write(plan.at("standard_error"), rows, se)
+    intervals = np.zeros(lines.rows, bool)
+    bounds = [plan.at(name) for name in ("ci_lower", "ci_upper") if plan.at(name) is not None]
+    theirs = np.zeros(lines.rows, bool)
+    if len(bounds) == 2:
+        lower, upper = (lines.numbers(at)[0] for at in bounds)
+        half = -ndtri(0.025) * se
+        theirs = ((np.abs(beta - half - lower) <= INTERVAL_TOLERANCE * half)
+                  & (np.abs(beta + half - upper) <= INTERVAL_TOLERANCE * half))
+    for at in bounds:
+        intervals |= rows & ~theirs & ~lines.numbers(at)[1]
+        edits.blank(at, rows & ~theirs)
+    counts.update(rows_scaled=int(rows.sum()), rows_kept_unusable=int((~rows).sum()),
+                  intervals_blanked_not_beta_scale=int(intervals.sum()))
+    p = _column(lines, plan, "p_value")
+    usable = rows & np.isfinite(beta) & (p >= 0) & (p <= 1)
+    beta, se, p = np.abs(beta[usable]), se[usable], p[usable]
+    z = -ndtri(np.maximum(p, SMALLEST_P) / 2.0)
+    exact = p > SMALLEST_P
+    off = [np.where(exact, np.abs(either - z), np.maximum(z - either, 0)) for either in (beta / se, beta * se)]
+    apart = off[0]
+    # A P of 0 bounds |z| from below only, so it tells the two apart where just one of them reaches it.
+    telling = np.where(exact, np.abs(beta / se - beta * se) > 2 * BETA_Z_TOLERANCE,
+                       (off[0] > BETA_Z_TOLERANCE) != (off[1] > BETA_Z_TOLERANCE))
+    return apart[telling | (apart > BETA_Z_TOLERANCE)]
 
 
 def _blank_x(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]) -> None:
@@ -943,6 +1011,8 @@ def transform_band(plan: Plan, band: bytes, first_line: int) -> Band:
             variances = _z_to_beta(lines, plan, edits, counts)
         elif plan.repair == "or_to_log_or":
             variances = _or_to_log_or(lines, plan, edits, counts)
+        elif plan.repair == "inverse_se":
+            variances = _inverse_se(lines, plan, edits, counts)
         else:
             variances = _scale(lines, plan, edits, counts)
     member = zlib.compress(edits.apply(), COMPRESS_LEVEL, wbits=31)
@@ -1200,15 +1270,29 @@ def _check_beta_z(review: ReviewedRepair, differences: np.ndarray, negative: int
     """Refuse a file whose ``odds_ratio`` column could hold ratios: none negative, or beta/SE not P's z."""
     if not negative:
         raise RepairError(f"{review.analysis_id}: no value in odds_ratio is negative, so nothing shows they are betas")
+    return _check_z_apart(review, differences, "the values are not betas on the SE's scale")
+
+
+def _check_z_apart(review: ReviewedRepair, differences: np.ndarray, otherwise: str) -> dict[str, float | int]:
+    """Refuse a file whose repaired |beta/SE| is not its P-value's |z| beyond a few rows."""
     if differences.size == 0:
         raise RepairError(f"{review.analysis_id}: no row has a value, a positive SE and a P-value to compare")
     observed = float((differences > BETA_Z_TOLERANCE).mean())
     if observed > BETA_Z_MAX_SHARE:
         raise RepairError(
             f"{review.analysis_id}: |beta/SE| is over {BETA_Z_TOLERANCE} from the P-value's |z| on {observed:.1%} "
-            f"of rows, more than {BETA_Z_MAX_SHARE:.0%}, so the values are not betas on the SE's scale"
+            f"of rows, more than {BETA_Z_MAX_SHARE:.0%}, so {otherwise}"
         )
     return {"beta_z_rows": int(differences.size), "beta_z_share_apart": observed}
+
+
+def _check_inverse_se(review: ReviewedRepair, streamed: Streamed) -> dict[str, float | int]:
+    """Refuse a file unless enough rows' P-values tell 1/SE from SE, and say the column holds 1/SE."""
+    differences = np.concatenate([np.empty(0), *streamed.variances])
+    if differences.size < INVERSE_SE_MIN_COMPARED * streamed.counts["rows_scaled"]:
+        raise RepairError(f"{review.analysis_id}: only {differences.size} of the {streamed.counts['rows_scaled']} rewritten "
+                          f"rows have a beta and a P-value that tell 1/SE from SE, under {INVERSE_SE_MIN_COMPARED:.0%}")
+    return _check_z_apart(review, differences, "the column does not hold 1/SE")
 
 
 def _identity(review: ReviewedRepair) -> dict[str, object]:
@@ -1248,19 +1332,21 @@ def _text_sha256(path: Path) -> str:
 
 def _earlier_copy_unchanged(review: ReviewedRepair, output: Path, work: Path,
                             pool: Executor | None, in_flight: int, cancelled: threading.Event | None) -> bool:
-    """Whether this version writes the text of an earlier ``se_from_p`` copy.
+    """Whether this version writes the text of an earlier ``se_from_p`` or ``inverse_se`` copy.
 
-    Only a beta within `NEAR_ZERO_EFFECT` of 0, or one whose derived SE is not finite
+    An ``inverse_se`` copy is always made again, and held to this version's checks. For ``se_from_p``, only a beta within `NEAR_ZERO_EFFECT` of 0, or one whose derived SE is not finite
     and positive as a float32, is treated otherwise, and either is a number
     `_EXTREME_NUMBER` matches. A copy with none stands unread again; one with any is
     made again in ``work`` and its text compared (an earlier version compressed it
     otherwise), and the trial copy is removed.
     """
-    if not _holds_extreme_number(output):
+    if review.repair != "inverse_se" and not _holds_extreme_number(output):
         return True
     trial = work / f".{review.analysis_id}.version-check.h.tsv.gz"
     try:
-        stream(review.source_file, trial, review.repair, math.nan, pool, in_flight, cancelled)
+        streamed = stream(review.source_file, trial, review.repair, math.nan, pool, in_flight, cancelled)
+        if review.repair == "inverse_se":
+            _check_inverse_se(review, streamed)
         return _text_sha256(trial) == _text_sha256(output)
     except RepairError as error:
         raise RepairError(f"{review.analysis_id}: {error}") from None
@@ -1373,6 +1459,8 @@ def stage(
     elif review.repair == "beta_in_odds_ratio":
         neff_record = _check_beta_z(review, np.concatenate([np.empty(0), *streamed.variances]),
                                     counts["rows_negative_in_ratio_column"])
+    elif review.repair == "inverse_se":
+        neff_record = _check_inverse_se(review, streamed)
     record = {
         "analysis_id": review.analysis_id,
         "fault": REPAIRS[review.repair], "repair": review.repair,
