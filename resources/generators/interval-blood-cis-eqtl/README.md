@@ -78,6 +78,30 @@ drops variants whose alleles GRCh38 does not bear out.
   ENSG00000134020, whose position, 23,000,000, it reads as 2. It also lacks most associations of six
   variants at such round positions, in each set.
 
+## What was built
+
+`pixi run release` on 2 January 2027. OGS-00038 was built with opengwasdb 0.59.2 and OGS-00037 with
+0.60.0: a step of 0.59.2 takes over an hour for 111,890 Analyses, because it lists one folder again
+for each of them, and 0.60.0 lists it once. OGS-00037's validation warns that its candidate was resolved with 0.59.2.
+Between the two versions the code that reads a BESD file set changed only in speed.
+
+| | OGS-00038, eQTL | OGS-00037, sQTL |
+|---|---|---|
+| Time | 19 minutes | 11 minutes |
+| Size | 1.5 GB | 3.0 GB |
+| In the file set | 118,387,323 | 344,051,600 |
+| Neither allele is GRCh38's | 43,315 | 125,574 |
+| Left out of the indel table: conflicting evidence | 21,789 | 53,378 |
+| The indel's reference allele does not fit GRCh38 | 5,351 | 16,520 |
+| `off_axis` | 5,898 | 17,382 |
+| In the Store | 118,310,970 | 343,838,746 |
+
+Every association was then read back through the engine and compared with the study's tables, each
+published variant given GRCh38's alleles, trimmed and left-aligned by separate code. All of them
+match one published row: the z within 0.001, the SE within the step it is stored at (0.4% for
+OGS-00038, half precision for OGS-00037), the same sign, and the frequency within 0.00001. Every indel is in the direction
+of the indel table.
+
 ## Engine
 
 The build needs opengwasdb v0.59.0 or later, for `--indel-references`. `pixi.lock` on `main` can name

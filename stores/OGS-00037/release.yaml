@@ -2,7 +2,7 @@ store_id: OGS-00037
 label: interval-blood-cis-sqtl
 association_coverage: cis
 access_posture: public
-status: accepted
+status: validated
 accepted_at: '2027-01-02T00:36:23Z'
 derived_from: null
 created_at: '2027-01-01T23:51:44Z'
@@ -74,8 +74,12 @@ notes: 'Every splicing event of Tokolyi et al., Nature Genetics 2025 (PMID 40038
   can be added to the published Store later.
 
 
-  Candidate status: human review required before acceptance (issue #153). 111890 included, 0 excluded
-  of 111890 frozen inventory rows.
+  111890 included, 0 excluded of 111890 frozen inventory rows.
+
+
+  2027-01-02: accepted by the owner, built with opengwasdb 0.60.0 and validated. The Store holds 343,838,746 of the 344,051,600
+  associations in its input; resources/generators/interval-blood-cis-eqtl/README.md accounts for the rest and says
+  how every value was checked against the study''s tables.
 
 
   Evidence: frozen Source Inventory interval-blood-cis-sqtl-2027-01-01 (sha256 27045fef7c99a6d2e570d6f31c20d16855906250a33706c94b6b2d5c0903575a);

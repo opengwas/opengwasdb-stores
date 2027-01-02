@@ -1,149 +1,178 @@
 status: passed
-validated_at: '2027-01-01T23:40:34Z'
+validated_at: '2027-01-02T00:56:06.579177Z'
 validator:
-  name: manifest_generation.generate_candidate
-  version: null
+  name: opengwasdb validate
+  version: opengwasdb@ff7885f9c04ca50595434953cbb2943b7ba766d3
 build_environment:
   opengwasdb_version: 0.59.2
   opengwasdb_commit: ff7885f9c04ca50595434953cbb2943b7ba766d3
+  python_version: 3.12.15
+  platform: Linux-5.15.0-204-generic-x86_64-with-glibc2.35
+  engines:
+  - opengwasdb_commit: ff7885f9c04ca50595434953cbb2943b7ba766d3
+    opengwasdb_version: 0.59.2
+    steps:
+    - build
+    - validate
 observed:
-  format_version: null
-  n_analyses: null
-  n_variants: null
-  n_associations: null
-  store_bytes: null
-  build_elapsed_s: null
-  validate_status: null
+  format_version: 0.4.0
+  n_analyses: 19166
+  n_variants: 7871865
+  n_associations: 118310970
+  association_coverage: cis
+  reference_assembly: null
+  store_bytes: 1524521600
+  has_hm3: false
+  has_rho: null
+  n_top_hits: null
+  has_clumps: null
+  n_loci_5e8: null
+  n_unclumped_5e8: null
+  build_elapsed_s: 1089.01
+  validate_status: passed
+  completion_state: observed_only
+  release_id: OGS-00038
 checks:
-  schema: passed
-  files: passed
-  ancestry: passed
-  effect_scale: passed
-  sd_estimation: passed
-  reference_overlap: passed
-reference_overlap:
-  low_overlap_threshold: 0.05
-  max_off_reference_share: 0.25
-  included_measured: 19166
-  ancestry_median_rate: 0.45366699028245305
-  ancestry_p05_rate: 0.45366699028245305
-  ancestry_low_overlap_analyses: &id001 []
-  median_rate: 0.45366699028245305
-  p05_rate: 0.45366699028245305
-  p10_rate: null
-  low_overlap_count: 0
-  low_overlap_analyses: *id001
-  projected_off_reference_share: null
-  projected_off_reference_basis: null
-  worst_contributors: []
-store_composition:
-  require_maf_filtered: false
-  maf_floor: null
-  unfiltered_included: 19166
-  unfiltered_included_off_reference_rows: null
-  unfiltered_routed: 0
-  unfiltered_routed_off_reference_rows: null
-quality_checks:
-  build_eligible_rows:
-    kind: exclusion
-    stage: resolved
-    measures: 'diagnostics.build_eligible_rows: rows with a finite effect and a positive standard error,
-      after any INFO and MAF floor'
-    threshold: 1
-    default_threshold: 1
-    overridden: false
-    results:
-      passed: 19166
-      failed: 0
-      not_applicable: 0
-      unmeasured: 0
-      invalid: 0
-      warning: 0
-    excluded: 0
-  effect_placeholder_rows:
-    kind: exclusion
-    stage: resolved
-    measures: rows whose effect is the +/-2.2e-308 placeholder, from the reviewed release_policy.effect_placeholder_exclusions
-      listing until core counts them
-    threshold: null
-    default_threshold: null
-    overridden: false
-    results:
-      passed: 19166
-      failed: 0
-      not_applicable: 0
-      unmeasured: 0
-      invalid: 0
-      warning: 0
-    excluded: 0
-  eaf_orientation:
-    kind: exclusion
-    stage: ancestry_read
-    measures: ancestry.eaf_orientation and ancestry.gate_reason; for a panel-filled Analysis, its release_policy.direction_checks
-      row for the file it is read from (ADR 0046 §8)
-    threshold: null
-    default_threshold: null
-    overridden: false
-    results:
-      passed: 19166
-      failed: 0
-      not_applicable: 0
-      unmeasured: 0
-      invalid: 0
-      warning: 0
-    excluded: 0
-  assigned_ancestry:
-    kind: exclusion
-    stage: selection
-    measures: ancestry.assigned_ancestry against the Selection's super-population; for a source with no
-      allele frequency, its source_superpopulation when the release trusts it
-    threshold: null
-    default_threshold: null
-    overridden: false
-    results:
-      passed: 19166
-      failed: 0
-      not_applicable: 0
-      unmeasured: 0
-      invalid: 0
-      warning: 0
-    excluded: 0
-    warned: 0
-  phenotype_sd:
-    kind: exclusion
-    stage: target_ancestry
-    measures: phenotype_sd.status, phenotype_sd.reason and phenotype_sd.estimate.sd
-    threshold: null
-    default_threshold: null
-    overridden: false
-    results:
-      passed: 0
-      failed: 0
-      not_applicable: 19166
-      unmeasured: 0
-      invalid: 0
-      warning: 0
-    excluded: 0
-trait_ontology_mapping:
-  canonical_trait_mapping_table:
-    resource_id: canonical-trait-mapping-efo
-    version: 4
-    location: resources/reference-resources/canonical-trait-mapping-efo/mapping.tsv
-    sha256: f0be86041dd7d0fae138afc8c65221e3f90df1ff9fbadde2767231a894a310b3
-    rows: 659
-  method_counts:
-    source_provided: 0
-    canonical_table_lookup: 0
-    unmapped: 19166
-  source_id_without_label: 0
-  rejected_source_terms: []
-reports:
-  source_readiness: sidecars/source_readiness.tsv
-  ancestry: sidecars/ancestry.tsv
-  sd_estimation: sidecars/sd_estimation.tsv
-  exclusions: sidecars/exclusions.tsv
-  reference_overlap: sidecars/reference_overlap.tsv
-  quality_checks: sidecars/quality_checks.tsv
-  analysis_targets: sidecars/analysis_targets.tsv
+  store: passed
 warnings: []
 errors: []
+acceptance:
+  recorded_at: '2027-01-01T23:40:34Z'
+  commit: 768edeeee6b933c4e589547051674dd9c1a33343
+  resolver_engine:
+    opengwasdb_commit: ff7885f9c04ca50595434953cbb2943b7ba766d3
+    opengwasdb_version: 0.59.2
+  checks:
+    schema: passed
+    files: passed
+    ancestry: passed
+    effect_scale: passed
+    sd_estimation: passed
+    reference_overlap: passed
+  reference_overlap:
+    low_overlap_threshold: 0.05
+    max_off_reference_share: 0.25
+    included_measured: 19166
+    ancestry_median_rate: 0.45366699028245305
+    ancestry_p05_rate: 0.45366699028245305
+    ancestry_low_overlap_analyses: &id001 []
+    median_rate: 0.45366699028245305
+    p05_rate: 0.45366699028245305
+    p10_rate: null
+    low_overlap_count: 0
+    low_overlap_analyses: *id001
+    projected_off_reference_share: null
+    projected_off_reference_basis: null
+    worst_contributors: []
+  store_composition:
+    require_maf_filtered: false
+    maf_floor: null
+    unfiltered_included: 19166
+    unfiltered_included_off_reference_rows: null
+    unfiltered_routed: 0
+    unfiltered_routed_off_reference_rows: null
+  quality_checks:
+    build_eligible_rows:
+      kind: exclusion
+      stage: resolved
+      measures: 'diagnostics.build_eligible_rows: rows with a finite effect and a
+        positive standard error, after any INFO and MAF floor'
+      threshold: 1
+      default_threshold: 1
+      overridden: false
+      results:
+        passed: 19166
+        failed: 0
+        not_applicable: 0
+        unmeasured: 0
+        invalid: 0
+        warning: 0
+      excluded: 0
+    effect_placeholder_rows:
+      kind: exclusion
+      stage: resolved
+      measures: rows whose effect is the +/-2.2e-308 placeholder, from the reviewed
+        release_policy.effect_placeholder_exclusions listing until core counts them
+      threshold: null
+      default_threshold: null
+      overridden: false
+      results:
+        passed: 19166
+        failed: 0
+        not_applicable: 0
+        unmeasured: 0
+        invalid: 0
+        warning: 0
+      excluded: 0
+    eaf_orientation:
+      kind: exclusion
+      stage: ancestry_read
+      measures: "ancestry.eaf_orientation and ancestry.gate_reason; for a panel-filled\
+        \ Analysis, its release_policy.direction_checks row for the file it is read\
+        \ from (ADR 0046 \xA78)"
+      threshold: null
+      default_threshold: null
+      overridden: false
+      results:
+        passed: 19166
+        failed: 0
+        not_applicable: 0
+        unmeasured: 0
+        invalid: 0
+        warning: 0
+      excluded: 0
+    assigned_ancestry:
+      kind: exclusion
+      stage: selection
+      measures: ancestry.assigned_ancestry against the Selection's super-population;
+        for a source with no allele frequency, its source_superpopulation when the
+        release trusts it
+      threshold: null
+      default_threshold: null
+      overridden: false
+      results:
+        passed: 19166
+        failed: 0
+        not_applicable: 0
+        unmeasured: 0
+        invalid: 0
+        warning: 0
+      excluded: 0
+      warned: 0
+    phenotype_sd:
+      kind: exclusion
+      stage: target_ancestry
+      measures: phenotype_sd.status, phenotype_sd.reason and phenotype_sd.estimate.sd
+      threshold: null
+      default_threshold: null
+      overridden: false
+      results:
+        passed: 0
+        failed: 0
+        not_applicable: 19166
+        unmeasured: 0
+        invalid: 0
+        warning: 0
+      excluded: 0
+  trait_ontology_mapping:
+    canonical_trait_mapping_table:
+      resource_id: canonical-trait-mapping-efo
+      version: 4
+      location: resources/reference-resources/canonical-trait-mapping-efo/mapping.tsv
+      sha256: f0be86041dd7d0fae138afc8c65221e3f90df1ff9fbadde2767231a894a310b3
+      rows: 659
+    method_counts:
+      source_provided: 0
+      canonical_table_lookup: 0
+      unmapped: 19166
+    source_id_without_label: 0
+    rejected_source_terms: []
+  reports:
+    source_readiness: sidecars/source_readiness.tsv
+    ancestry: sidecars/ancestry.tsv
+    sd_estimation: sidecars/sd_estimation.tsv
+    exclusions: sidecars/exclusions.tsv
+    reference_overlap: sidecars/reference_overlap.tsv
+    quality_checks: sidecars/quality_checks.tsv
+    analysis_targets: sidecars/analysis_targets.tsv
+  warnings: []
