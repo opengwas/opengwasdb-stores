@@ -21,7 +21,6 @@ Only a Store that means to cover the genome (`association_coverage` of `gwas`) i
 from __future__ import annotations
 
 import csv
-import functools
 import hashlib
 import io
 import json
@@ -51,19 +50,20 @@ class Blocks:
     chromosome: list[str]
     start: np.ndarray
     share: np.ndarray
-    digest: str
 
 
-@functools.cache
 def blocks() -> Blocks:
     content = BLOCKS_TSV.read_bytes()
     rows = list(csv.DictReader(io.StringIO(content.decode("utf-8")), delimiter="\t"))
     return Blocks([row["chromosome"] for row in rows], np.array([int(row["start_mb"]) for row in rows]),
-                  np.array([float(row["share"]) for row in rows]), hashlib.sha256(content).hexdigest())
+                  np.array([float(row["share"]) for row in rows]))
 
 
 def layout() -> str:
-    return json.dumps({"block_bp": BLOCK_BP, "blocks": blocks().digest})
+    """What the counts are of. The shares are not in it: they are applied to the counts, so a change reads no Store again."""
+    at = blocks()
+    where = " ".join(f"{c}:{s}" for c, s in zip(at.chromosome, at.start.tolist()))
+    return json.dumps({"block_bp": BLOCK_BP, "blocks": hashlib.sha256(where.encode("utf-8")).hexdigest()})
 
 
 @dataclass(frozen=True)
@@ -87,10 +87,11 @@ class Coverage:
             share = np.where(usual, np.median(held / self.autosomal[good, None], axis=0), share)
         return self.autosomal[:, None] * share
 
-    def rows(self) -> Iterator[tuple[str, int, int, list[tuple[str, int, int]]]]:
-        """Each Analysis, its blocks in gaps, whether it is uneven, and its gaps as (chromosome, first Mb, end Mb)."""
+    def rows(self) -> Iterator[tuple[str, int, int, int, list[tuple[str, int, int]]]]:
+        """Each Analysis, its blocks where enough are expected to tell, those in gaps, whether it is uneven, and its gaps as (chromosome, first Mb, end Mb)."""
         expected, at = self.expected(), blocks()
-        low = (expected >= MIN_EXPECTED) & (self.counts < LOW * expected)
+        checked = expected >= MIN_EXPECTED
+        low = checked & (self.counts < LOW * expected)
         for analysis, here in enumerate(low):
             runs: list[list] = []
             for block in np.flatnonzero(here):
@@ -102,7 +103,7 @@ class Coverage:
             gaps = [(c, a, b) for c, a, b in runs if b - a >= MIN_BLOCKS]
             held = self.counts[analysis] > 0
             uneven = held.any() and np.median(self.counts[analysis][held] / expected[analysis][held]) < EVEN
-            yield self.analysis_ids[analysis], sum(b - a for _, a, b in gaps), int(uneven), gaps
+            yield self.analysis_ids[analysis], int(checked[analysis].sum()), sum(b - a for _, a, b in gaps), int(uneven), gaps
 
 
 def path_of(artifact_root: Path | str, store_id: str) -> Path:

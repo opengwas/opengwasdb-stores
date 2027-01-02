@@ -364,7 +364,8 @@ The columns and their types are `src/analysis_catalog/columns.py`.
 - **`coverage`** (#424): `id`, `blocks_checked`, `blocks_in_gaps`, `uneven`, a row for each Analysis of a Store that
   covers the genome (`association_coverage` of `gwas`), with or without a gap; and **`coverage_gaps`**: `id`, `chromosome`, `start_mb`,
   `end_mb` (GRCh38, the end not included), a row for each gap. A gap is 3 or more 1 Mb blocks in a row that each hold
-  under 5% of the observed associations expected there; `uneven` is an Analysis whose associations are mostly in few
+  under 5% of the observed associations expected there; `blocks_checked` counts those
+  where 20 or more are expected, as fewer could be chance; `uneven` is an Analysis whose associations are mostly in few
   regions (`analysis_catalog.coverage` has the whole rule). Chromosome X, centromeres and blocks that genome-wide Stores do not normally
   cover are not checked. No association in a gap is not evidence that there is none, and no imputed value there can be compared with an
   observed one. `pixi run silhouettes` counts the observed associations from the Z and `r2_pred` planes into
@@ -543,6 +544,7 @@ the file is laid out to need few of them:
   - every file of the Licence Tables, the Description Tables and the Year Tables
     beside the registry (#647, #696, #698, #424);
   - each Store's silhouettes, imputation and coverage files, when they are of the Store on disk (#424);
+  - the blocks checked for gaps in coverage, with their usual shares (#424);
   - the summary template (`docs/reports/analysis-catalog-summary.qmd`);
   - every file of every registered Release Bundle directory, read in fixed-size
     chunks, and the bytes of every registered Store's pinned metadata snapshot

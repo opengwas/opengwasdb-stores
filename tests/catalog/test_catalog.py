@@ -36,6 +36,7 @@ import numpy as np
 import zarr
 
 from analysis_catalog import build as catalog_build
+from analysis_catalog import __main__ as cli
 from analysis_catalog import ancestry_estimates, coverage, descriptions, imputation, make_silhouettes, silhouettes, years
 from analysis_catalog import policy as catalog_policy
 from analysis_catalog import publish as catalog_publish
@@ -2545,7 +2546,7 @@ class CoverageTest(BuiltStoreCase):
             self.assertEqual(self.make()[0], 0)
         self.build()
         self.assertEqual(query(self.root, "SELECT * FROM coverage ORDER BY 1")[0][:3],
-                         ("OGS-00001:A1", len(coverage.blocks().share), 0))
+                         ("OGS-00001:A1", 0, 0))  # three associations are too few to tell
         manifest = json.loads((store / "manifest.json").read_text())
         (store / "manifest.json").write_text(json.dumps({**manifest, "association_coverage": "signals_only"}))
         self.assertIn("coverage not made: it does not cover the genome", self.make()[1])
@@ -2559,6 +2560,47 @@ class CoverageTest(BuiltStoreCase):
         self.scores(store / "dense", [[none] * 3, [127, none, none], [none] * 3], [0.3] * 3)
         zarr.open_group(store / "data.zarr", mode="a")["ragged/variant_index"][:] = [0, 1, 3, 6, 0]
         self.assertIn("not on its axis", self.make()[1])
+        zarr.open_group(store / "data.zarr", mode="a")["ragged/variant_index"][:] = [0, 0, 0, 5, 0]  # a part lost
+        self.assertIn("coverage failed", self.make()[1])
+
+    def test_each_plane_is_read_once_and_gives_the_same_summaries(self) -> None:
+        self.store()
+        self.assertEqual(self.make()[0], 0)
+        made = [kind.path_of(self.root, "OGS-00001") for kind in (silhouettes, imputation)]
+        together = [dict(np.load(path)) for path in made]
+        with mock.patch.object(make_silhouettes, "read_coverage", return_value=None):
+            coverage.path_of(self.root, "OGS-00001").unlink()
+            self.assertEqual(self.make("--force")[0], 0)
+        for one, path in zip(together, made):
+            apart = np.load(path)
+            self.assertEqual({k: v.tolist() for k, v in one.items()}, {k: apart[k].tolist() for k in apart})
+        with (mock.patch.object(make_silhouettes, "block_counts", side_effect=AssertionError),
+              mock.patch.object(make_silhouettes, "observed_counts", side_effect=AssertionError)):
+            self.assertEqual(self.make("--force")[0], 0)
+
+    def test_counts_of_a_store_since_replaced_are_not_taken(self) -> None:
+        store = self.store()
+        self.make()
+        metadata = make_silhouettes._metadata(store)
+        held = lambda found: make_silhouettes._held(coverage, self.root, "OGS-00001", found)
+        self.assertIsNotNone(held(metadata))
+        self.assertIsNone(held((metadata[0] + b" ", metadata[1])))
+
+    def test_a_build_without_it_says_so_and_changed_shares_make_a_new_version(self) -> None:
+        self.store()
+        self.make()
+        first = self.build().version
+        changed = self.root / "blocks.tsv"
+        text = coverage.BLOCKS_TSV.read_text()
+        changed.write_text(text.replace(text.splitlines()[1], "1\t0\t1.0e-04"))
+        with mock.patch.object(coverage, "BLOCKS_TSV", changed):
+            self.assertIn("coverage up to date", self.make()[1])
+            self.assertNotEqual(self.build().version, first)
+        out = io.StringIO()
+        coverage.path_of(self.root, "OGS-00001").unlink()
+        with contextlib.redirect_stdout(out):
+            cli.main(["--registry", str(self.registry), "--artifact-root", str(self.root)])
+        self.assertIn("not checked for gaps in coverage: OGS-00001", out.getvalue())
 
     @staticmethod
     def counts(n: int = 30) -> np.ndarray:
@@ -2579,22 +2621,23 @@ class CoverageTest(BuiltStoreCase):
         ends = [i for (c, _), i in block.items() if c == "1"][-2:] + [i for (c, _), i in block.items() if c == "2"][:2]
         counts[3, ends] = 0
         found = self.gaps(counts)
-        self.assertEqual(found[0], ("A0", 3, 0, [("2", 10, 13)]))
-        self.assertEqual([row[1:] for row in found[1:]], [(0, 0, [])] * 29)
+        n = len(at.share)
+        self.assertEqual(found[0], ("A0", n, 3, 0, [("2", 10, 13)]))
+        self.assertEqual([row[1:] for row in found[1:]], [(n, 0, 0, [])] * 29)
 
     def test_a_block_that_a_whole_store_lacks_is_seen_and_a_sparse_array_is_not_a_gap(self) -> None:
         at, counts = coverage.blocks(), self.counts()
         lost = [i for i, c in enumerate(at.chromosome) if c == "12"]
         counts[:, lost] = 0
-        self.assertTrue(all(row[1] > 120 for row in self.gaps(counts)))
+        self.assertTrue(all(row[2] > 120 for row in self.gaps(counts)))
         few = np.random.default_rng(1).poisson(at.share * 4000, (1, len(at.share)))  # under two a block
-        self.assertEqual(self.gaps(few)[0][1], 0)
+        self.assertEqual(self.gaps(few)[0][2], 0)
 
     def test_an_array_of_chosen_regions_is_uneven(self) -> None:
         counts = self.counts()
         counts[0] //= 10
         counts[0, ::20] *= 100
-        self.assertEqual([row[2] for row in self.gaps(counts)], [1] + [0] * 29)
+        self.assertEqual([row[3] for row in self.gaps(counts)], [1] + [0] * 29)
 
     def test_a_damaged_file_refuses_the_build(self) -> None:
         self.store()

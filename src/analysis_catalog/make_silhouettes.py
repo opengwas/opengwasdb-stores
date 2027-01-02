@@ -11,7 +11,7 @@ A Store that covers only cis regions gets the counts and no silhouette: it would
 For a Reference-Completed Store it also writes `<store_id>.imputation.npz` (`analysis_catalog.imputation`), from
 the `r2_pred` plane, and for one that covers the genome `<store_id>.coverage.npz` (`analysis_catalog.coverage`), from
 both planes, on the same terms: each file is made when it is missing or out of date. The coverage is read first, and
-its counts are used for the silhouettes' file, so Z is read once. It writes nothing else.
+the others take its counts of Z and of the scores, so each plane is read once. It writes nothing else.
 """
 
 from __future__ import annotations
@@ -215,8 +215,13 @@ def block_counts(data: Path, bands: np.ndarray, row: int, column: int) -> np.nda
     """One shard of a Dense plane: how many scores each of its Analyses has, by band and code."""
     score = zarr.open_group(data, mode="r")["r2_pred"]
     rows, columns = score.shards or score.chunks
+    return code_counts(score[row:row + rows, column:column + columns], bands)
+
+
+def code_counts(score: np.ndarray, bands: np.ndarray) -> np.ndarray:
+    """How many scores each column has, by band and code."""
     codes, n_bands = imputation.R2_NONE + 1, imputation.N_BANDS + 1
-    part = np.ascontiguousarray(score[row:row + rows, column:column + columns].T)
+    part = np.ascontiguousarray(score.T)
     key = bands * codes
 
     def of(code: np.ndarray) -> np.ndarray:
@@ -226,8 +231,13 @@ def block_counts(data: Path, bands: np.ndarray, row: int, column: int) -> np.nda
     return np.stack([of(code) for code in part]).reshape(-1, n_bands, codes)
 
 
-def score_counts(store: Path, layout: str, imputed: np.ndarray, workers: int) -> np.ndarray:
-    """How many of each Analysis's imputed associations have each `r2_pred` code, by band of panel frequency."""
+def score_counts(store: Path, layout: str, imputed: np.ndarray, workers: int, counted: np.ndarray | None = None) -> np.ndarray:
+    """How many of each Analysis's imputed associations have each `r2_pred` code, by band of panel frequency.
+
+    `counted` is those counts, unchecked, where `block_coverage` has made them.
+    """
+    if counted is not None:
+        return _checked_scores(store, counted, imputed)
     component, plane, ragged = scored_plane(store, layout)
     if "r2_pred" not in plane or "eaf_reference" not in plane:
         raise CatalogError(f"{component}: it holds imputed associations, and no r2_pred or eaf_reference")
@@ -272,6 +282,10 @@ def score_counts(store: Path, layout: str, imputed: np.ndarray, workers: int) ->
           else contextlib.nullcontext()) as pool, ThreadPoolExecutor(workers) as threads:
         for first, part in threads.map(lambda part: count(*part), parts):
             found[first:first + len(part)] += part
+    return _checked_scores(store, found, imputed)
+
+
+def _checked_scores(store: Path, found: np.ndarray, imputed: np.ndarray) -> np.ndarray:
     found = found[:, :, :-1]
     if np.any(found.sum(axis=(1, 2)) != imputed):
         raise CatalogError(f"{store}: its r2_pred scores are not the completion_n_imputed_total of its analyses.tsv")
@@ -300,26 +314,33 @@ def block_index(store: Path) -> np.ndarray:
     return found
 
 
-def observed_in_blocks(data: Path, block: np.ndarray, row: int, column: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """One shard of a Dense plane: the observed associations of each of its Analyses in each run of one block, and how
-    many were imputed. An association is observed where it has a Z and no `r2_pred` Score."""
+def observed_in_blocks(data: Path, block: np.ndarray, bands: np.ndarray | None, row: int, column: int,
+                       ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
+    """One shard of a Dense plane: the observed associations of each of its Analyses in each run of one block, how
+    many were imputed, and given `bands` their `code_counts`. An association is observed where it has a Z and no
+    `r2_pred` Score."""
     group = zarr.open_group(data, mode="r")
     z = group["z"]
     rows, columns = z.shards or z.chunks
     held = z[row:row + rows, column:column + columns] != MISSING_Z
-    imputed = np.zeros(held.shape[1], dtype=np.int64)
+    imputed, codes = np.zeros(held.shape[1], dtype=np.int64), None
     if "r2_pred" in group:
-        scored = group["r2_pred"][row:row + rows, column:column + columns] != imputation.R2_NONE
+        score = group["r2_pred"][row:row + rows, column:column + columns]
+        codes = None if bands is None else code_counts(score, bands)
+        scored = score != imputation.R2_NONE
         scored &= held
         imputed += np.count_nonzero(scored, axis=0)
         held ^= scored
     starts = np.flatnonzero(np.r_[True, block[1:] != block[:-1]])  # rows are in genomic order, so a block's are one run
     counts = np.stack([np.count_nonzero(held[a:b], axis=0) for a, b in zip(starts, [*starts[1:], len(block)])])
-    return block[starts], counts, imputed
+    return block[starts], counts, imputed, codes
 
 
-def block_coverage(store: Path, layout: str, imputed: np.ndarray, workers: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Each Analysis's observed associations in each block, on chromosomes 1 to 22, and in all, from both components."""
+def block_coverage(store: Path, layout: str, imputed: np.ndarray, workers: int, scores: dict | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each Analysis's observed associations in each block, on chromosomes 1 to 22, and in all, from both components.
+
+    Given `scores`, a Dense plane's `score_counts` are put there as `counts`, unchecked.
+    """
     block, scored = block_index(store), np.zeros(len(imputed), dtype=np.int64)
     found = np.zeros((len(imputed), len(coverage.blocks().share) + 2), dtype=np.int64)
     for component, to_shared in _components(store, layout):
@@ -332,7 +353,7 @@ def block_coverage(store: Path, layout: str, imputed: np.ndarray, workers: int) 
             raise CatalogError(f"{component}: its Z is {z.dtype}, or part of it is lost, and would read as associations")
         if ragged:
             offsets, variant_index = group["ragged/offsets"][:].astype(np.int64), group["ragged/variant_index"]
-            if len(offsets) != len(imputed) + 1 or offsets[0] != 0 or not offsets[-1] == z.shape[0] == variant_index.shape[0]:
+            if len(offsets) != len(imputed) + 1 or offsets[0] != 0 or np.any(np.diff(offsets) < 0) or not offsets[-1] == z.shape[0] == variant_index.shape[0]:
                 raise CatalogError(f"{component}: its offsets do not fit its associations")
             band = max(1, BAND_ROWS // z.chunks[0]) * z.chunks[0]
 
@@ -340,17 +361,19 @@ def block_coverage(store: Path, layout: str, imputed: np.ndarray, workers: int) 
 
             def count(first: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
                 held = z[first:first + band] != MISSING_Z
+                before = min(first, 1)  # the row before, so that the order is checked from one band to the next
+                variant = variant_index[first - before:first + band].astype(np.int64)
+                row = np.searchsorted(offsets, np.arange(first - before, first + len(held)), side="right") - 1
+                # A lost part of the array would read as the first variant.
+                if variant.min() < 0 or variant.max() >= len(here) or np.any((np.diff(variant) <= 0) & (np.diff(row) == 0)):
+                    raise CatalogError(f"{component}: its variants are out of order, or not on its axis")
+                variant, row = variant[before:], row[before:]
                 part = np.zeros(len(imputed), dtype=np.int64)
                 if score is not None:
                     given = held & (score[first:first + band] != imputation.R2_NONE)
-                    part += np.bincount(np.searchsorted(offsets, first + np.flatnonzero(given), side="right") - 1, minlength=len(part))
+                    part += np.bincount(row[given], minlength=len(part))
                     held &= ~given
-                held = np.flatnonzero(held)
-                variant = variant_index[first:first + band][held]
-                if len(variant) and (variant.min() < 0 or variant.max() >= len(here)):
-                    raise CatalogError(f"{component}: its variants are not on its axis")
-                row = np.searchsorted(offsets, first + held, side="right") - 1
-                return *np.unique(row * found.shape[1] + here[variant], return_counts=True), part
+                return *np.unique(row[held] * found.shape[1] + here[variant[held]], return_counts=True), part
 
             with ThreadPoolExecutor(workers) as threads:
                 for keys, n, part in threads.map(count, range(0, z.shape[0], band)):
@@ -360,12 +383,18 @@ def block_coverage(store: Path, layout: str, imputed: np.ndarray, workers: int) 
         if z.shape != (len(here), len(imputed)) or ("r2_pred" in group and (group["r2_pred"].shape, group["r2_pred"].shards or group["r2_pred"].chunks) != (z.shape, z.shards or z.chunks)):
             raise CatalogError(f"{component}: its Z or r2_pred does not fit its variants and Analyses")
         rows, columns = z.shards or z.chunks
+        bands = None
+        if scores is not None and "r2_pred" in group and "eaf_reference" in group and group["r2_pred"].dtype == np.uint8:
+            bands = imputation.band_of(group["eaf_reference"][:])
+            scores["counts"] = np.zeros((len(imputed), imputation.N_BANDS + 1, imputation.R2_NONE + 1), dtype=np.int64)
         parts = [(row, column) for row in range(0, z.shape[0], rows) for column in range(0, z.shape[1], columns)]
         with (ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"))
               if z.size >= LARGE_PLANE and workers > 1 else ThreadPoolExecutor(workers)) as pool:
             runs = pool.map(observed_in_blocks, [data] * len(parts), [here[row:row + rows] for row, _ in parts],
-                            [row for row, _ in parts], [column for _, column in parts])
-            for (_, column), (places, counts, n) in zip(parts, runs):
+                            [None if bands is None else bands[row:row + rows] for row, _ in parts], [row for row, _ in parts], [column for _, column in parts])
+            for (_, column), (places, counts, n, codes) in zip(parts, runs):
+                if codes is not None:
+                    scores["counts"][column:column + len(n)] += codes
                 scored[column:column + len(n)] += n
                 np.add.at(found, (slice(column, column + len(n)), places), counts.T)
     if np.any(scored != imputed):
@@ -387,10 +416,10 @@ def analysis_rows(analyses: bytes) -> list[dict[str, str]]:
 
 
 def read_store(store: Path, metadata: tuple[bytes, bytes], workers: int,
-               counted: coverage.Coverage | None = None) -> silhouettes.Silhouettes | None:
+               coverage_of: Callable[[tuple[bytes, bytes]], coverage.Coverage | None] | None = None) -> silhouettes.Silhouettes | None:
     """A Store's silhouettes and counts, or None where its format is too old. A cis Store's slices are blank.
 
-    `counted` is the Store's coverage where it has been read, whose counts are then not read again.
+    `coverage_of` gives the coverage read with this metadata, whose counts are then not read again.
     """
     manifest = json.loads(metadata[0])
     if _older(manifest["format_version"]):
@@ -406,6 +435,7 @@ def read_store(store: Path, metadata: tuple[bytes, bytes], workers: int,
     leads = (clump_leads(store, layout, loci, z) if manifest.get("clumps") and not cis
              else np.zeros(z.shape, dtype=np.int64))
     imputed = np.array([int(row.get("completion_n_imputed_total") or 0) for row in rows], dtype=np.int64)
+    counted = coverage_of(metadata) if coverage_of else None
     observed = counted.observed if counted else observed_counts(store, layout, imputed, workers)
     log10_p = np.zeros(z.shape)
     log10_p[z > 0] = np.abs(log10_p_two_sided(z[z > 0]))
@@ -415,7 +445,7 @@ def read_store(store: Path, metadata: tuple[bytes, bytes], workers: int,
                                    np.minimum(leads, 255).astype(np.uint8), observed, drawn=not cis)
 
 
-def read_imputation(store: Path, metadata: tuple[bytes, bytes], workers: int) -> imputation.Imputation | None:
+def read_imputation(store: Path, metadata: tuple[bytes, bytes], workers: int, scores: dict | None = None) -> imputation.Imputation | None:
     """A Store's imputation summaries, or None where nothing in it was imputed or its format is too old."""
     manifest = json.loads(metadata[0])
     if _older(manifest["format_version"]):
@@ -424,14 +454,18 @@ def read_imputation(store: Path, metadata: tuple[bytes, bytes], workers: int) ->
     imputed = np.array([int(row.get("completion_n_imputed_total") or 0) for row in rows], dtype=np.int64)
     if not imputed.any():
         return None
-    counts = score_counts(store, manifest["primary_layout"], imputed, workers)
+    counted = scores.get("counts") if scores and scores.get("metadata") == metadata else None
+    counts = score_counts(store, manifest["primary_layout"], imputed, workers, counted)
     if _metadata(store) != metadata:
         raise CatalogError(f"{store} was replaced while it was read; run this again")
     return imputation.summarise([row["analysis_id"] for row in rows], counts)
 
 
-def read_coverage(store: Path, metadata: tuple[bytes, bytes], workers: int) -> coverage.Coverage | None:
-    """A Store's observed associations by block, or None where it does not cover the genome or its format is too old."""
+def read_coverage(store: Path, metadata: tuple[bytes, bytes], workers: int, scores: dict | None = None) -> coverage.Coverage | None:
+    """A Store's observed associations by block, or None where it does not cover the genome or its format is too old.
+
+    Given `scores`, what `read_imputation` needs of the same pass is put there, with the metadata it was read with.
+    """
     manifest = json.loads(metadata[0])
     if _older(manifest["format_version"]) or manifest.get("association_coverage") != "gwas":
         return None
@@ -439,9 +473,11 @@ def read_coverage(store: Path, metadata: tuple[bytes, bytes], workers: int) -> c
         raise CatalogError(f"{store}: its assembly is {manifest.get('reference_assembly')}, not {silhouettes.ASSEMBLY}")
     rows = analysis_rows(metadata[1])
     imputed = np.array([int(row.get("completion_n_imputed_total") or 0) for row in rows], dtype=np.int64)
-    counts, autosomal, observed = block_coverage(store, manifest["primary_layout"], imputed, workers)
+    counts, autosomal, observed = block_coverage(store, manifest["primary_layout"], imputed, workers, scores)
     if _metadata(store) != metadata:
         raise CatalogError(f"{store} was replaced while it was read; run this again")
+    if scores is not None:
+        scores["metadata"] = metadata
     return coverage.Coverage([row["analysis_id"] for row in rows], counts.astype(np.int32), autosomal, observed)
 
 
@@ -504,12 +540,19 @@ def main(argv: list[str] | None = None) -> int:
         if not (store / "manifest.json").is_file():
             print(f"{store_id}: not built here")
             continue
-        # Coverage first: the silhouettes' file takes its counts.
-        for name, kind, reader in (("coverage", coverage, read_coverage), ("silhouettes", silhouettes, read_store),
-                                   ("imputation", imputation, read_imputation)):
+        # Coverage first: the others take its counts.
+        scores: dict | None = {}
+        try:
+            if not args.force and _held(imputation, output, store_id, _metadata(store)) is not None:
+                scores = None  # not needed
+        except OSError:
+            pass  # said below
+        for name, kind, reader in (
+                ("coverage", coverage, functools.partial(read_coverage, scores=scores)),
+                ("silhouettes", silhouettes, functools.partial(
+                    read_store, coverage_of=functools.partial(_held, coverage, output, store_id))),
+                ("imputation", imputation, functools.partial(read_imputation, scores=scores))):
             began = time.monotonic()
-            if kind is silhouettes:
-                reader = functools.partial(read_store, counted=_held(coverage, output, store_id, _metadata(store)))
             try:
                 said = _make(kind, reader, store, output, store_id, args.workers, args.force)
             except (CatalogError, OSError, ValueError, KeyError) as exc:

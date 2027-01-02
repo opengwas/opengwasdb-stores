@@ -149,8 +149,7 @@ def _write_imputation(
 
 def _write_coverage(connection: sqlite3.Connection, store_id: str, release_id: str | None, found: coverage.Coverage) -> None:
     """A Store's gaps, under the same conditions as its silhouettes. An Analysis without any still has its row."""
-    n_blocks = len(coverage.blocks().share)
-    for analysis_id, in_gaps, uneven, gaps in found.rows():
+    for analysis_id, n_blocks, in_gaps, uneven, gaps in found.rows():
         key = f"{store_id}:{analysis_id}"
         written = connection.execute(
             "INSERT INTO coverage SELECT a.id, ?, ?, ? FROM analyses a JOIN stores s USING (store_id) "

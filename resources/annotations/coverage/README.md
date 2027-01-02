@@ -12,5 +12,6 @@ OGS-00032 and OGS-00033). A block is listed when:
 - it does not touch a centromere (`acen`), variable heterochromatin (`gvar`) or an acrocentric stalk (`stalk`) in
   UCSC's hg38 `cytoBand` table.
 
-`share` is the median of those Stores' medians. Changing this file makes every Store's counts out of date, so the next
-`pixi run silhouettes` reads them all again.
+`share` is the median of those Stores' medians. Changing
+which blocks are listed makes every Store's counts out of date, so the next `pixi run silhouettes` reads them all
+again. Changing a share does not: shares are applied when the Catalog is built.

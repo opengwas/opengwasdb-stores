@@ -266,7 +266,7 @@ def registered_store_ids(registry: Path) -> list[str]:
 def registry_commit(registry: Path) -> str | None:
     """The commit the registry is at, or None when it is not in a git repository.
 
-    Refuses when the registry, or the licence (#647) description (#696, #698), year or ancestry estimate (#424) tables beside it, have
+    Refuses when the registry, or the licence (#647) description (#696, #698), year, ancestry estimate or coverage block (#424) tables beside it, have
     uncommitted changes: the recorded commit would then not describe what was read.
     """
     def git(*args: str) -> subprocess.CompletedProcess[str]:
@@ -280,6 +280,8 @@ def registry_commit(registry: Path) -> str | None:
         tables = module.directory_of_registry(registry).resolve()
         if top and tables.is_relative_to(Path(top).resolve()):
             read.append(str(tables))
+    if top and coverage.BLOCKS_TSV.resolve().is_relative_to(Path(top).resolve()):
+        read.append(str(coverage.BLOCKS_TSV.parent.resolve()))
     dirty = git("status", "--porcelain", "--untracked-files=all", "--", *read)
     if dirty.returncode != 0:
         raise CatalogError(f"cannot read the git status of {registry}: {dirty.stderr.strip()}")
