@@ -889,6 +889,7 @@ class ShippedReleaseConfigTests(unittest.TestCase):
             "gwas-catalog-eur-hybrid": 729,  # 704 + 8 for 2026-11-20 (#491) + 17 for 2026-12-04 (#557)
             "gwas-catalog-eas-hybrid": 128,
             "gwas-catalog-afr-hybrid": 6,
+            "opengwas-legacy-eur-hybrid": 10,  # the ten files with an info column (#647)
         }
 
         for path in shipped_release_configs():
