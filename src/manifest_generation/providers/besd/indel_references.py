@@ -74,6 +74,10 @@ class IndelReferenceError(InventoryError):
     """The table cannot be written from these inputs."""
 
 
+class NoIndelSettled(IndelReferenceError):
+    """Not one of the file's indels was settled; no table is written."""
+
+
 @dataclass(frozen=True)
 class Resources:
     """The files the readings are judged by. A GRCh38 source has no ``source_fasta`` and no ``chain_file``."""
@@ -266,7 +270,7 @@ def write_table(prefix: Path, out: Path, resources: Resources, *, workers: int =
         settled = list(pool.map(partial(settle_chromosome, resources=resources), by_chromosome.values(), common))
     counts = sum((found for _, _, found in settled), Counter())
     if not any(lines for lines, _, _ in settled):
-        raise IndelReferenceError(f"{esi}: no indel was settled: {dict(counts)}")
+        raise NoIndelSettled(f"{esi}: no indel was settled: {dict(counts)}")
     for path, header, part in ((out, HEADER, 0), (rest, UNSETTLED_HEADER, 1)):
         text = "\n".join(["\t".join(header), *(line for found in settled for line in found[part])]) + "\n"
         with open(path, "xb") as raw, gzip.GzipFile("", "wb", fileobj=raw, mtime=0) as packed:

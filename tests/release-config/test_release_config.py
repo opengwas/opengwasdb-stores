@@ -308,6 +308,11 @@ class ReleaseConfigLoadingTests(unittest.TestCase):
             region_policy_id="cis-1mb_sig-trans-1mb_suggestive-leads",
         ))
         self.assertEqual(cis.region_policy.cis_flank_bp, 1_000_000)
+        self.assertIs(cis.region_policy.untargeted_keep_signals, False)
+        self.assertIs(self.load(lambda d: self.region_policy(
+            d, association_coverage="cis_and_signals", cis_flank_bp=1000000, untargeted_keep_signals=True,
+        )).region_policy.untargeted_keep_signals, True)
+        self.assertRefused(lambda d: self.region_policy(d, untargeted_keep_signals=True), "untargeted_keep_signals")
         self.assertIsNone(self.load().region_policy)
         ranged = self.load(lambda d: self.region_policy(d, suggestive_flank_bp=1000000, suggestive_min_maf=0.01))
         self.assertEqual(
@@ -884,6 +889,7 @@ class ShippedReleaseConfigTests(unittest.TestCase):
             "gwas-catalog-eur-hybrid": 729,  # 704 + 8 for 2026-11-20 (#491) + 17 for 2026-12-04 (#557)
             "gwas-catalog-eas-hybrid": 128,
             "gwas-catalog-afr-hybrid": 6,
+            "opengwas-legacy-eur-hybrid": 10,  # the ten files with an info column (#647)
         }
 
         for path in shipped_release_configs():

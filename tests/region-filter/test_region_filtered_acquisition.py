@@ -17,7 +17,9 @@ Run from the repository root:
 from __future__ import annotations
 
 import gzip
+import json
 import os
+import shutil
 import tempfile
 import unittest
 from dataclasses import replace
@@ -29,10 +31,12 @@ from pathlib import Path
 from manifest_generation import region_filtered_acquisition
 from manifest_generation.acquisition_manifest import (
     ACQUISITION_MANIFEST,
+    AcquisitionManifestError,
     load_acquisition_manifest,
     pass_lineage_path,
 )
 from manifest_generation.connector_tsv import write_connector
+from manifest_generation.lifted_originals import write_lifted_manifest
 from manifest_generation.region_filter import QcPanel, RegionPolicy, TargetSpan
 from manifest_generation.region_filtered_acquisition import (
     RegionFilteredAcquisitionError,
@@ -143,6 +147,141 @@ class RegionFilteredAcquisitionTest(unittest.TestCase):
         self.assertEqual((manifest.entry("GCST2").status, manifest.entry("GCST2").error),
                          ("data_absent_upstream", "404"))
         self.assertFalse(self.original.exists())
+
+    def lifted_originals(self) -> Path:
+        """The originals' manifest as it is once GCST1 was converted from a GRCh37 file."""
+        source = self.downloads / "GCST1_buildGRCh37.tsv.gz"
+        source.write_bytes(b"the authors' file")
+        lifted = self.tmp / "lifted"
+        lifted.mkdir(exist_ok=True)
+        (lifted / "GCST1_buildGRCh37.h.tsv.gz").write_bytes(self.original_bytes)
+        (lifted / "GCST1_buildGRCh37.conversion.json").write_text(json.dumps({
+            "converter_version": 1, "tools": "bcftools", "grch37_sha256": "a" * 64, "grch38_sha256": "b" * 64,
+            "chain_sha256": "c" * 64, "source_file": str(source), "source_sha256": sha256_file(source),
+            "output_file": str(lifted / "GCST1_buildGRCh37.h.tsv.gz"),
+            "output_sha256": self.original_sha256, "output_bytes": len(self.original_bytes), "rows_read": 5, "rows_written": 3, "rows_lost": 2,
+            "lost_by_reason": {"alleles_are_codes_not_sequences": 2},
+        }), encoding="utf-8")
+        downloaded = self.tmp / "downloaded.tsv"
+        write_connector(downloaded, ACQUISITION_MANIFEST,
+                        ("source_analysis_id", "status", "location", "bytes", "sha256", "source_url", "error"), [
+                            {"source_analysis_id": "GCST1", "status": "ok", "location": str(source),
+                             "bytes": str(source.stat().st_size), "sha256": sha256_file(source),
+                             "source_url": "https://example.org/GCST1_buildGRCh37.tsv.gz"},
+                            {"source_analysis_id": "GCST2", "status": "data_absent_upstream", "error": "404"}])
+        self.receipt = lifted / "GCST1_buildGRCh37.conversion.json"
+        self.source = source
+        return downloaded
+
+    def test_a_lifted_original_is_filtered_and_its_lineage_names_the_grch37_file(self) -> None:
+        write_lifted_manifest(self.lifted_originals(), self.tmp / "lifted", self.originals)
+        self.acquire(keep_originals=True)
+        entry = load_acquisition_manifest(self.manifest).entry("GCST1")
+        self.assertEqual((entry.lineage.original_location, entry.lineage.original_sha256),
+                         (str(self.source), sha256_file(self.source)))
+        self.assertEqual(entry.lineage.lift["rows_lost"], 2)
+        self.assertEqual(entry.lineage.lift["receipt_sha256"], sha256_file(self.receipt))
+        self.assertIsNotNone(entry.lineage.region_policy)
+        before = self.manifest.read_bytes()
+        self.acquire(keep_originals=True)
+        self.assertEqual(self.manifest.read_bytes(), before)
+
+    def test_a_resume_after_another_lift_is_refused(self) -> None:
+        downloaded = self.lifted_originals()
+        write_lifted_manifest(downloaded, self.tmp / "lifted", self.originals)
+        self.acquire(keep_originals=True)
+        self.receipt.write_text(self.receipt.read_text().replace("bcftools", "bcftools 2"), encoding="utf-8")
+        write_lifted_manifest(downloaded, self.tmp / "lifted", self.originals)
+        with self.assertRaisesRegex(RegionFilteredAcquisitionError, "by another lift"):
+            self.acquire(keep_originals=True)
+
+    def test_a_resume_with_another_lifted_file_is_refused_and_deletes_nothing(self) -> None:
+        write_lifted_manifest(self.lifted_originals(), self.tmp / "lifted", self.originals)
+        lifted = self.tmp / "lifted" / "GCST1_buildGRCh37.h.tsv.gz"
+        self.acquire(keep_originals=True)
+        other = self.tmp / "other.h.tsv.gz"
+        other.write_bytes(b"another file")
+        manifest = self.originals.read_text()
+        # Elsewhere, with no receipt beside it; then in the lifted file's own place.
+        for path, problem in ((other, "not beside its lifted file"), (lifted, "is not the output")):
+            path.write_bytes(b"another file")
+            self.originals.write_text(
+                manifest.replace(str(lifted), str(path)).replace(self.original_sha256, sha256_file(path))
+                .replace(f"\t{len(self.original_bytes)}\t", f"\t{path.stat().st_size}\t"))
+            with self.assertRaisesRegex(RegionFilteredAcquisitionError, problem):
+                self.acquire()
+            self.assertTrue(path.is_file())
+
+    def test_a_resume_with_a_copy_of_the_lifted_file_is_refused_and_deletes_nothing(self) -> None:
+        write_lifted_manifest(self.lifted_originals(), self.tmp / "lifted", self.originals)
+        self.acquire(keep_originals=True)
+        copy = self.tmp / "copy"
+        shutil.copytree(self.tmp / "lifted", copy)
+        self.originals.write_text(self.originals.read_text().replace(str(self.tmp / "lifted"), str(copy)))
+        with self.assertRaisesRegex(RegionFilteredAcquisitionError, "is not the output"):
+            self.acquire()
+        self.assertTrue((copy / "GCST1_buildGRCh37.h.tsv.gz").is_file())
+
+    def test_a_resume_finishes_deleting_a_lifted_file(self) -> None:
+        write_lifted_manifest(self.lifted_originals(), self.tmp / "lifted", self.originals)
+        self.acquire(keep_originals=True)
+        self.acquire()
+        self.assertFalse((self.tmp / "lifted" / "GCST1_buildGRCh37.h.tsv.gz").exists())
+        self.assertTrue(self.source.is_file())
+
+    def test_a_lifted_file_its_receipt_does_not_describe_is_refused(self) -> None:
+        downloaded = self.lifted_originals()
+        good = self.receipt.read_text()
+        for changed, problem in ((good.replace(self.original_sha256, "bad"), "is not a sha256"),
+                                 (good.replace(f'"output_bytes": {len(self.original_bytes)}', '"output_bytes": 7'),
+                                  "not the 7")):
+            self.receipt.write_text(changed)
+            with self.assertRaisesRegex(AcquisitionManifestError, problem):
+                write_lifted_manifest(downloaded, self.tmp / "lifted", self.originals)
+
+    def test_an_analysis_with_no_target_keeps_its_signals_only_where_the_policy_says_so(self) -> None:
+        size = self.original.stat().st_size
+        with gzip.open(self.original, "at", encoding="utf-8") as fh:
+            fh.write("3\t5000000\tA\tG\t0.3\t0.02\t1e-50\n3\t5900000\tA\tG\t0.1\t0.02\t0.5\n")  # a signal, its flank
+        self.originals.write_text(self.originals.read_text().replace(self.original_sha256, sha256_file(self.original))
+                                  .replace(f"\t{size}\t", f"\t{self.original.stat().st_size}\t"))
+        self.targets = {}
+        with self.assertRaisesRegex(RegionFilteredAcquisitionError, "have no target span"):
+            self.acquire()
+        self.assertTrue(self.original.is_file())
+        self.acquire(policy=replace(POLICY, untargeted_keep_signals=True))
+        entry = load_acquisition_manifest(self.manifest).entry("GCST1")
+        with gzip.open(entry.location, "rt", encoding="utf-8") as fh:
+            self.assertEqual([line.split("\t")[:2] for line in fh.read().splitlines()[1:]],
+                             [["1", "15903"], ["3", "5000000"], ["3", "5900000"]])
+        self.assertIs(entry.lineage.region_policy["untargeted_keep_signals"], True)
+        self.assertNotIn("target", entry.lineage.region_policy)
+        for other in ("1", "0", '"true"'):
+            broken = self.tmp / "broken.acquisition-manifest.tsv"
+            broken.write_text(self.manifest.read_text().replace('"untargeted_keep_signals":true',
+                                                                f'"untargeted_keep_signals":{other}'))
+            with self.assertRaisesRegex(AcquisitionManifestError, "not true or false"):
+                load_acquisition_manifest(broken)
+        # Without the setting a record with no target is not a cis policy's.
+        self.manifest.write_text(self.manifest.read_text().replace(',"untargeted_keep_signals":true', ""))
+        with self.assertRaisesRegex(AcquisitionManifestError, "region_policy target None"):
+            load_acquisition_manifest(self.manifest)
+
+    def test_a_manifest_with_no_lifted_file_has_no_lift_column(self) -> None:
+        self.acquire()
+        self.assertNotIn("lift", self.manifest.read_text().splitlines()[0].split("\t"))
+
+    def test_a_receipt_of_another_original_or_none_is_refused(self) -> None:
+        downloaded = self.lifted_originals()
+        self.receipt.write_text(
+            self.receipt.read_text().replace(sha256_file(self.source), "d" * 64), encoding="utf-8")
+        with self.assertRaisesRegex(AcquisitionManifestError, "not .*GCST1_buildGRCh37.tsv.gz's"):
+            write_lifted_manifest(downloaded, self.tmp / "lifted", self.originals)
+        self.receipt.unlink()
+        with self.assertRaisesRegex(AcquisitionManifestError, "was not converted"):
+            write_lifted_manifest(downloaded, self.tmp / "lifted", self.originals)
+        self.assertEqual(write_lifted_manifest(downloaded, self.tmp / "lifted", self.originals, allow_missing=True), 1)
+        self.assertEqual(load_acquisition_manifest(self.originals).entry("GCST1").status, "data_failed")
 
     def test_originals_another_release_cites_are_only_read(self) -> None:
         """Sun 2018's originals are OGS-00007's: they are filtered in place, recorded, and kept."""

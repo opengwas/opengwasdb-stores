@@ -36,6 +36,10 @@ originals' manifest, the tool, the policy -- and both files' sha256, under
 candidate carries the selected rows of both files into its bundle as
 ``sidecars/sparse_regions.tsv`` and ``sidecars/filter_summary.tsv``.
 
+An original that was itself lifted from a GRCh37 file (``lifted_originals``) is
+filtered like any other. Its filtered file's lineage then names the GRCh37 file
+and carries the ``lift``, whose receipt names the lifted file that was read.
+
 ``--keep-originals`` filters originals another release still cites, such as
 OGS-00007's: they are only read, and the lineage names them where they are
 kept.
@@ -70,6 +74,7 @@ from manifest_generation.acquisition_manifest import (
     ACQUISITION_MANIFEST,
     AcquisitionEntry,
     AcquisitionManifest,
+    lift_text,
     load_acquisition_manifest,
     pass_lineage_path,
 )
@@ -95,6 +100,9 @@ COLUMNS: tuple[str, ...] = (
     "sidecar_location", "sidecar_url", "sidecar_bytes", "error",
     "original_location", "original_sha256", "reformat_tool", "region_policy",
 )
+
+#: Written only where an original was lifted, so any other manifest keeps its bytes.
+LIFT_COLUMN: str = "lift"
 
 TOOL_MODULE: str = "manifest_generation.region_filter"
 
@@ -164,6 +172,8 @@ def policy_record(policy: RegionPolicy, qc_panel: QcPanel, target: TargetSpan | 
         record["cis_flank_bp"] = policy.cis_flank_bp
         if target is not None:
             record["target"] = {"chromosome": target.chromosome, "start": target.start, "end": target.end}
+        if policy.untargeted_keep_signals:
+            record["untargeted_keep_signals"] = True
     return record
 
 
@@ -189,7 +199,7 @@ def acquire_region_filtered(
     builds = dict(source_genome_builds or {})
     out_dir, manifest_path = Path(out_dir), record_files.plain(manifest_path)
     ready = [entry for entry in originals.entries if entry.ready]
-    if policy.association_coverage == "cis_and_signals":
+    if policy.association_coverage == "cis_and_signals" and not policy.untargeted_keep_signals:
         untargeted = [entry.source_analysis_id for entry in ready if entry.source_analysis_id not in targets]
         if untargeted:
             raise RegionFilteredAcquisitionError(
@@ -272,8 +282,7 @@ def acquire_region_filtered(
             "bytes": str(filtered.stat().st_size),
             "sha256": filtered_sha256,
             "error": "",
-            "original_location": entry.location,
-            "original_sha256": original_sha256,
+            **_origin(entry),
             "reformat_tool": tool,
             "region_policy": json.dumps(
                 policy_record(policy, qc_panel, targets.get(entry.source_analysis_id)),
@@ -382,6 +391,17 @@ def _read_tsv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(fh, delimiter="\t"))
 
 
+def _origin(entry: AcquisitionEntry) -> dict[str, str]:
+    """The lineage cells that name what ``entry``'s file came from: the file itself, or what it was lifted from."""
+    if entry.lineage is None or entry.lineage.lift is None:
+        return {"original_location": entry.location, "original_sha256": entry.sha256}
+    return {
+        "original_location": entry.lineage.original_location,
+        "original_sha256": entry.lineage.original_sha256,
+        LIFT_COLUMN: lift_text(entry.lineage.lift),
+    }
+
+
 def _filter_one(task):
     entry, destination, policy, qc_panel, target = task
     original = Path(entry.location)
@@ -445,19 +465,40 @@ def _resume_problems(
         problems.append(f"its recorded filtered file {filtered} is missing")
     elif str(filtered.stat().st_size) != row["bytes"] or sha256_file(filtered) != row["sha256"]:
         problems.append(f"its filtered file {filtered} is not the size and sha256 recorded")
-    if (row.get("original_location"), row.get("original_sha256")) != (entry.location, entry.sha256):
+    origin = {LIFT_COLUMN: "", **_origin(entry)}
+    if any((row.get(column) or "") != value for column, value in origin.items()):
+        lifted = " by another lift" if (row.get(LIFT_COLUMN) or "") != origin[LIFT_COLUMN] else ""
         problems.append(
-            f"it was filtered from {row.get('original_location')} (sha256 {row.get('original_sha256')}), "
-            f"not this run's original {entry.location} (sha256 {entry.sha256})"
+            f"it was filtered from {row.get('original_location')} (sha256 {row.get('original_sha256')}){lifted}, "
+            f"not this run's original {origin['original_location']} (sha256 {origin['original_sha256']})"
         )
     original = Path(entry.location)
     if original.is_file() and sha256_file(original) != entry.sha256:
         problems.append(f"its original {original} no longer has sha256 {entry.sha256}")
+    elif original.is_file() and entry.lineage is not None and entry.lineage.lift is not None:
+        problems.extend(_lifted_file_problems(entry))
     recorded_policy = json.loads(row["region_policy"]) if row.get("region_policy") else {}
     differing = policy_differences(recorded_policy, expected_policy)
     if differing:
         problems.append("it was filtered to another region policy: " + "; ".join(differing))
     return problems
+
+
+def _lifted_file_problems(entry: AcquisitionEntry) -> list[str]:
+    """Why the lifted file now at ``entry``'s location is not the output of the conversion its lineage names.
+
+    The lineage names the GRCh37 file and the conversion receipt, not the lifted file itself, so a
+    resume reads the receipt beside the file before it may delete the file.
+    """
+    lifted = Path(entry.location)
+    receipt = lifted.with_name(lifted.name.removesuffix(".h.tsv.gz") + ".conversion.json")
+    if not receipt.is_file() or sha256_file(receipt) != entry.lineage.lift["receipt_sha256"]:
+        return [f"the conversion receipt its lineage names is not beside its lifted file {lifted}"]
+    record = json.loads(receipt.read_text(encoding="utf-8"))
+    recorded = Path(record.get("output_file") or "")
+    if record.get("output_sha256") != entry.sha256 or recorded.resolve() != lifted.resolve():
+        return [f"its lifted file {lifted} is not the output {receipt} records"]
+    return []
 
 
 def policy_differences(recorded: Mapping[str, Any], expected: Mapping[str, Any]) -> list[str]:
@@ -485,7 +526,8 @@ def policy_differences(recorded: Mapping[str, Any], expected: Mapping[str, Any])
 
 def _write_durably(path: Path, rows: Sequence[Mapping[str, str]]) -> None:
     """Write the manifest and sync it and its directory, so a recorded row survives a crash."""
-    write_connector(path, ACQUISITION_MANIFEST, COLUMNS, rows)
+    columns = COLUMNS + ((LIFT_COLUMN,) if any(row.get(LIFT_COLUMN) for row in rows) else ())
+    write_connector(path, ACQUISITION_MANIFEST, columns, rows)
     _sync(path)
 
 
@@ -659,7 +701,7 @@ def region_lineage_problems(
         recorded = entry.lineage.region_policy if entry.lineage is not None else None
         if recorded is None:
             difference = "no region-filtered lineage"
-        elif cis and analysis_id not in targets:
+        elif cis and analysis_id not in targets and not policy.untargeted_keep_signals:
             difference = "no target span in the frozen Source Metadata Table"
         else:
             expected = policy_record(policy, qc_panel, targets.get(analysis_id))

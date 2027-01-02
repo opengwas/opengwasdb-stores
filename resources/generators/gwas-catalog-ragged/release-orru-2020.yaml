@@ -1,0 +1,147 @@
+# Release config for Orru et al. 2020, blood immune cell traits in the Sardinian
+# SardiNIA cohort (PMID 32929287): the 731 Analyses the legacy OpenGWAS serves.
+# The schema is docs/spec/release-config.md.
+#
+# The authors' original files are read, not EBI's harmonised copies, because they
+# carry allele frequencies and each variant's sample size. They are on GRCh37:
+# gwas-vcf-to-ssf converts them to GRCh38, and the region filter then runs.
+
+release_config_version: 1
+
+label: 2020-orru-immune-cells
+association_coverage: signals_only
+access_posture: public
+description: >
+  Genome-wide association studies of 731 immune cell traits in 1,244 to 3,669
+  Sardinian individuals (Orru et al. 2020, PMID 32929287), as a signals-only
+  ragged release. Each source file is lifted from GRCh37 and filtered at
+  acquisition to 1 Mb either side of every association at P <= 5e-8 and, outside
+  those regions, of every one at P <= 1e-5 whose minor allele frequency is at
+  least 1%; of the rarer ones at P <= 1e-5, only lead variants more than 100 kb
+  apart are kept. The QC panel is kept too.
+notes: >
+  The cohort is Sardinian and its Assigned Ancestry is European. The store holds
+  observed associations only. Imputation or clumping with a European LD panel would
+  fit less well where Sardinian LD differs.
+
+  About 8% of each source file's rows are left out. Almost all are indels whose
+  alleles the authors wrote as the codes R, D and I, which name no sequence; the rest
+  could not be placed on GRCh38 or match neither reference allele. The store holds single-nucleotide variants only. sidecars/source_lifts.tsv
+  counts the rows lost, by reason.
+
+source_collection:
+  source_collection_id: gwas-catalog-ssf
+  # Each study's licence, read from the Catalog (#647).
+  licences: resources/annotations/licences/gwas-catalog-ssf.tsv
+  connectors:
+    source_metadata_table: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-10-20/gwas-catalog-ssf.source-metadata.tsv
+    acquisition_manifest: resources/generators/gwas-catalog-ragged/connectors/orru-2020.acquisition-manifest.tsv
+  inventory:
+    snapshot_id: gwas-catalog-ssf-orru-2020-2027-01-02
+    directory: resources/inventories
+
+selection:
+  where:
+    store_key: ragged__pmid-32929287__European
+
+build:
+  layout: ragged
+  completion_state: observed_only
+  command: build-ragged-ssf
+  options:
+    n-workers: 16
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+  post:
+    top_hits: false
+    overview: false
+
+defaults:
+  source_genome_build: GRCh38
+  license: EMBL-EBI-Terms-of-Use
+  publication_doi: 10.1038/s41588-020-0684-4
+  consortium: SardiNIA
+  sample_size_scope: analysis_level
+  analysis_group_id: PMID32929287
+  tissue: blood
+  context: immune cells
+  by_study_design:
+    quantitative:
+      stored_effect_scale: sd
+      # The paper's Methods: every trait was inverse-normal transformed, with sex, age and
+      # age squared as covariates, and tested with a mixed model (EPACTS q.emmax). Effects are
+      # therefore in SD already and are stored as published. An SD estimated from the files'
+      # standard errors and frequencies is 0.95 to 1.07, close to 1; it is not used, because
+      # relatedness in the cohort widens the standard errors it is made from.
+      original_effect_scale: sd
+      original_sd_method: declared_standardised
+      sample_size_kind: total
+
+release_policy:
+  selection_superpopulation: EUR
+
+region_policy:
+  region_policy_id: sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
+  association_coverage: signals_only
+  trans_flank_bp: 1000000
+  significant_p: 5.0e-8
+  suggestive_p: 1.0e-5
+  suggestive_flank_bp: 1000000
+  suggestive_min_maf: 0.01
+  suggestive_lead_min_distance_bp: 100000
+  qc_panel_resource_id: qc-panel-hg38
+
+reference_resources:
+  - resource_id: ukb-ancestry-mixture-hg38
+    kind: ancestry_mixture
+    ancestry: multi
+    super_populations: [AFR, AMR, EAS, EUR, MID, NAF, SAS]
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+    location_kind: external_file
+    fine_group_map: /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+  - resource_id: qc-panel-hg38
+    kind: qc_panel
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: resources/reference-resources/qc-panel-hg38/qc_panel.tsv
+    location_kind: tracked_file
+  - resource_id: canonical-trait-mapping-efo
+    kind: trait_ontology_mapping
+    location: resources/reference-resources/canonical-trait-mapping-efo
+    location_kind: tracked_directory
+    version: "4"
+
+ancestry_assignment:
+  reference_resource_id: ukb-ancestry-mixture-hg38
+  maf_floor: 0.01
+  extraction_panel: null
+  # A filtered file overlaps the reference at its QC panel and signal rows only, so the
+  # overlap floor is 200, not 5,000, as in the other ragged configs. The residual limit is
+  # 0.09, not 0.06. The resolver reads each file's first 50,000 eligible reference sites,
+  # and the residual of this one cohort depends on which sites those are: over the filtered
+  # files it runs from 0.049 to 0.085, and 0.06 would exclude 216 of the 731 Analyses. Read
+  # from their unfiltered lifted files instead (2 January 2027), all 216 pass at 0.06:
+  # residual 0.054 to 0.056, 94% to 95% European.
+  gates:
+    tau: 0.50
+    delta: 0.20
+    n_min: 200
+    residual_max: 0.09
+
+effect_scale_validation:
+  maf_min: 0.01
+  maf_max: 0.5
+  dispersion_max: 0.5
+  reference_resources: []
+
+trait_ontology_mapping:
+  reference_resource_id: canonical-trait-mapping-efo
+
+runtime:
+  cores: 32
+  min_free_gb: 10
+
+output:
+  work_root: /data/opengwasdb/work/gwas-catalog-ragged

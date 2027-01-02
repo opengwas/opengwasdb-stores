@@ -111,6 +111,9 @@ class RegionPolicy:
     #: Declared together or not at all; without them only leads are kept.
     suggestive_flank_bp: int | None = None
     suggestive_min_maf: float | None = None
+    #: Only for ``cis_and_signals``: an Analysis with no target span, such as a protein complex's,
+    #: keeps its signals and has no cis window. Without it, one is refused.
+    untargeted_keep_signals: bool = False
 
 
 @dataclass(frozen=True)

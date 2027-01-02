@@ -1,0 +1,1 @@
+- **The release config for the immune cell study of Orru et al. 2020**, 731 Sardinian Analyses, and its candidate, OGS-00039.

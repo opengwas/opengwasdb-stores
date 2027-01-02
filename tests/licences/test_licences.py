@@ -70,9 +70,9 @@ class CommittedTablesTest(unittest.TestCase):
         rows = licences.read_study_table(COMMITTED / f"{collection}.tsv", self.tables.terms)
         return Counter((row.licence, row.commercial_use) for row in rows.values())
 
-    def test_the_gwas_catalog_table_is_the_reads_of_28_and_30_december_and_1_january(self) -> None:
+    def test_the_gwas_catalog_table_is_the_reads_of_28_and_30_december_and_1_and_2_january(self) -> None:
         self.assertEqual(self.counts("gwas-catalog-ssf"), Counter({
-            ("CC0-1.0", "yes"): 5153, ("EMBL-EBI-Terms-of-Use", "unclear"): 6185,
+            ("CC0-1.0", "yes"): 5153, ("EMBL-EBI-Terms-of-Use", "unclear"): 10675,
             ("CORECT-academic", "no"): 7, ("CC-BY-NC-ND-4.0", "no"): 2, ("not-stated", "unclear"): 1,
             ("not-listed", "unclear"): 23,
         }))
@@ -379,13 +379,14 @@ class RefreshTest(unittest.TestCase):
 
     def test_the_committed_evidence_reproduces_the_committed_table(self) -> None:
         """A refresh over the answers of 28 December, of 30 December for the 356 studies OGS-00009
-        was to take, and of 1 January for OGS-00032's 569 and OGS-00036's 469, changes nothing (the evidence is outside git).
+        was to take, of 1 January for OGS-00032's 569 and OGS-00036's 469, and of 2 January for
+        OGS-00039's 731, OGS-00040's and OGS-00041's, changes nothing (the evidence is outside git).
 
         The 27 December answers were read before a record was checked to be its study's own,
         so they were read again: a refresh trusts no answer it cannot check.
         """
         header, *rows = (COMMITTED / "gwas-catalog-ssf.tsv").read_text(encoding="utf-8").splitlines(keepends=True)
-        for day in ("2026-12-28", "2026-12-30", "2027-01-01"):
+        for day in ("2026-12-28", "2026-12-30", "2027-01-01", "2027-01-02"):
             evidence = Path(f"/data/opengwasdb/work/licences/evidence-{day}")
             if not evidence.is_dir():
                 self.skipTest(f"{evidence} is on the build host only")

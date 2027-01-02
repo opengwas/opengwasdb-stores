@@ -1,0 +1,57 @@
+store_id: OGS-00041
+label: 2014-shin-blood-metabolites
+association_coverage: signals_only
+access_posture: public
+status: candidate
+derived_from: null
+created_at: '2027-01-02T12:49:41Z'
+source_snapshot_id: gwas-catalog-ssf-shin-2014-2027-01-02
+source_snapshot:
+  inventory_snapshot_id: gwas-catalog-ssf-shin-2014-2027-01-02
+  inventory_tsv_sha256: 6e7ee8d4d68cd365f2fdb0bad6c2d5c0edc741080c136f7501ff632b4b79b2ae
+  preflight_report: /data/opengwasdb/work/gwas-catalog-ragged/OGS-00041/preflight/gwas-catalog-ssf-shin-2014-2027-01-02.json
+  resolver_receipt: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/6caf552d76f6d017250023e6d118ecc5b57e21f84c926f6e43099f2c0adbd1cd.json
+  resolver_receipt_sha256: 6caf552d76f6d017250023e6d118ecc5b57e21f84c926f6e43099f2c0adbd1cd
+  resolver_opengwasdb_version: 0.59.3
+generator:
+  version: sha256:351dac01bf8fb18ed860ca3e409dd4925c596fc8cb27dad61fbf08eefda3b5b7
+  commands:
+  - python3 -m manifest_generation.generate_candidate OGS-00041 --config resources/generators/gwas-catalog-ragged/release-shin-2014.yaml
+    --cores 24
+  - opengwasdb resolve-analyses /data/opengwasdb/work/gwas-catalog-ragged/OGS-00041/resolver/analyses.tsv
+    /data/opengwasdb/work/resolution/gwas-catalog-ssf/checkpoint/ab7238ac4058d4b46f8804acea50c0cb81bb7dbfbf3110b90dfc6d237d7b35a7
+    --ancestry-reference /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz --ancestry-groups
+    /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv --reference-build GRCh38 --default-source-reader-capability
+    opengwasdb.gwas-ssf --maf-floor 0.01 --tau 0.5 --delta 0.2 --n-min 200 --residual-max 0.06 --n-workers
+    24 --resume
+description: 'Genome-wide association studies of 486 blood metabolites in up to 7,824 European individuals
+  of the KORA and TwinsUK cohorts (Shin et al. 2014, PMID 24816252), as a signals-only ragged release.
+  Each source file is filtered at acquisition to 1 Mb either side of every association at P <= 5e-8 and,
+  outside those regions, of every one at P <= 1e-5 whose minor allele frequency is at least 1%; of the
+  rarer ones at P <= 1e-5, only lead variants more than 100 kb apart are kept. The QC panel is kept too.
+
+  '
+notes: 'The files hold about 2.5 million variants, genotyped or imputed from HapMap 2, so regions hold
+  fewer variants than in a later study. Standard errors were adjusted for genomic control, which enlarges
+  them, and with them the phenotype SD estimated from them, so effects per SD are somewhat too small;
+  z-scores are the study''s. Sample sizes differ by metabolite, from 231 to 7,822. Chen et al. 2023 (OGS-00006)
+  holds observed associations for 71 metabolites of the same name and ontology term: in 6,224 of 6,225
+  comparisons of a variant and metabolite with P < 5e-8 here and an absolute z-score over 2 there, the
+  effect has the same direction. Ontology terms are the GWAS Catalog''s, and some are broad: three acylcarnitines
+  have carnitine''s, and nine terms are classed as urinary though these are blood levels. One is another
+  metabolite''s: GCST90243735, alpha-hydroxyisovalerate, has 3-hydroxyisovalerate''s.
+
+
+  Candidate status: human review required before acceptance (issue #153). 486 included, 0 excluded of
+  486 frozen inventory rows.
+
+
+  Evidence: frozen Source Inventory gwas-catalog-ssf-shin-2014-2027-01-02 (sha256 6e7ee8d4d68cd365f2fdb0bad6c2d5c0edc741080c136f7501ff632b4b79b2ae);
+  preflight report /data/opengwasdb/work/gwas-catalog-ragged/OGS-00041/preflight/gwas-catalog-ssf-shin-2014-2027-01-02.json;
+  resolution receipt /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/6caf552d76f6d017250023e6d118ecc5b57e21f84c926f6e43099f2c0adbd1cd.json
+  (sha256 6caf552d76f6d017250023e6d118ecc5b57e21f84c926f6e43099f2c0adbd1cd).
+
+
+  Policy: full-reference AF ancestry assignment and source-AF-only quantitative phenotype-SD estimation
+  (issue #152); case-control rows use log_or/binary_trait; non-target/unassigned ancestry, orientation
+  failures, unusable source AF and ordinary resolution failures are controlled exclusions (sidecars/exclusions.tsv).'

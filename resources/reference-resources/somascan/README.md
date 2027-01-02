@@ -32,6 +32,26 @@ it here.
   target symbol to Ensembl.
 - `unresolved`: the row is retained for review; it must not be silently dropped.
 
+**SomaLogic's reassigned assays.** For nine of Sun et al.'s assays, `SomaScan.db` now names
+another protein than the paper and the GWAS Catalog do. Each study's strongest association
+(|z|, MAF at least 1%) within 1 Mb of each gene was read on 2 January 2027:
+
+| Analysis | Catalog's protein | `SomaScan.db`'s | Span used |
+|---|---|---|---|
+| GCST90242391 | PRELP, 3.1 | TNC, 47.3 | TNC |
+| GCST90241251 | POFUT2, 4.0 | TNC, 25.8 | TNC |
+| GCST90242557 | SFTPC, 3.1 | TNC, 13.7 | TNC |
+| GCST90242451 | FAM163A, 3.1 | TNC, 11.2 | TNC |
+| GCST90242755 | SEMG2, 3.4 | DLK1, 21.9 | DLK1 |
+| GCST90241097 | EPYC, 3.5 | CXCL12, 6.5 | CXCL12 |
+| GCST90241092 | NPC2, 3.4 | TNC, 3.2 | TNC |
+| GCST90241212 | FURIN, 3.4 | HSPA1A, 3.4 | HSPA1A |
+| GCST90241737 | LAMC1, 12.1 | TNC, 3.9 | none: laminin's three genes are on three chromosomes |
+
+The association is at SomaLogic's gene in six, so its reassignment is kept; two show
+neither; the last is the Catalog's laminin, and its row is set to `unresolved` by hand. Make
+that edit again after regenerating.
+
 Regenerate from the repository root with:
 
 ```sh

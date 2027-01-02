@@ -35,6 +35,9 @@ Generated master list of Store Releases in this registry.
 | `OGS-00036` | 2022-qin-gut-microbiome | false | ragged | observed_only | validated | 0.4.0 | 469 | 0 | 7,962,746 | 80,388,299 | - | passed_with_warnings |
 | `OGS-00037` | interval-blood-cis-sqtl | false | ragged | observed_only | validated | 0.4.0 | 111,890 | 0 | 6,295,702 | 343,838,746 | - | passed_with_warnings |
 | `OGS-00038` | interval-blood-cis-eqtl | false | ragged | observed_only | validated | 0.4.0 | 19,166 | 0 | 7,871,865 | 118,310,970 | - | passed |
+| `OGS-00039` | 2020-orru-immune-cells | false | ragged | observed_only | validated | 0.4.0 | 731 | 0 | 17,122,865 | 315,954,569 | - | passed_with_warnings |
+| `OGS-00040` | 2018-sun-plasma-proteins | false | ragged | observed_only | candidate | - | 3,280 | 3 | - | - | - | passed_with_warnings |
+| `OGS-00041` | 2014-shin-blood-metabolites | false | ragged | observed_only | candidate | - | 486 | 0 | - | - | - | passed |
 
 ## Derived membership summaries
 
@@ -71,6 +74,9 @@ Every value below is derived from the Release Bundle's `analyses.tsv`; `NA` mean
 | `OGS-00036` | Qin Y | 35115689 | stool | gut microbiome | EUR | 5959 | https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90032001-GCST90033000/ |
 | `OGS-00037` | Tokolyi | 40038547 | whole_blood | NA | EUR | 4732 | https://zenodo.org/records/10354433 |
 | `OGS-00038` | Tokolyi | 40038547 | whole_blood | NA | EUR | 4732 | https://zenodo.org/records/10354433 |
+| `OGS-00039` | Orru V | 32929287 | blood | immune cells | EUR | 1244-3669 | https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/ |
+| `OGS-00040` | Sun BB | 29875488 | plasma | SomaScan | EUR | 3301 | https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/ |
+| `OGS-00041` | Shin SY | 24816252 | blood | metabolites | EUR | 231-7822 | https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/ |
 
 ## Tolerated gaps
 

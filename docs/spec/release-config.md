@@ -359,6 +359,7 @@ The policy is per release config.
 | `region_policy_id` | Yes | The policy's name, recorded in lineage (`sig-trans-1mb_suggestive-leads`). |
 | `association_coverage` | Yes | `signals_only`, or `cis_and_signals` to keep a cis flank around each Analysis's target. |
 | `cis_flank_bp` | For `cis_and_signals` only | Bases kept either side of the Source Metadata Table's target span (`target_chromosome`, `target_start`, `target_end`); refused for `signals_only`. |
+| `untargeted_keep_signals` | No; `cis_and_signals` only | `true` keeps an Analysis the Source Metadata Table gives no target span, such as a protein complex's: its signals and the QC panel are kept, and it has no cis window. Without it such an Analysis refuses the acquisition. |
 | `trans_flank_bp` | Yes | Bases kept either side of every significant row outside the cis window. |
 | `significant_p`, `suggestive_p` | Yes | p-values in (0, 1]; `significant_p` may not exceed `suggestive_p`. |
 | `suggestive_lead_min_distance_bp` | Yes | How far apart, strictly more than, the suggestive leads kept on one chromosome are. |

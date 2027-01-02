@@ -1722,7 +1722,9 @@ def analysis_panel_fill(
     (``panel_frequency.panel_fill``); the file itself is never opened. A repaired copy of a
     filled file has its record beside the original, so the marker follows the repair's
     lineage checksum by checksum: the copy is the row's sha256, its Acquisition Manifest
-    lineage names the original's, and the record must name that one (#643).
+    lineage names the original's, and the record must name that one (#643). A file lifted with
+    its study's others (``shared_variants``) took its frequencies in the lift, so its ``lift``
+    lineage names the panel.
     """
     if not row.data_file:
         return None
@@ -1733,6 +1735,8 @@ def analysis_panel_fill(
             fill = panel_frequency.panel_fill(Path(lineage.original_location), lineage.original_sha256)
     except panel_frequency.FrequencyError as exc:
         raise CandidateError(f"{row.analysis_id}: {exc}") from exc
+    if fill is None and lineage is not None and lineage.lift and lineage.lift.get(bundle_module.LIFT_PANEL_KEY):
+        return panel_frequency.PanelFill(eaf_source=REFERENCE_PANEL_EAF_SOURCE, fill_gaps=False)
     return fill
 
 
@@ -4599,7 +4603,8 @@ def build_candidate_tables(
 ) -> CandidateTables:
     """Render every bundle table/sidecar in manifest order, deterministically.
 
-    ``acquisition_evidence`` is carried as it is (:func:`acquisition_evidence`).
+    ``acquisition_evidence`` is carried as it is (:func:`acquisition_evidence`), less the
+    regions of the Analyses that are excluded.
     ``parent_columns``, an Increment's parent header, replaces the columns
     this release would choose (:func:`increment_analyses_columns`).
 
@@ -4693,8 +4698,21 @@ def build_candidate_tables(
         quality_checks_tsv=quality_checks_tsv,
         quality_checks=quality_check_summary,
         analysis_targets_tsv=_render_tsv(ANALYSIS_TARGETS_COLUMNS, targets) if targets else "",
-        acquisition_evidence=dict(acquisition_evidence or {}),
+        acquisition_evidence=_built_regions(acquisition_evidence or {}, outcomes),
     )
+
+
+def _built_regions(evidence: Mapping[str, str], outcomes: Iterable[AnalysisOutcome]) -> dict[str, str]:
+    """The evidence with the regions of the Analyses that are built: the engine refuses ``--regions``
+    that name one it is not given. The filter's counts keep a row for every Analysis.
+    """
+    name = ACQUISITION_EVIDENCE_SIDECARS["sparse_regions"]
+    carried = dict(evidence)
+    if name in carried:
+        excluded = {outcome.row.analysis_id for outcome in outcomes if not outcome.included}
+        head, *lines = carried[name].splitlines(True)
+        carried[name] = "".join([head, *(line for line in lines if line.split("\t", 1)[0] not in excluded)])
+    return carried
 
 
 def increment_analyses_columns(
@@ -5149,7 +5167,7 @@ def _ancestry_row(
             f"direction unverified: agrees only with a related trait, {reviewed.compared_with} ({reviewed.source})"
             if reviewed.outcome == "related_only"
             else f"direction reviewed against {reviewed.compared_with} ({reviewed.source})" if reviewed.compared_with
-            else f"direction unverified: no independent study to compare with ({reviewed.source})"
+            else f"direction unverified: {reviewed.reason} ({reviewed.source})"
         )
     if outcome.assigned_ancestry:
         row["source_assigned_mismatch"] = (
@@ -5304,7 +5322,7 @@ def _derive_checks(
         )
     if source_trusted:
         warnings.append(
-            f"{source_trusted} included Analysis/Analyses carry no allele frequencies, so their "
+            f"{source_trusted} included Analysis/Analyses come from files that give no allele frequency for some or all variants, so their "
             "Assigned Ancestry is the Source Metadata Table's super-population "
             f"({SOURCE_TRUSTED_NO_AF}, #287); see sidecars/quality_checks.tsv"
         )

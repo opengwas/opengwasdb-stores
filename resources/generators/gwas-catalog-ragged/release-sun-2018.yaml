@@ -1,0 +1,162 @@
+# Release config for Sun et al. 2018, plasma proteins in INTERVAL blood donors
+# (PMID 29875488): all 3,283 Analyses the GWAS Catalog holds. OGS-00007 was a trial
+# of the first 10. The schema is docs/spec/release-config.md.
+#
+# The authors' original files are read: EBI's harmonised copies are larger and drop
+# about a third of the indels. They are on GRCh37, and all list the same 10,572,788
+# variants without frequencies, so the list was lifted once and given the European LD
+# panel's frequencies (manifest_generation.shared_variants), and the region filter then ran.
+
+release_config_version: 1
+
+label: 2018-sun-plasma-proteins
+association_coverage: cis_and_signals
+access_posture: public
+description: >
+  Genome-wide association studies of 3,283 plasma protein measurements (SomaScan) in
+  3,301 INTERVAL blood donors (Sun et al. 2018, PMID 29875488), as a cis-and-signals
+  ragged release. Each source file is lifted from GRCh37 and filtered at acquisition to
+  1 Mb either side of the protein's gene, of every association at P <= 5e-8 and, outside
+  those regions, of every one at P <= 1e-5 whose minor allele frequency is at least 1%.
+  The QC panel is kept too.
+notes: >
+  The source files give no allele frequencies. Those stored are the European LD panel's
+  (OGL-00007), not the study's, and variants under 1% there, or absent from it, are left
+  out of the store.
+
+  About 1.8% of each source file's rows are left out: nearly all are indels, because the
+  files do not say which allele is the reference and no common European variant settled it.
+  sidecars/source_lifts.tsv counts the rows lost, by reason.
+
+  81 Analyses have no gene position, such as those of protein complexes, and keep only their
+  signals and the QC panel. 13 others measure several proteins but have one gene's position.
+  The files hold no variants on X or Y, so the 105 proteins encoded there have none near
+  their gene.
+
+  Eight assays are labelled as the GWAS Catalog names them, but SomaLogic has since assigned
+  them to another protein, whose gene's position is used here. To tenascin (TNC): those
+  labelled NPC2 (GCST90241092), POFUT2 (GCST90241251), PRELP (GCST90242391), FAM163A
+  (GCST90242451) and SFTPC (GCST90242557). EPYC (GCST90241097) is CXCL12, FURIN
+  (GCST90241212) is HSPA1A, and SEMG2 (GCST90242755) is DLK1. In six of the eight, the data
+  show an association at the new gene and none at the old; in NPC2 and FURIN, at neither.
+  Some ontology terms, which are the Catalog's, are marked obsolete.
+
+  Effect direction was compared with independent studies of the same protein (OGS-00011),
+  by z-scores near the protein's gene. 42 of the 45 Analyses with enough to compare agree.
+  Three do not and are left out: CCL3 (GCST90240498), CCL7 (GCST90240501) and OLR1
+  (GCST90242181). The other studies used another assay, which may be why. The remaining
+  3,238 could not be compared, and their direction is recorded as unverified; every file
+  lists the same variants in the same way.
+
+source_collection:
+  source_collection_id: gwas-catalog-ssf
+  # Each study's licence, read from the Catalog (#647).
+  licences: resources/annotations/licences/gwas-catalog-ssf.tsv
+  connectors:
+    source_metadata_table: resources/generators/gwas-catalog-ragged/connectors/sun-2018-full.source-metadata.tsv
+    acquisition_manifest: resources/generators/gwas-catalog-ragged/connectors/sun-2018.acquisition-manifest.tsv
+  inventory:
+    snapshot_id: gwas-catalog-ssf-sun-2018-2027-01-02
+    directory: resources/inventories
+
+selection:
+  where:
+    store_key: ragged__pmid-29875488__European
+
+build:
+  layout: ragged
+  completion_state: observed_only
+  command: build-ragged-ssf
+  options:
+    n-workers: 16
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+  post:
+    top_hits: false
+    overview: false
+
+defaults:
+  source_genome_build: GRCh38
+  license: EMBL-EBI-Terms-of-Use
+  publication_doi: 10.1038/s41586-018-0175-2
+  consortium: INTERVAL
+  sample_size_scope: analysis_level
+  analysis_group_id: PMID29875488
+  tissue: plasma
+  context: SomaScan
+  by_study_design:
+    quantitative:
+      stored_effect_scale: sd
+      # The paper's Methods: each protein's level was log-transformed, adjusted, and its
+      # residuals rank-inverse normalised, so effects are in SD already, as published.
+      original_effect_scale: sd
+      original_sd_method: declared_standardised
+      sample_size_kind: total
+
+release_policy:
+  selection_superpopulation: EUR
+  # The engine cannot test the direction of an Analysis whose frequencies are a panel's.
+  direction_checks: resources/generators/gwas-catalog-ragged/sun-2018-direction-checks.tsv
+
+region_policy:
+  region_policy_id: cis-1mb_sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
+  association_coverage: cis_and_signals
+  cis_flank_bp: 1000000
+  untargeted_keep_signals: true
+  trans_flank_bp: 1000000
+  significant_p: 5.0e-8
+  suggestive_p: 1.0e-5
+  suggestive_flank_bp: 1000000
+  suggestive_min_maf: 0.01
+  suggestive_lead_min_distance_bp: 100000
+  qc_panel_resource_id: qc-panel-hg38
+
+reference_resources:
+  - resource_id: ukb-ancestry-mixture-hg38
+    kind: ancestry_mixture
+    ancestry: multi
+    super_populations: [AFR, AMR, EAS, EUR, MID, NAF, SAS]
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+    location_kind: external_file
+    fine_group_map: /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+  - resource_id: qc-panel-hg38
+    kind: qc_panel
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: resources/reference-resources/qc-panel-hg38/qc_panel.tsv
+    location_kind: tracked_file
+  - resource_id: canonical-trait-mapping-efo
+    kind: trait_ontology_mapping
+    location: resources/reference-resources/canonical-trait-mapping-efo
+    location_kind: tracked_directory
+    version: "4"
+
+ancestry_assignment:
+  reference_resource_id: ukb-ancestry-mixture-hg38
+  maf_floor: 0.01
+  extraction_panel: null
+  # Not read for these files: their frequencies are a panel's, so Assigned Ancestry is the
+  # publication's. The gates are those of the other ragged configs.
+  gates:
+    tau: 0.50
+    delta: 0.20
+    n_min: 200
+    residual_max: 0.06
+
+effect_scale_validation:
+  maf_min: 0.01
+  maf_max: 0.5
+  dispersion_max: 0.5
+  reference_resources: []
+
+trait_ontology_mapping:
+  reference_resource_id: canonical-trait-mapping-efo
+
+runtime:
+  cores: 32
+  min_free_gb: 10
+
+output:
+  work_root: /data/opengwasdb/work/gwas-catalog-ragged

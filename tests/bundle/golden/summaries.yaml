@@ -346,3 +346,39 @@ OGS-00038:
   assigned_ancestry: EUR
   sample_size: '4732'
   source_url: https://zenodo.org/records/10354433
+OGS-00039:
+  n_manifest: 731
+  n_admitted: 731
+  n_excluded: 0
+  n_analyses: 731
+  first_author: Orru V
+  publication_pmid: '32929287'
+  tissue: blood
+  context: immune cells
+  assigned_ancestry: EUR
+  sample_size: 1244-3669
+  source_url: https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/
+OGS-00040:
+  n_manifest: 3283
+  n_admitted: 3280
+  n_excluded: 3
+  n_analyses: 3280
+  first_author: Sun BB
+  publication_pmid: '29875488'
+  tissue: plasma
+  context: SomaScan
+  assigned_ancestry: EUR
+  sample_size: '3301'
+  source_url: https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/
+OGS-00041:
+  n_manifest: 486
+  n_admitted: 486
+  n_excluded: 0
+  n_analyses: 486
+  first_author: Shin SY
+  publication_pmid: '24816252'
+  tissue: blood
+  context: metabolites
+  assigned_ancestry: EUR
+  sample_size: 231-7822
+  source_url: https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/

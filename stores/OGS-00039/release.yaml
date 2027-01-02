@@ -1,0 +1,70 @@
+store_id: OGS-00039
+label: 2020-orru-immune-cells
+association_coverage: signals_only
+access_posture: public
+status: validated
+accepted_at: '2027-01-02T08:46:50Z'
+derived_from: null
+created_at: '2027-01-02T04:39:31Z'
+source_snapshot_id: gwas-catalog-ssf-orru-2020-2027-01-02
+source_snapshot:
+  inventory_snapshot_id: gwas-catalog-ssf-orru-2020-2027-01-02
+  inventory_tsv_sha256: 4543fdce12d15223345ef27a0027eef9fa3952f86ad267706ebd587079609800
+  preflight_report: /data/opengwasdb/work/gwas-catalog-ragged/OGS-00039/preflight/gwas-catalog-ssf-orru-2020-2027-01-02.json
+  resolver_receipt: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/2a1051ba2b650a2c8eceab386a478f32f81412f6812b760ffaac55121a9f7f47.json
+  resolver_receipt_sha256: 2a1051ba2b650a2c8eceab386a478f32f81412f6812b760ffaac55121a9f7f47
+  resolver_opengwasdb_version: 0.57.2
+generator:
+  version: sha256:b3ae259ae5c7bcd876ebaf2f2d202d6677ecfe3f80655182230ef56d36f3e439
+  commands:
+  - python3 -m manifest_generation.generate_candidate OGS-00039 --config resources/generators/gwas-catalog-ragged/release-orru-2020.yaml
+    --cores 24
+  - opengwasdb resolve-analyses /data/opengwasdb/work/gwas-catalog-ragged/OGS-00039/resolver/analyses.tsv
+    /data/opengwasdb/work/resolution/gwas-catalog-ssf/checkpoint/c8bdcfde60e6d184cae64d1f8d6ca8073b09eae3805c85316a483d6aa71a37bb
+    --ancestry-reference /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz --ancestry-groups
+    /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv --reference-build GRCh38 --default-source-reader-capability
+    opengwasdb.gwas-ssf --maf-floor 0.01 --tau 0.5 --delta 0.2 --n-min 200 --residual-max 0.09 --n-workers
+    24 --resume
+description: 'Genome-wide association studies of 731 immune cell traits in 1,244 to 3,669 Sardinian individuals
+  (Orru et al. 2020, PMID 32929287), as a signals-only ragged release. Each source file is lifted from
+  GRCh37 and filtered at acquisition to 1 Mb either side of every association at P <= 5e-8 and, outside
+  those regions, of every one at P <= 1e-5 whose minor allele frequency is at least 1%; of the rarer ones
+  at P <= 1e-5, only lead variants more than 100 kb apart are kept. The QC panel is kept too.
+
+  '
+notes: 'The cohort is Sardinian and its Assigned Ancestry is European. The store holds observed associations
+  only. Imputation or clumping with a European LD panel would fit less well where Sardinian LD differs.
+
+  About 8% of each source file''s rows are left out. Almost all are indels whose alleles the authors wrote
+  as the codes R, D and I, which name no sequence; the rest could not be placed on GRCh38 or match neither
+  reference allele. The store holds single-nucleotide variants only. sidecars/source_lifts.tsv counts
+  the rows lost, by reason.
+
+
+  The authors give effect allele frequency to four decimal places. For rare variants it
+  reads 0 in 5,747,476 of the rows the filter kept and 1 in 23,177, which means within 0.00005 of 0 or 1,
+  not that the cohort has one allele only.
+
+
+  731 included of 731 frozen inventory rows.
+
+
+  2027-01-02: accepted by the owner, built with opengwasdb 0.57.2 and validated. The Store holds
+  315,954,569 of the 315,954,917 rows the region filter kept. The other 348 are in 120 analyses:
+  182 are rows of GRCh37 variants that lift to one GRCh38 variant with different results, 36 repeat a
+  variant already held, 68 are variants the build could not place, and 62, in GCST90001695,
+  GCST90001698 and GCST90001700, have standard errors larger than the Store''s format holds. Validation warns for 648 analyses that the orientation of
+  effect allele frequency is unverified, because fewer than 500 of their variants fall in the 20,000-site
+  sample of the Store that it compares them with. All 731 passed the separate check against the ancestry
+  reference, made on the filtered files.
+
+
+  Evidence: frozen Source Inventory gwas-catalog-ssf-orru-2020-2027-01-02 (sha256 4543fdce12d15223345ef27a0027eef9fa3952f86ad267706ebd587079609800);
+  preflight report /data/opengwasdb/work/gwas-catalog-ragged/OGS-00039/preflight/gwas-catalog-ssf-orru-2020-2027-01-02.json;
+  resolution receipt /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/2a1051ba2b650a2c8eceab386a478f32f81412f6812b760ffaac55121a9f7f47.json
+  (sha256 2a1051ba2b650a2c8eceab386a478f32f81412f6812b760ffaac55121a9f7f47).
+
+
+  Policy: full-reference AF ancestry assignment and source-AF-only quantitative phenotype-SD estimation
+  (issue #152); case-control rows use log_or/binary_trait; non-target/unassigned ancestry, orientation
+  failures, unusable source AF and ordinary resolution failures are controlled exclusions (sidecars/exclusions.tsv).'
