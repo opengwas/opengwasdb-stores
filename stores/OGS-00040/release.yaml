@@ -4,14 +4,14 @@ association_coverage: cis_and_signals
 access_posture: public
 status: candidate
 derived_from: null
-created_at: '2027-01-02T13:05:02Z'
+created_at: '2027-01-02T13:13:17Z'
 source_snapshot_id: gwas-catalog-ssf-sun-2018-2027-01-02
 source_snapshot:
   inventory_snapshot_id: gwas-catalog-ssf-sun-2018-2027-01-02
   inventory_tsv_sha256: b1d329eba84fa8981c44c6dd85e3e5f99f699c5645550cf5ae7e29718aae9f84
   preflight_report: /data/opengwasdb/work/gwas-catalog-ragged/OGS-00040/preflight/gwas-catalog-ssf-sun-2018-2027-01-02.json
-  resolver_receipt: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/8f399d091b256ca1a4b7a1808f2d874c837d767b61b15b8e8496fe8a8c3c3faa.json
-  resolver_receipt_sha256: 8f399d091b256ca1a4b7a1808f2d874c837d767b61b15b8e8496fe8a8c3c3faa
+  resolver_receipt: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/94b37387a9486d4aac581fc8cc22c3db16409f9439b624db6b86d6ba2187da60.json
+  resolver_receipt_sha256: 94b37387a9486d4aac581fc8cc22c3db16409f9439b624db6b86d6ba2187da60
   resolver_opengwasdb_version: 0.59.3
 generator:
   version: sha256:351dac01bf8fb18ed860ca3e409dd4925c596fc8cb27dad61fbf08eefda3b5b7
@@ -62,8 +62,8 @@ notes: 'The source files give no allele frequencies. Those stored are the Europe
 
   Evidence: frozen Source Inventory gwas-catalog-ssf-sun-2018-2027-01-02 (sha256 b1d329eba84fa8981c44c6dd85e3e5f99f699c5645550cf5ae7e29718aae9f84);
   preflight report /data/opengwasdb/work/gwas-catalog-ragged/OGS-00040/preflight/gwas-catalog-ssf-sun-2018-2027-01-02.json;
-  resolution receipt /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/8f399d091b256ca1a4b7a1808f2d874c837d767b61b15b8e8496fe8a8c3c3faa.json
-  (sha256 8f399d091b256ca1a4b7a1808f2d874c837d767b61b15b8e8496fe8a8c3c3faa).
+  resolution receipt /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/94b37387a9486d4aac581fc8cc22c3db16409f9439b624db6b86d6ba2187da60.json
+  (sha256 94b37387a9486d4aac581fc8cc22c3db16409f9439b624db6b86d6ba2187da60).
 
 
   Policy: full-reference AF ancestry assignment and source-AF-only quantitative phenotype-SD estimation
@@ -74,8 +74,8 @@ notes: 'The source files give no allele frequencies. Those stored are the Europe
   Exclusions by reason: orientation_failure=3
 
 
-  Review: 3280 included Analysis/Analyses carry no allele frequencies, so their Assigned Ancestry is the
-  Source Metadata Table''s super-population (source_trusted_no_af, #287); see sidecars/quality_checks.tsv
+  Review: 3280 included Analysis/Analyses come from files without allele frequencies, so their Assigned
+  Ancestry is the Source Metadata Table''s super-population (source_trusted_no_af, #287); see sidecars/quality_checks.tsv
 
 
   Review: 3 Analysis/Analyses excluded by ancestry policy (unassigned, non-target, or orientation failure);

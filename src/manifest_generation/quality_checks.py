@@ -371,7 +371,7 @@ def _panel_direction(subject: Subject, engine: str) -> Finding:
     related = "a related trait, " if check.outcome == "related_only" else ""
     compared = (f"compared with {related}{check.compared_with} at {check.variants} variants"
                 + (f", r={check.correlation}" if check.correlation else "") if check.outcome != "none_exists"
-                else "no independent study to compare with")
+                else f"not compared with another study: {check.reason}")
     measured = f"eaf_orientation={check.eaf_orientation} (reviewed: {compared}; {check.source})"
     if check.outcome == "failed":
         return Finding(Result.FAILED, measured, "orientation_failure", f"{measured}: {check.reason}")

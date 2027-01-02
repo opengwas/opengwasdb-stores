@@ -5167,7 +5167,7 @@ def _ancestry_row(
             f"direction unverified: agrees only with a related trait, {reviewed.compared_with} ({reviewed.source})"
             if reviewed.outcome == "related_only"
             else f"direction reviewed against {reviewed.compared_with} ({reviewed.source})" if reviewed.compared_with
-            else f"direction unverified: no independent study to compare with ({reviewed.source})"
+            else f"direction unverified: {reviewed.reason} ({reviewed.source})"
         )
     if outcome.assigned_ancestry:
         row["source_assigned_mismatch"] = (
@@ -5322,7 +5322,7 @@ def _derive_checks(
         )
     if source_trusted:
         warnings.append(
-            f"{source_trusted} included Analysis/Analyses carry no allele frequencies, so their "
+            f"{source_trusted} included Analysis/Analyses come from files without allele frequencies, so their "
             "Assigned Ancestry is the Source Metadata Table's super-population "
             f"({SOURCE_TRUSTED_NO_AF}, #287); see sidecars/quality_checks.tsv"
         )
