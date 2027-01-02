@@ -2445,6 +2445,7 @@ class ImputationTest(BuiltStoreCase):
         store = self.store(primary_layout="ragged")
         group = zarr.open_group(store / "data.zarr", mode="a")["ragged"]
         group["variant_index"][:] = [0, 1, 2, 3, 0]
+        group["z"][:] = [-40, 56, 7, 2, 300]  # an association has a score only where it has a Z
         none = imputation.R2_NONE
         self.scores(store, [254, none, 1, 127, 254], [0.3, 0.3, 0.25, 0.0005, 0.3, 0.3], "ragged")
         self.imputed(3, 0, 1)
