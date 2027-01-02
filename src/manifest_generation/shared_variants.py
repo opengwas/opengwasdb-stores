@@ -29,7 +29,8 @@ where the files report their own: they are then not for this tool, which would d
 
 ``apply`` writes each file's ``<id>.h.tsv.gz`` and ``<id>.conversion.json``, the receipt
 ``lifted_originals`` reads. Its counts are the file's own: rows left out by ``orient`` and by
-the lift. ``panel_frequency`` in the receipt names the LD panel the frequencies are from.
+the lift, and rows that reach one GRCh38 variant from two GRCh37 places, of which neither can be
+preferred (``lifts_onto_another_row_s_variant``). ``panel_frequency`` in the receipt names the LD panel the frequencies are from.
 """
 
 from __future__ import annotations
@@ -50,16 +51,20 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 
 from manifest_generation.gwas_vcf_to_ssf import analysis_id
-from manifest_generation.providers.besd.indel_references import Resources, read_contig, write_table
+from manifest_generation.providers.besd.indel_references import NoIndelSettled, Resources, read_contig, write_table
 from manifest_generation.source_inventory import InventoryError, atomic_write, sha256_file
 
-VERSION = 1
+VERSION = 2
 VARIANT = ("chromosome", "base_pair_location", "effect_allele", "other_allele")
 VALUES = ("beta", "standard_error", "p_value")
 UNSETTLED = "indel_reference_unsettled"
 NEITHER = "neither_allele_is_grch37_reference"
+COLLIDED = "lifts_onto_another_row_s_variant"
 #: A file that reports one of these has its own frequency or size, which this tool would lose.
-CARRIED_NOWHERE = ("effect_allele_frequency", "n", "N", "info")
+CARRIED_NOWHERE = ("effect_allele_frequency", "n", "N", "info", "hm_code")
+#: A beta that is no number, and has no sign to turn.
+MISSING = ("", "NA", "na", "NaN", "nan", ".")
+NUMBER = r"^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$"
 
 
 class SharedVariantError(InventoryError):
@@ -72,12 +77,22 @@ def _csv():
     return csv
 
 
+def _header(path: Path) -> list[str]:
+    with gzip.open(path, "rt", encoding="utf-8") as lines:
+        return lines.readline().rstrip("\r\n").split("\t")
+
+
+def _refuse_what_would_be_lost(path: Path) -> None:
+    own = [name for name in CARRIED_NOWHERE if name in _header(path)]
+    if own:
+        raise SharedVariantError(f"{path} has {', '.join(own)}: it is not a file this tool is for")
+
+
 def read_columns(path: Path, columns: Sequence[str]) -> dict[str, Any]:
     """Columns of a gzipped TSV as text, in file order."""
     import pyarrow as pa
     csv = _csv()
-    with gzip.open(path, "rt", encoding="utf-8") as lines:
-        header = lines.readline().rstrip("\r\n").split("\t")
+    header = _header(path)
     missing = [name for name in columns if name not in header]
     if missing:
         raise SharedVariantError(f"{path} has no column {', '.join(missing)}")
@@ -109,14 +124,10 @@ def variants_sha256(columns: Mapping[str, Any]) -> str:
 def orient(source: Path, out_dir: Path, resources: Resources, *, workers: int = 1) -> dict[str, Any]:
     """Write ``shared.tsv.gz`` and its record from one file's variants."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    table = out_dir / "shared.tsv.gz"
-    if table.exists():
-        raise SharedVariantError(f"{table} exists: a recorded table is not rewritten")
-    with gzip.open(source, "rt", encoding="utf-8") as lines:
-        header = lines.readline().rstrip("\r\n").split("\t")
-    own = [name for name in CARRIED_NOWHERE if name in header]
-    if own or "hm_code" in header:
-        raise SharedVariantError(f"{source} has {', '.join(own) or 'hm_code'}: it is not a file this tool is for")
+    table, receipt = out_dir / "shared.tsv.gz", out_dir / "shared.orient.json"
+    if receipt.exists():
+        raise SharedVariantError(f"{receipt} exists: a recorded table is not rewritten")
+    _refuse_what_would_be_lost(source)
     columns = read_columns(source, VARIANT)
     digest = variants_sha256(columns)
     chromosome, position, effect, other = (columns[name].to_pylist() for name in VARIANT)
@@ -153,7 +164,8 @@ def orient(source: Path, out_dir: Path, resources: Resources, *, workers: int = 
         "variants_sha256": digest, "rows_read": len(rows), "left_out": dict(sorted(left.items())),
         "output_sha256": sha256_file(table),
     }
-    atomic_write(out_dir / "shared.orient.json", json.dumps(record, indent=2) + "\n")
+    # The receipt last: a table without one is an interrupted run's, and is written again.
+    atomic_write(receipt, json.dumps(record, indent=2) + "\n")
     return record
 
 
@@ -176,7 +188,10 @@ def _settle_indels(
     atomic_write(esi, "".join(
         f"{contig}\t{contig}:{start}:{a1}:{a2}\t0\t{start}\t{a1}\t{a2}\tnan\n" for contig, start, a1, a2 in indels))
     table.unlink(missing_ok=True)
-    write_table(out_dir / "indels", table, resources, workers=workers)
+    try:
+        write_table(out_dir / "indels", table, resources, workers=workers)
+    except NoIndelSettled:
+        return {}
     settled: dict[tuple[str, int, frozenset[str]], str] = {}
     with gzip.open(table, "rt", encoding="utf-8") as lines:
         next(lines)
@@ -204,22 +219,25 @@ class Shared:
         ):
             if have != want:
                 raise SharedVariantError(f"{directory}: the {what} is not of the file the step before wrote")
-        with gzip.open(table, "rt", encoding="utf-8") as lines:
-            self.header = lines.readline().rstrip("\n").split("\t")
+        self.header = _header(table)
         columns = read_columns(table, self.header)
-        self.rows = len(columns["beta"])
+        lifted = len(columns["beta"])
         self.turned = pc.equal(columns["beta"], "-1")
         if pc.any(pc.invert(pc.is_in(columns["beta"], value_set=pa.array(["1", "-1"])))).as_py():
             raise SharedVariantError(f"{table}: an effect is neither 1 nor -1")
         self.source_row = pc.subtract(pc.cast(columns["p_value"], pa.int64()), 1)
         numbers = self.source_row.to_numpy()
         read = self.oriented["rows_read"]
-        if len(np.unique(numbers)) != self.rows or (self.rows and not 0 <= numbers.min() <= numbers.max() < read):
+        if len(np.unique(numbers)) != lifted or (lifted and not 0 <= numbers.min() <= numbers.max() < read):
             raise SharedVariantError(f"{table}: its row numbers are not distinct rows of the source")
-        self.cells = {name: column for name, column in columns.items() if name not in VALUES}
-        self.lost = dict(sorted((Counter(self.oriented["left_out"]) + Counter(self.lift["lost_by_reason"])).items()))
-        if read - sum(self.lost.values()) != self.rows:
-            raise SharedVariantError(f"{table}: {self.rows} rows, not the {read} read less {sum(self.lost.values())} lost")
+        lost = Counter(self.oriented["left_out"]) + Counter(self.lift["lost_by_reason"])
+        if read - sum(lost.values()) != lifted:
+            raise SharedVariantError(f"{table}: {lifted} rows, not the {read} read less {sum(lost.values())} lost")
+        once = _reached_once(columns)
+        self.rows = pc.sum(once).as_py() or 0
+        self.lost = dict(sorted((lost + Counter({COLLIDED: lifted - self.rows})).items()))
+        self.turned, self.source_row = self.turned.filter(once), self.source_row.filter(once)
+        self.cells = {name: column.filter(once) for name, column in columns.items() if name not in VALUES}
         source = read_columns(Path(self.oriented["source_file"]), VARIANT)
         if variants_sha256(source) != self.oriented["variants_sha256"]:
             raise SharedVariantError(f"{self.oriented['source_file']} does not hold the variants that were lifted")
@@ -227,10 +245,30 @@ class Shared:
         self.sha256 = sha256_file(directory / "filled" / "shared.frequency.json")
 
 
-def negated(values: Any) -> Any:
-    """Each number with its sign changed, to the digits it was written with; zero and a missing value as they are."""
+def _reached_once(columns: Mapping[str, Any]) -> Any:
+    """Whether each lifted row's variant is no other row's.
+
+    Two GRCh37 places can lift to one. Their effects are of different variants, and the region
+    filter may keep one of the two, which a build would then take for the variant's own.
+    """
+    import pyarrow as pa
     import pyarrow.compute as pc
 
+    key = pc.binary_join_element_wise(*(columns[name] for name in VARIANT), ":")
+    counts = pc.value_counts(key)
+    repeated = counts.field("values").filter(pc.greater(counts.field("counts"), 1))
+    return pc.invert(pc.is_in(key, value_set=repeated)) if len(key) else pa.array([], pa.bool_())
+
+
+def negated(values: Any) -> Any:
+    """Each number with its sign changed, to the digits it was written with; zero and a missing value as they are."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    readable = pc.or_(pc.match_substring_regex(values, NUMBER), pc.is_in(values, value_set=pa.array(MISSING)))
+    if not pc.all(readable, min_count=0).as_py():
+        odd = values.filter(pc.invert(readable))[0].as_py()
+        raise SharedVariantError(f"a beta, {odd!r}, is neither a number nor missing, so its sign cannot be turned")
     bare = pc.utf8_ltrim(values, "+-")
     flipped = pc.if_else(pc.starts_with(values, "-"), bare, pc.binary_join_element_wise("-", bare, ""))
     still = pc.invert(pc.match_substring_regex(values, r"^[+-]?[0-9.]*[1-9][0-9.]*([eE][+-]?[0-9]+)?$"))
@@ -245,12 +283,19 @@ def apply_file(source: Path, out_dir: Path, shared: Shared) -> dict[str, Any]:
     name = analysis_id(source)
     table, receipt = out_dir / f"{name}.h.tsv.gz", out_dir / f"{name}.conversion.json"
     source_sha256 = sha256_file(source)
-    identity = {"source_file": str(source), "source_sha256": source_sha256, "shared_variants_sha256": shared.sha256}
+    identity = {
+        "source_file": str(source), "source_sha256": source_sha256, "shared_variants_sha256": shared.sha256,
+        "converter_version": shared.lift["converter_version"],
+        "tools": f"{shared.lift['tools']}; shared_variants {VERSION}",
+        **{key: shared.lift[key] for key in ("grch37_sha256", "grch38_sha256", "chain_sha256")},
+    }
     if receipt.is_file() and table.is_file():
         record = json.loads(receipt.read_text(encoding="utf-8"))
-        if all(record.get(key) == value for key, value in identity.items()):
+        if (all(record.get(key) == value for key, value in identity.items())
+                and record.get("output_sha256") == sha256_file(table)):
             return {**record, "skipped": True}
     receipt.unlink(missing_ok=True)
+    _refuse_what_would_be_lost(source)
     own = read_columns(source, (*VARIANT, *VALUES))
     for column in VARIANT:
         if not own[column].equals(shared.variants[column]):
@@ -267,9 +312,7 @@ def apply_file(source: Path, out_dir: Path, shared: Shared) -> dict[str, Any]:
             csv.write_csv(lifted, pa.PythonFile(packed, mode="w"), csv.WriteOptions(
                 include_header=False, delimiter="\t", quoting_style="none", batch_size=1 << 16))
         record = {
-            "analysis_id": name, "converter_version": shared.lift["converter_version"],
-            "tools": f"{shared.lift['tools']}; shared_variants {VERSION}",
-            **{key: shared.lift[key] for key in ("grch37_sha256", "grch38_sha256", "chain_sha256")}, **identity,
+            "analysis_id": name, **identity,
             "output_file": str(table), "output_sha256": sha256_file(Path(partial)),
             "output_bytes": os.stat(partial).st_size, "rows_read": shared.oriented["rows_read"],
             "rows_written": shared.rows, "rows_lost": shared.oriented["rows_read"] - shared.rows,

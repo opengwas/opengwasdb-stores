@@ -547,7 +547,7 @@ def _region_policy_problems(text: str) -> list[str]:
             problems.append(f"region_policy cis_flank_bp {policy.get('cis_flank_bp')!r} is not a whole number of bases")
         target = policy.get("target")
         untargeted = policy.get("untargeted_keep_signals", False)
-        if untargeted not in (True, False):
+        if not isinstance(untargeted, bool):
             problems.append(f"region_policy untargeted_keep_signals {untargeted!r} is not true or false")
         if not (untargeted is True and "target" not in policy) and not (
             isinstance(target, dict)

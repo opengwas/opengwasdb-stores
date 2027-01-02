@@ -13,7 +13,7 @@ from unittest import mock
 from manifest_generation import shared_variants
 from manifest_generation.acquisition_manifest import Lineage, lifted_lineage
 from manifest_generation.candidate_workflow import analysis_panel_fill
-from manifest_generation.providers.besd.indel_references import Resources
+from manifest_generation.providers.besd.indel_references import NoIndelSettled, Resources
 from manifest_generation.shared_variants import Shared, SharedVariantError, apply_all, apply_file, negated, orient
 from manifest_generation.source_inventory import sha256_file
 from ogstores.bundle import lift_errors
@@ -66,20 +66,21 @@ class SharedVariantsTest(unittest.TestCase):
         with mock.patch.object(shared_variants, "write_table", self.settle):
             return orient(self.source, self.shared, self.resources)
 
-    def prepared(self) -> Shared:
+    def prepared(self, chain_sha256: str = "c" * 64, *, fourth=("1", "105", "C", "CA")) -> Shared:
         """The list oriented, then lifted and filled as the two middle steps would: row 2's alleles swap on GRCh38."""
+        (self.shared / "shared.orient.json").unlink(missing_ok=True)
         record = self.oriented()
         header = ["chromosome", "base_pair_location", "effect_allele", "other_allele", "beta", "standard_error",
                   "effect_allele_frequency", "p_value", "rsid", "hm_code", "grch37_variant", "frequency_source"]
         filled = packed(self.shared / "filled" / "shared.h.tsv.gz", "\n".join("\t".join(row) for row in [
             header,
             ["1", "101", "A", "G", "1", "1", "0.4", "2", "NA", "11", "1:1:A:G", "P"],
-            ["1", "105", "C", "CA", "-1", "1", "NA", "4", "NA", "10", "1:5:CA:C", "NA"],
+            [*fourth, "-1", "1", "NA", "4", "NA", "10", "1:5:CA:C", "NA"],
             ["1", "102", "T", "C", "1", "1", "0.25", "1", "NA", "10", "1:2:C:T", "P"],
         ]) + "\n")
         (self.shared / "lifted").mkdir(exist_ok=True)
         lift = {"converter_version": 1, "tools": "bcftools", "grch37_sha256": "a" * 64, "grch38_sha256": "b" * 64,
-                "chain_sha256": "c" * 64, "source_sha256": record["output_sha256"], "output_sha256": "d" * 64,
+                "chain_sha256": chain_sha256, "source_sha256": record["output_sha256"], "output_sha256": "d" * 64,
                 "lost_by_reason": {}}
         (self.shared / "lifted" / "shared.conversion.json").write_text(json.dumps(lift))
         (self.shared / "filled" / "shared.frequency.json").write_text(json.dumps({
@@ -133,6 +134,49 @@ class SharedVariantsTest(unittest.TestCase):
         self.assertEqual(lift_errors({**lift, "panel_frequency": {"panel_id": ""}})[0][:15], "panel_frequency")
         self.assertTrue(apply_file(self.source, out, Shared(self.shared))["skipped"])
 
+    def test_rows_that_reach_one_variant_are_both_left_out(self) -> None:
+        self.prepared(fourth=("1", "102", "T", "C"))  # where row 1 went
+        out = self.tmp / "out"
+        self.assertEqual(apply_all([self.source], self.shared, out), 0)
+        self.assertEqual([row[:5] for row in unpacked(out / "GCST1_GRCh37.h.tsv.gz")[1:]],
+                         [["1", "101", "A", "G", "-0.20"]])
+        record = json.loads((out / "GCST1_GRCh37.conversion.json").read_text())
+        self.assertEqual((record["rows_written"], record["rows_lost"], record["lost_by_reason"]["lifts_onto_another_row_s_variant"]),
+                         (1, 4, 2))
+        self.assertEqual(sum(record["lost_by_reason"].values()), 4)
+
+    def test_a_later_file_with_its_own_frequency_is_refused(self) -> None:
+        self.prepared()
+        source = self.study("GCST2", ["1"] * 5)
+        packed(source, gzip.decompress(source.read_bytes()).decode().replace("variant_id", "effect_allele_frequency"))
+        self.assertEqual(apply_all([source], self.shared, self.tmp / "out"), 1)
+        self.assertEqual(list((self.tmp / "out").iterdir()), [])
+
+    def test_a_resume_redoes_a_damaged_file_and_one_of_another_chain(self) -> None:
+        shared, out = self.prepared(), self.tmp / "out"
+        out.mkdir()
+        table = out / "GCST1_GRCh37.h.tsv.gz"
+        good = apply_file(self.source, out, shared)["output_sha256"]
+        table.write_bytes(bytes(table.stat().st_size))
+        self.assertNotIn("skipped", apply_file(self.source, out, shared))
+        self.assertEqual(sha256_file(table), good)
+        other = apply_file(self.source, out, self.prepared("9" * 64))
+        self.assertNotIn("skipped", other)
+        self.assertEqual(other["chain_sha256"], "9" * 64)
+
+    def test_an_interrupted_orient_is_done_again_and_a_recorded_one_is_not(self) -> None:
+        self.oriented()
+        with self.assertRaisesRegex(SharedVariantError, "is not rewritten"):
+            self.oriented()
+        (self.shared / "shared.orient.json").unlink()
+        self.assertEqual(self.oriented()["rows_read"], 5)
+
+    def test_a_list_none_of_whose_indels_is_settled_keeps_its_snvs(self) -> None:
+        with mock.patch.object(shared_variants, "write_table", side_effect=NoIndelSettled("none")):
+            record = orient(self.source, self.shared, self.resources)
+        self.assertEqual(record["left_out"]["indel_reference_unsettled"], 2)
+        self.assertEqual(len(unpacked(self.shared / "shared.tsv.gz")), 3)
+
     def test_a_release_reads_the_panel_from_the_lift(self) -> None:
         row = mock.Mock(data_file="/filtered/GCST1.filtered.tsv.gz", sha256="1" * 64, analysis_id="GCST1")
         panel = {"panel_id": "OGL-00007", "panel_sha256": "e" * 64}
@@ -162,6 +206,9 @@ class SharedVariantsTest(unittest.TestCase):
         cases = {"0.10": "-0.10", "-0.10": "0.10", "+2": "-2", "0": "0", "-0.00": "-0.00", "NA": "NA",
                  "1e-05": "-1e-05", "-1.5E+3": "1.5E+3", "": "", "0e5": "0e5"}
         self.assertEqual(negated(pa.array(list(cases))).to_pylist(), list(cases.values()))
+        for odd in (" 0.25", "-0.25 ", "inf", "-inf", "+-1", "1.2.3"):
+            with self.subTest(odd), self.assertRaisesRegex(SharedVariantError, "cannot be turned"):
+                negated(pa.array(["0.1", odd]))
 
 
 if __name__ == "__main__":

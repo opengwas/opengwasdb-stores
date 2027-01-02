@@ -7,3 +7,4 @@
 - **A cis region policy can keep Analyses with no target span**
   (`region_policy.untargeted_keep_signals`): such an Analysis keeps its signals and the QC
   panel, and has no cis window.
+  Rows that reach one GRCh38 variant from two GRCh37 places are both left out.

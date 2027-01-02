@@ -470,7 +470,8 @@ nothing; otherwise an original an interrupted run left behind is deleted.
 `--keep-originals` only reads the originals and never deletes one: for
 originals a built release still cites, such as Sun 2018's (OGS-00007), so the
 lineage names them where they are kept. A cis policy refuses the run if an Analysis has no
-target span in the Source Metadata Table.
+target span in the Source Metadata Table, unless the policy sets
+`untargeted_keep_signals`; such an Analysis then keeps its signals and QC rows only.
 
 The filter is the retired R `gwas-ssf-ragged` generator's, reproduced row for
 row: every row within `cis_flank_bp` of the target (cis only); every row within

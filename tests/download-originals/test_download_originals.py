@@ -113,6 +113,8 @@ class DownloadOriginalsTest(unittest.TestCase):
         self.assertEqual(self.run_main("--md5sums", str(self.tmp / "md5")), 0)
         copy.write_text("0" * 32 + " " + copy.parent.name + "_buildGRCh38.tsv.gz\n")
         self.assertEqual(self.run_main("--md5sums", str(self.tmp / "md5")), 1)
+        copy.write_bytes(b"\xff")
+        self.assertEqual(self.run_main("--md5sums", str(self.tmp / "md5")), 1)
         copy.unlink()
         self.assertEqual(self.run_main("--md5sums", str(self.tmp / "md5")), 1)
         self.assertEqual(sum(entry.ready for entry in self.rows().values()), 1)

@@ -157,7 +157,7 @@ def download(accession: str, pattern: str, subdirectory: str, out_dir: Path, min
         sidecar = destination.with_name(name + "-meta.yaml")
         if not sidecar.is_file():
             atomic_write(sidecar, _text(url + "-meta.yaml"))
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         return row | {"error": " ".join(str(error).split())}
     return row | {
         "status": "ok", "location": str(destination), "bytes": str(destination.stat().st_size),

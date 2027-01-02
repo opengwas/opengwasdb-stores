@@ -240,6 +240,11 @@ class RegionFilteredAcquisitionTest(unittest.TestCase):
                 write_lifted_manifest(downloaded, self.tmp / "lifted", self.originals)
 
     def test_an_analysis_with_no_target_keeps_its_signals_only_where_the_policy_says_so(self) -> None:
+        size = self.original.stat().st_size
+        with gzip.open(self.original, "at", encoding="utf-8") as fh:
+            fh.write("3\t5000000\tA\tG\t0.3\t0.02\t1e-50\n3\t5900000\tA\tG\t0.1\t0.02\t0.5\n")  # a signal, its flank
+        self.originals.write_text(self.originals.read_text().replace(self.original_sha256, sha256_file(self.original))
+                                  .replace(f"\t{size}\t", f"\t{self.original.stat().st_size}\t"))
         self.targets = {}
         with self.assertRaisesRegex(RegionFilteredAcquisitionError, "have no target span"):
             self.acquire()
@@ -247,9 +252,16 @@ class RegionFilteredAcquisitionTest(unittest.TestCase):
         self.acquire(policy=replace(POLICY, untargeted_keep_signals=True))
         entry = load_acquisition_manifest(self.manifest).entry("GCST1")
         with gzip.open(entry.location, "rt", encoding="utf-8") as fh:
-            self.assertEqual([line.split("\t")[0] for line in fh.read().splitlines()[1:]], ["1"])  # the QC panel's
+            self.assertEqual([line.split("\t")[:2] for line in fh.read().splitlines()[1:]],
+                             [["1", "15903"], ["3", "5000000"], ["3", "5900000"]])
         self.assertIs(entry.lineage.region_policy["untargeted_keep_signals"], True)
         self.assertNotIn("target", entry.lineage.region_policy)
+        for other in ("1", "0", '"true"'):
+            broken = self.tmp / "broken.acquisition-manifest.tsv"
+            broken.write_text(self.manifest.read_text().replace('"untargeted_keep_signals":true',
+                                                                f'"untargeted_keep_signals":{other}'))
+            with self.assertRaisesRegex(AcquisitionManifestError, "not true or false"):
+                load_acquisition_manifest(broken)
         # Without the setting a record with no target is not a cis policy's.
         self.manifest.write_text(self.manifest.read_text().replace(',"untargeted_keep_signals":true', ""))
         with self.assertRaisesRegex(AcquisitionManifestError, "region_policy target None"):
