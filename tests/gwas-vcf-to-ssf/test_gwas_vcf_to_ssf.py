@@ -78,7 +78,8 @@ def _ssf(path: Path, rows: list[tuple], columns: str = "", ending: str = "\n") -
     """A plain GRCh37 GWAS-SSF table, `other_allele` first of the two so a row reads REF, ALT."""
     names = (columns or SSF).split()
     text = ending.join(["\t".join(names), *("\t".join(map(str, row)) for row in rows)]) + ending
-    path.write_bytes(subprocess.run([TOOLS.bgzip, "-c"], input=text.encode(), capture_output=True, check=True).stdout)
+    packed = [TOOLS.bgzip, "-c"] if path.suffix == ".gz" else ["cat"]
+    path.write_bytes(subprocess.run(packed, input=text.encode(), capture_output=True, check=True).stdout)
     return path
 
 
@@ -207,10 +208,10 @@ class PlainSsfToGrch38(unittest.TestCase):
         return ("1", index + 1, *alleles, "0.5", "0.1", "0.0300", p, name, "500")
 
     def convert(self, rows: list[tuple], columns: str = "", *, max_lost: float = 1.0, ending: str = "\n",
-                max_coded: float = 0.0) -> dict:
-        path = _ssf(self.tmp / "study.tsv.gz", rows, columns, ending)
+                max_coded: float = 0.0, either: bool = False, name: str = "study.tsv.gz") -> dict:
+        path = _ssf(self.tmp / name, rows, columns, ending)
         self.record = converter.convert(path, self.out, self.references, TOOLS, max_lost=max_lost,
-                                        max_coded=max_coded)
+                                        max_coded=max_coded, either=either)
         self.rows = {row["rsid"]: row for row in _read(self.out / "study.h.tsv.gz")}
         return self.record
 
@@ -289,6 +290,31 @@ class PlainSsfToGrch38(unittest.TestCase):
         with self.assertRaisesRegex(converter.ConversionError, "effect allele is the GRCh37 reference on 1 of 2"):
             self.convert([self.row(10, "rs1"), self.row(20, "rs2", turned=True)], max_lost=0.01)
         self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_a_file_with_either_allele_as_the_effect_is_read_where_it_is_said_to_be_one(self) -> None:
+        """Every row is turned to the reference; an indel that fits both ways is lost, one that fits one way is not."""
+        indel = lambda *alleles, name: ("1", 801, *alleles, "0.3", "0.1", "0.1", "0.01", name, "500")  # noqa: E731
+        rows = [self.row(10, "rs1", turned=True), self.row(20, "rs2", turned=True), self.row(30, "rs3"),
+                indel("G", "GATC", name="both"), indel("GATC", "G", name="both too"),
+                indel("GTTT", "G", name="insertion")]
+        with self.assertRaisesRegex(converter.ConversionError, "--effect-either-allele reads such a file"):
+            self.convert(rows, max_lost=0.0)
+        record = self.convert(rows, max_lost=0.0, either=True)
+        self.assertEqual(record["lost_by_reason"], {converter.INDEL_FITS_BOTH_WAYS: 2})
+        self.assertEqual({name: row["beta"] for name, row in self.rows.items()},
+                         {"rs1": "-0.5", "rs2": "-0.5", "rs3": "0.5", "insertion": "-0.3"})
+        self.assertEqual((self.rows["insertion"]["other_allele"], self.rows["insertion"]["effect_allele"]), ("G", "GTTT"))
+        self.assertTrue(self.convert(rows, max_lost=0.0, either=True)["skipped"])
+        self.assertNotIn("skipped", self.convert(rows, either=False))  # read the other way, it is another conversion
+        self.assertEqual(len(self.rows), 6)
+
+    def test_an_unzipped_file_and_blank_alleles_are_read(self) -> None:
+        blank = ("1", 31, "", "", "0.5", "0.1", "0.1", "0.01", "rs2", "500")
+        with self.assertRaisesRegex(converter.ConversionError, "not sequences"):
+            self.convert([self.row(10, "rs1"), blank], name="study.tsv")
+        rows = [self.row(10, "rs1"), blank, (*blank[:3], "A", *blank[4:]), (*blank[:2], "NA", "NA", *blank[4:])]
+        record = self.convert(rows, name="study.tsv", max_lost=0.0, max_coded=0.75)
+        self.assertEqual((record["lost_by_reason"], list(self.rows)), ({converter.CODED_ALLELES: 3}, ["rs1"]))
 
     def test_a_log_p_column_and_windows_line_ends_are_read(self) -> None:
         self.convert([self.row(10, "rs1", p="350.5")], SSF.replace("p_value", "neg_log_10_p_value"), ending="\r\n")
