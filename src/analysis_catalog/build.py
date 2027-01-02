@@ -24,7 +24,7 @@ from ld_registry.record import LD_ROOT, InvalidRecords
 from ogstores import bundle as release_bundle
 from ogstores import licences, paths
 
-from analysis_catalog import ancestry_estimates, database, descriptions, imputation, publish, report, silhouettes, summary, years
+from analysis_catalog import ancestry_estimates, coverage, database, descriptions, imputation, publish, report, silhouettes, summary, years
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import Decision, decide
 from analysis_catalog.store_snapshot import StoreSnapshot, read_store_snapshots
@@ -89,6 +89,7 @@ def build_catalog(
 
 def _build(registry: Path, artifact_root: Path, commit: str | None, *, staged: bool, built_at: str | None,
            renderer: Callable[[Path], None], store_root: Path) -> BuildResult:
+    coverage.read_again()
     store_ids = registered_store_ids(registry)
     ld_rows = ld_resource_rows(registry)
     # The version is a function of the inputs alone, so a rebuild that finds it
@@ -236,15 +237,15 @@ def ld_resource_rows(registry: Path) -> list[Mapping]:
 def drawings_of(
     snapshots: Mapping[str, StoreSnapshot], store_root: Path
 ) -> dict[str, tuple[bytes, str | None, database.Drawing]]:
-    """Each Store's silhouettes and imputation files, its release and their rows, where a file is of the Store on
-    disk, by `silhouettes/<store_id>` or `imputation/<store_id>`.
+    """Each Store's silhouettes, imputation and coverage files, its release and their rows, where a file is of the
+    Store on disk, by `silhouettes/<store_id>`, `imputation/<store_id>` or `coverage/<store_id>`.
 
-    A Store with none, or with one of an earlier release, is left out: its Analyses have neither until
+    A Store with none, or with one of an earlier release, is left out: its Analyses have none until
     `pixi run silhouettes` runs again. Each file is read once, for the version and the rows alike (#616).
     """
     held = {}
     for store_id, snapshot in snapshots.items():
-        for name, kind in (("silhouettes", silhouettes), ("imputation", imputation)):
+        for name, kind in (("silhouettes", silhouettes), ("imputation", imputation), ("coverage", coverage)):
             content = kind.read(store_root, store_id)
             try:
                 found = kind.current(content, snapshot.manifest, snapshot.analyses)
@@ -266,7 +267,7 @@ def registered_store_ids(registry: Path) -> list[str]:
 def registry_commit(registry: Path) -> str | None:
     """The commit the registry is at, or None when it is not in a git repository.
 
-    Refuses when the registry, or the licence (#647) description (#696, #698), year or ancestry estimate (#424) tables beside it, have
+    Refuses when the registry, or the licence (#647) description (#696, #698), year, ancestry estimate or coverage block (#424) tables beside it, have
     uncommitted changes: the recorded commit would then not describe what was read.
     """
     def git(*args: str) -> subprocess.CompletedProcess[str]:
@@ -280,6 +281,8 @@ def registry_commit(registry: Path) -> str | None:
         tables = module.directory_of_registry(registry).resolve()
         if top and tables.is_relative_to(Path(top).resolve()):
             read.append(str(tables))
+    if top and coverage.BLOCKS_TSV.resolve().is_relative_to(Path(top).resolve()):
+        read.append(str(coverage.BLOCKS_TSV.parent.resolve()))
     dirty = git("status", "--porcelain", "--untracked-files=all", "--", *read)
     if dirty.returncode != 0:
         raise CatalogError(f"cannot read the git status of {registry}: {dirty.stderr.strip()}")

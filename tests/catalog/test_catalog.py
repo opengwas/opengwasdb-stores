@@ -36,7 +36,8 @@ import numpy as np
 import zarr
 
 from analysis_catalog import build as catalog_build
-from analysis_catalog import ancestry_estimates, descriptions, imputation, make_silhouettes, silhouettes, years
+from analysis_catalog import __main__ as cli
+from analysis_catalog import ancestry_estimates, coverage, descriptions, imputation, make_silhouettes, silhouettes, years
 from analysis_catalog import policy as catalog_policy
 from analysis_catalog import publish as catalog_publish
 from analysis_catalog.columns import DDL
@@ -2187,6 +2188,8 @@ class BuiltStoreCase(TempDirCase):
         self.clumps(store, [0, 1, 1, 2], [1, 5], [2, -2])
         # Z itself: A1 holds two of the panel's three variants and three of four overflow rows, one of them imputed.
         gone = make_silhouettes.MISSING_Z
+        empty = zarr.config.set({"array.write_empty_chunks": True})  # as a last row at the first variant would be
+        self.addCleanup(empty.__exit__, None, None, None)
         zarr.open_group(store / "dense" / "data.zarr", mode="a").create_array(
             "z", data=np.array([[60, 0, gone], [600, gone, -36], [gone, gone, 1]], dtype=np.int16), chunks=(2, 2), overwrite=True)
         none = imputation.R2_NONE
@@ -2194,6 +2197,7 @@ class BuiltStoreCase(TempDirCase):
         ragged = zarr.open_group(store / "data.zarr", mode="a").create_group("ragged", overwrite=True)
         ragged.create_array("offsets", data=np.array([0, 4, 4, 5], dtype=np.int64))
         ragged.create_array("z", data=np.array([-40, 56, gone, 2, 300], dtype=np.int16), chunks=(2,))
+        ragged.create_array("variant_index", data=np.array([0, 1, 3, 5, 0], dtype=np.int32), chunks=(2,))
         return store
 
     @staticmethod
@@ -2440,11 +2444,12 @@ class ImputationTest(BuiltStoreCase):
     def test_a_ragged_stores_scores_follow_its_offsets(self) -> None:
         store = self.store(primary_layout="ragged")
         group = zarr.open_group(store / "data.zarr", mode="a")["ragged"]
-        group.create_array("variant_index", data=np.array([0, 1, 2, 3, 0], dtype=np.int32), chunks=(2,))
+        group["variant_index"][:] = [0, 1, 2, 3, 0]
+        group["z"][:] = [-40, 56, 7, 2, 300]  # an association has a score only where it has a Z
         none = imputation.R2_NONE
-        self.scores(store, [254, none, 1, 127, 254], [0.3, 0.3, 0.25, 0.0005], "ragged")
+        self.scores(store, [254, none, 1, 127, 254], [0.3, 0.3, 0.25, 0.0005, 0.3, 0.3], "ragged")
         self.imputed(3, 0, 1)
-        for variants in ([0, 1, 1, 3, 0], [-1, 1, 2, 3, 0], [0, 1, 2, 4, 0]):
+        for variants in ([0, 1, 1, 3, 0], [-1, 1, 2, 3, 0], [0, 1, 2, 6, 0]):
             group["variant_index"][:] = variants
             for band in (make_silhouettes.BAND_ROWS, 2):  # the first is out of order within a band of 2, and then across two
                 with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
@@ -2452,7 +2457,7 @@ class ImputationTest(BuiltStoreCase):
         group["variant_index"][:] = [0, 1, 2, 3, 0]
         for band in (make_silhouettes.BAND_ROWS, 2):
             with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
-                self.make("--force")
+                self.assertIn("coverage read", self.make("--force")[1])  # which counts the scores too
             self.build()
             self.assertEqual(query(self.root, self.QUALITY), [
                 ("OGS-00001:A1", 0.0, 0.001, 1, *[0.5] * 6),
@@ -2477,7 +2482,8 @@ class ImputationTest(BuiltStoreCase):
         self.assertEqual((query(self.root, self.QUALITY), len(self.rows())), ([], 3))
 
     def test_a_store_with_nothing_imputed_has_no_file(self) -> None:
-        self.store()
+        store, none = self.store(), imputation.R2_NONE
+        self.scores(store / "dense", [[none] * 3] * 3, [0.3] * 3)
         self.imputed(0, 0, 0)
         code, said = self.make()
         self.assertEqual((code, "nothing was imputed" in said), (0, True))
@@ -2514,6 +2520,151 @@ class ImputationTest(BuiltStoreCase):
         self.assertEqual(found.percentiles[0, 3].tolist(), [5, 25, 50, 75, 95])
         self.assertAlmostEqual(found.mean[0, 3], 50.5 / 254)
         self.assertEqual((found.n[0].tolist().count(0), found.mean[0, 0]), (8, 0))
+
+
+class CoverageTest(BuiltStoreCase):
+    """Regions with almost no observed associations, counted from a built Store and carried by the Catalog (#424)."""
+
+    def held(self) -> coverage.Coverage:
+        with np.load(coverage.path_of(self.root, "OGS-00001")) as held:
+            return coverage.Coverage(held["analysis_ids"].tolist(), held["counts"], held["autosomal"], held["observed"])
+
+    def test_observed_associations_are_counted_by_block_from_both_components(self) -> None:
+        self.store()
+        at = list(zip(coverage.blocks().chromosome, coverage.blocks().start.tolist()))
+        for processes, band in ((1 << 30, make_silhouettes.BAND_ROWS), (0, 2)):
+            with (mock.patch.object(make_silhouettes, "LARGE_PLANE", processes),
+                  mock.patch.object(make_silhouettes, "BAND_ROWS", band)):
+                self.assertEqual(self.make("--force", "--workers", "2")[0], 0)
+            found = self.held()
+            # A1: overflow at chromosome 1's 1 and 6,000,000 and on Y; the panel's 6,000,001, and an imputed one on 2.
+            # A2: the panel's 6,000,001, with a Z of 0. A3: overflow at 1; the panel's on 2 and X.
+            self.assertEqual({(a, *at[b]): n for (a, b), n in np.ndenumerate(found.counts) if n},
+                             {(0, "1", 0): 1, (0, "1", 5): 1, (0, "1", 6): 1, (1, "1", 6): 1, (2, "1", 0): 1, (2, "2", 0): 1})
+            self.assertEqual((found.autosomal.tolist(), found.observed.tolist()), ([3, 1, 2], [4, 1, 3]))
+
+    def test_the_silhouettes_take_its_counts_and_a_store_of_regions_has_none(self) -> None:
+        store = self.store()
+        with mock.patch.object(make_silhouettes, "observed_counts", side_effect=AssertionError):
+            self.assertEqual(self.make()[0], 0)
+        self.build()
+        self.assertEqual(query(self.root, "SELECT * FROM coverage ORDER BY 1")[0][:3],
+                         ("OGS-00001:A1", 0, 0))  # three associations are too few to tell
+        manifest = json.loads((store / "manifest.json").read_text())
+        (store / "manifest.json").write_text(json.dumps({**manifest, "association_coverage": "signals_only"}))
+        self.assertIn("coverage not made: it does not cover the genome", self.make()[1])
+        self.build()
+        self.assertEqual(query(self.root, "SELECT * FROM coverage"), [])
+
+    def test_a_store_whose_scores_or_axis_do_not_fit_is_refused(self) -> None:
+        store, none = self.store(), imputation.R2_NONE
+        self.scores(store / "dense", [[none] * 3] * 3, [0.3] * 3)
+        self.assertIn("coverage failed", self.make()[1])
+        self.scores(store / "dense", [[none] * 3, [127, none, none], [none] * 3], [0.3] * 3)
+        zarr.open_group(store / "data.zarr", mode="a")["ragged/variant_index"][:] = [0, 1, 3, 6, 0]
+        self.assertIn("not on its axis", self.make()[1])
+        zarr.open_group(store / "data.zarr", mode="a")["ragged/variant_index"][:] = [0, 0, 0, 5, 0]  # out of order
+        self.assertIn("coverage failed", self.make()[1])
+        zarr.open_group(store / "data.zarr", mode="a")["ragged/variant_index"][:] = [0, 1, 3, 5, 0]
+        lost = store / "data.zarr" / "ragged" / "variant_index" / "c" / "2"  # one row, of one Analysis, at the first variant
+        shutil.rmtree(lost) if lost.is_dir() else lost.unlink()
+        self.assertIn("variant_index is lost", self.make()[1])
+
+    def test_scores_are_checked_alike_whichever_files_are_made(self) -> None:
+        store, none = self.store(), imputation.R2_NONE
+        dense = zarr.open_group(store / "dense" / "data.zarr", mode="a")
+        score = dense["r2_pred"][:]
+        dense.create_array("r2_pred", data=score, chunks=dense["r2_pred"].chunks, fill_value=254, overwrite=True)
+        self.assertIn("filled with 254", self.make()[1])
+        dense.create_array("r2_pred", data=score, chunks=dense["z"].chunks, fill_value=none, overwrite=True)
+        dense.create_array("eaf_reference", data=np.full(4, 0.3, dtype=np.float32), overwrite=True)
+        self.assertIn("4 panel frequencies, not 3", self.make()[1])
+
+    def test_each_plane_is_read_once_and_gives_the_same_summaries(self) -> None:
+        self.store()
+        self.assertEqual(self.make()[0], 0)
+        made = [kind.path_of(self.root, "OGS-00001") for kind in (silhouettes, imputation)]
+        together = [dict(np.load(path)) for path in made]
+        with mock.patch.object(make_silhouettes, "read_coverage", return_value=None):
+            coverage.path_of(self.root, "OGS-00001").unlink()
+            self.assertEqual(self.make("--force")[0], 0)
+        for one, path in zip(together, made):
+            apart = np.load(path)
+            self.assertEqual({k: v.tolist() for k, v in one.items()}, {k: apart[k].tolist() for k in apart})
+        with (mock.patch.object(make_silhouettes, "block_counts", side_effect=AssertionError),
+              mock.patch.object(make_silhouettes, "observed_counts", side_effect=AssertionError)):
+            self.assertEqual(self.make("--force")[0], 0)
+
+    def test_counts_of_a_store_since_replaced_are_not_taken(self) -> None:
+        store = self.store()
+        self.make()
+        metadata = make_silhouettes._metadata(store)
+        held = lambda found: make_silhouettes._held(coverage, self.root, "OGS-00001", found)
+        self.assertIsNotNone(held(metadata))
+        self.assertIsNone(held((metadata[0] + b" ", metadata[1])))
+
+    def test_a_build_without_it_says_so_and_changed_shares_make_a_new_version(self) -> None:
+        self.store()
+        self.make()
+        first = self.build().version
+        changed = self.root / "blocks.tsv"
+        text = coverage.BLOCKS_TSV.read_text()
+        changed.write_text(text)
+        with mock.patch.object(coverage, "BLOCKS_TSV", changed):
+            self.assertEqual(self.build().version, first)
+            changed.write_text(text.replace(text.splitlines()[1], "1\t0\t1.0e-04"))
+            self.assertIn("coverage up to date", self.make()[1])
+            self.assertNotEqual(self.build().version, first)
+        out = io.StringIO()
+        coverage.path_of(self.root, "OGS-00001").unlink()
+        with contextlib.redirect_stdout(out):
+            cli.main(["--registry", str(self.registry), "--artifact-root", str(self.root)])
+        self.assertIn("not checked for gaps in coverage: OGS-00001", out.getvalue())
+
+    @staticmethod
+    def counts(n: int = 30) -> np.ndarray:
+        return np.tile(np.round(coverage.blocks().share * 5e6).astype(np.int32), (n, 1))
+
+    def gaps(self, counts: np.ndarray) -> list[tuple]:
+        ids = [f"A{i}" for i in range(len(counts))]
+        return list(coverage.Coverage(ids, counts, np.maximum(counts.sum(axis=1), 1), counts.sum(axis=1)).rows())
+
+    def test_a_gap_is_three_blocks_in_a_row_with_almost_nothing(self) -> None:
+        at, counts = coverage.blocks(), self.counts()
+        block = {(c, s): i for i, (c, s) in enumerate(zip(at.chromosome, at.start.tolist()))}
+        for mb in (10, 11, 12):
+            counts[0, block["2", mb]] = 3  # of about 2,000
+            counts[2, block["2", mb]] //= 8  # over 5%
+        counts[1, [block["2", 10], block["2", 11]]] = 0
+        # The last two of chromosome 1 and the first two of 2 are not in a row.
+        ends = [i for (c, _), i in block.items() if c == "1"][-2:] + [i for (c, _), i in block.items() if c == "2"][:2]
+        counts[3, ends] = 0
+        found = self.gaps(counts)
+        n = len(at.share)
+        self.assertEqual(found[0], ("A0", n, 3, 0, [("2", 10, 13)]))
+        self.assertEqual([row[1:] for row in found[1:]], [(n, 0, 0, [])] * 29)
+
+    def test_a_block_that_a_whole_store_lacks_is_seen_and_a_sparse_array_is_not_a_gap(self) -> None:
+        at, counts = coverage.blocks(), self.counts()
+        lost = [i for i, c in enumerate(at.chromosome) if c == "12"]
+        counts[:, lost] = 0
+        self.assertTrue(all(row[2] > 120 for row in self.gaps(counts)))
+        few = np.random.default_rng(1).poisson(at.share * 4000, (1, len(at.share)))  # under two a block
+        self.assertEqual(self.gaps(few)[0][2], 0)
+
+    def test_an_array_of_chosen_regions_is_uneven(self) -> None:
+        counts = self.counts()
+        counts[0] //= 10
+        counts[0, ::20] *= 100
+        self.assertEqual([row[3] for row in self.gaps(counts)], [1] + [0] * 29)
+
+    def test_a_damaged_file_refuses_the_build(self) -> None:
+        self.store()
+        self.make()
+        path = coverage.path_of(self.root, "OGS-00001")
+        path.write_bytes(path.read_bytes()[:200])
+        with self.assertRaisesRegex(CatalogError, "not a coverage file"):
+            self.build()
 
 
 class ToleratedLegacyIdTest(TempDirCase):
