@@ -29,8 +29,8 @@ where the files report their own: they are then not for this tool, which would d
 
 ``apply`` writes each file's ``<id>.h.tsv.gz`` and ``<id>.conversion.json``, the receipt
 ``lifted_originals`` reads. Its counts are the file's own: rows left out by ``orient`` and by
-the lift, and rows that reach one GRCh38 variant from two GRCh37 places, of which neither can be
-preferred (``lifts_onto_another_row_s_variant``). ``panel_frequency`` in the receipt names the LD panel the frequencies are from.
+the lift, and rows that share one GRCh38 variant, of which none can be preferred
+(``lifts_onto_another_row_s_variant``). ``panel_frequency`` in the receipt names the LD panel the frequencies are from.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ COLLIDED = "lifts_onto_another_row_s_variant"
 #: study's own frequency or sample size, is refused, because this tool would lose it.
 NOT_CARRIED = ("variant_id", "rsid", "log(P)", "neg_log_10_p_value")
 #: A beta that is no number, and has no sign to turn.
-MISSING = ("", "NA", "na", "NaN", "nan", ".", "#NA", "#N/A", "N/A", "NULL", "null")
+MISSING = ("", "NA", "na", "NaN", "nan", ".", "None", "#NA", "#N/A", "N/A", "NULL", "null")
 NUMBER = r"^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$"
 
 
@@ -136,6 +136,8 @@ def orient(source: Path, out_dir: Path, resources: Resources, *, workers: int = 
     settled = _settle_indels(rows, out_dir, resources, workers)
     left: Counter[str] = Counter()
     sequence, loaded = b"", None
+    for interrupted in out_dir.glob(f".{table.name}.*"):
+        interrupted.unlink()
     descriptor, name = tempfile.mkstemp(prefix=f".{table.name}.", dir=out_dir)
     os.close(descriptor)
     partial = Path(name)
@@ -252,18 +254,17 @@ class Shared:
 
 
 def _reached_once(columns: Mapping[str, Any]) -> Any:
-    """Whether each lifted row's variant is reached from no other GRCh37 variant.
+    """Whether each lifted row's variant is no other row's.
 
-    Two GRCh37 places can lift to one. Their effects are of different variants, and the region
-    filter may keep one of the two, which a build would then take for the variant's own. A
-    variant the source itself lists twice is kept twice: a build collapses or refuses it.
+    Two GRCh37 places can lift to one, and a source can list a variant twice. The region filter
+    may keep one of the two rows, and a build then never sees that they disagree. So neither is
+    kept, even where they agree: that loss is counted, and a wrong effect would not be.
     """
     import pyarrow as pa
     import pyarrow.compute as pc
 
     key = pc.binary_join_element_wise(*(columns[name] for name in VARIANT), ":")
-    origins = pa.table({"key": key, "origin": columns["grch37_variant"]}).group_by(["key", "origin"]).aggregate([])
-    counts = pc.value_counts(origins.column("key").combine_chunks())
+    counts = pc.value_counts(key)
     repeated = counts.field("values").filter(pc.greater(counts.field("counts"), 1))
     return pc.invert(pc.is_in(key, value_set=repeated)) if len(key) else pa.array([], pa.bool_())
 
@@ -292,6 +293,7 @@ def apply_file(source: Path, out_dir: Path, shared: Shared) -> dict[str, Any]:
     import pyarrow as pa
     import pyarrow.compute as pc
 
+    _refuse_what_would_be_lost(source)
     name = analysis_id(source)
     table, receipt = out_dir / f"{name}.h.tsv.gz", out_dir / f"{name}.conversion.json"
     source_sha256 = sha256_file(source)
@@ -311,7 +313,6 @@ def apply_file(source: Path, out_dir: Path, shared: Shared) -> dict[str, Any]:
                 and record.get("output_bytes") == table.stat().st_size and record.get("output_sha256") == sha256_file(table)):
             return {**record, "skipped": True}
     receipt.unlink(missing_ok=True)
-    _refuse_what_would_be_lost(source)
     own = read_columns(source, (*VARIANT, *VALUES))
     for column in VARIANT:
         if not own[column].equals(shared.variants[column]):

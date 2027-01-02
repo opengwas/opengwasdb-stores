@@ -154,13 +154,7 @@ class SharedVariantsTest(unittest.TestCase):
                 self.assertEqual(apply_all([source], self.shared, self.tmp / "out"), 1)
                 self.assertEqual(list((self.tmp / "out").iterdir()), [])
 
-    def test_a_variant_the_source_lists_twice_is_kept_and_a_list_with_nothing_left_refused(self) -> None:
-        row = {"chromosome": "1", "base_pair_location": "5", "effect_allele": "A", "other_allele": "G"}
-        def once(*origins: str) -> list[bool]:
-            columns = {name: pa.array([value] * len(origins)) for name, value in row.items()}
-            return shared_variants._reached_once({**columns, "grch37_variant": pa.array(origins)}).to_pylist()
-        self.assertEqual(once("1:4:G:A", "1:4:G:A"), [True, True])
-        self.assertEqual(once("1:4:G:A", "1:4:G:A", "1:9:G:A"), [False] * 3)
+    def test_a_list_with_nothing_left_is_refused(self) -> None:
         with mock.patch.object(shared_variants, "_reached_once", lambda c: pa.array([False] * len(c["beta"]))):
             with self.assertRaisesRegex(SharedVariantError, "no row is left"):
                 self.prepared()
@@ -178,6 +172,10 @@ class SharedVariantsTest(unittest.TestCase):
         for field in ("output_bytes", "rows_read"):
             receipt.write_text(json.dumps({key: value for key, value in record.items() if key != field}))
             self.assertNotIn("skipped", apply_file(self.source, out, shared))
+        # A file converted before its columns were checked is not kept on resume.
+        with mock.patch.object(shared_variants, "NOT_CARRIED", ("log(P)",)):
+            with self.assertRaisesRegex(SharedVariantError, "variant_id"):
+                apply_file(self.source, out, shared)
         other = apply_file(self.source, out, self.prepared("9" * 64))
         self.assertNotIn("skipped", other)
         self.assertEqual(other["chain_sha256"], "9" * 64)
