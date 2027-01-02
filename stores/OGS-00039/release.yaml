@@ -2,7 +2,8 @@ store_id: OGS-00039
 label: 2020-orru-immune-cells
 association_coverage: signals_only
 access_posture: public
-status: candidate
+status: accepted
+accepted_at: '2027-01-02T08:46:50Z'
 derived_from: null
 created_at: '2027-01-02T04:39:31Z'
 source_snapshot_id: gwas-catalog-ssf-orru-2020-2027-01-02
