@@ -19,6 +19,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from dataclasses import replace
