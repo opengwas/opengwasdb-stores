@@ -62,6 +62,7 @@ from manifest_generation.file_lineage import read_record as _record
 from manifest_generation.file_lineage import stem as _stem
 from manifest_generation.file_lineage import step as _step
 from manifest_generation.providers.opengwas.legacy_inputs import Snapshot, repository_path
+from ogstores import record_files
 
 #: Where the legacy GWAS-VCFs and their legacy JSON sidecars are.
 VCF_ROOT = Path("/data/opengwasdb/raw/gwas-vcf")
@@ -307,7 +308,7 @@ def write_acquisition_manifest(
     try:
         manifest = load_acquisition_manifest(out)
     except AcquisitionManifestError:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
     sidecar = pass_lineage_path(out)
     document = {

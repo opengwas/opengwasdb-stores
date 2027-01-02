@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ogstores import bundle as release_bundle
+from ogstores import record_files
 
 #: The build a source's positions were converted from: every listed Store is on GRCh38.
 LIFTED_FROM: str = "GRCh37"
@@ -59,7 +60,7 @@ def read(bundle: release_bundle.Bundle) -> Record:
 
 
 def _sidecar(bundle: release_bundle.Bundle, name: str, *columns: str) -> list[dict[str, str]]:
-    path = bundle.root / name
+    path = record_files.stored(bundle.root / name)
     if not path.is_file():
         return []
     try:

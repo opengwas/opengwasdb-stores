@@ -41,7 +41,7 @@ from typing import Any, Mapping, Sequence
 
 from ogstores import bundle as bundle_module
 from ogstores import increment as increment_module
-from ogstores import licences
+from ogstores import licences, record_files
 
 from manifest_generation import REPO_ROOT, file_lineage
 from manifest_generation import resolution_agreement as agreement
@@ -289,7 +289,7 @@ def render(table: Path, *, out: Path, work_dir: Path, resolver: Path, reason: st
            registry_root: Path = REPO_ROOT / "stores", area_root: Path) -> IncrementCandidate:
     """Check every row, resolve it and write the rendered Increment and its roster; see the module docstring."""
     rows = read_table(table, only)
-    with (registry_root / STORE_ID / "analyses.tsv").open(encoding="utf-8") as handle:
+    with record_files.open_text(registry_root / STORE_ID / "analyses.tsv") as handle:
         header = handle.readline().rstrip("\n").split("\t")
     columns = [*header, *(column for column in ADDED_COLUMNS if column not in header)]
 

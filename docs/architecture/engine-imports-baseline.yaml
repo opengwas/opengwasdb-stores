@@ -43,6 +43,9 @@ imports:
     name: opengwasdb.readers.column_map.normalise_build
   - file: src/manifest_generation/generation_rules.py
     name: opengwasdb.model.analyses
+  # Approved by the owner, 2 January 2027: the engine's command line has no rsid lookup.
+  - file: src/manifest_generation/providers/besd/indel_directions.py
+    name: opengwasdb.variants.dbsnp.DbsnpRsids
   - file: src/manifest_generation/providers/eqtlgen/sample_size_table.py
     name: opengwasdb.layouts.ragged.besd_reader.BESDReader
   - file: src/manifest_generation/providers/eqtlgen/sample_size_table.py

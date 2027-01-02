@@ -23,6 +23,7 @@ used: on BrainMeta about a quarter of the readings it gave disagreed with the fr
 
 The table has ``chromosome``, ``position``, ``ref``, ``alt`` in the source's build, which
 the engine reads, and ``snp_id``, ``cpra`` and ``decided_by`` for a reader.
+``<table>.unsettled.tsv.gz`` has the rest, as the ``.esi`` spells them (``a1``, ``a2``), and why.
 ``<table>.provenance.yaml`` records the inputs and how many indels each rule settled.
 Chromosomes are read in parallel, one process each.
 
@@ -64,6 +65,9 @@ CPRA_COLUMN = "grch38_cpra"
 #: ``to-cpra`` pads a chunk's alleles to its longest, so a large chunk with one long indel is slow.
 CHUNK_ROWS = "2000"
 SETTLED = ("common_variant", "panel_frequency")
+#: The indels that no rule settled, beside the table.
+UNSETTLED_SUFFIX = ".unsettled.tsv.gz"
+UNSETTLED_HEADER = ("chromosome", "position", "a1", "a2", "snp_id", "reason")
 
 
 class IndelReferenceError(InventoryError):
@@ -230,6 +234,7 @@ def settle_chromosome(
     wanted = {reading.cpra for side in readings for reading in side if reading.cpra}
     panel = _panel_frequencies(resources.panel / indels[0].chromosome, wanted)
     lines: list[str] = []
+    unsettled: list[str] = []
     counts: Counter[str] = Counter()
     for indel, first, second in zip(indels, *readings):
         chosen, how = decide(first, second, common, panel)
@@ -239,14 +244,19 @@ def settle_chromosome(
         if chosen is not None:
             row = (indel.chromosome, indel.position, chosen.ref, chosen.alt, indel.snp_id, chosen.cpra, how)
             lines.append("\t".join(map(str, row)))
-    return lines, counts
+        else:
+            row = (indel.chromosome, indel.position, indel.a1, indel.a2, indel.snp_id, how)
+            unsettled.append("\t".join(map(str, row)))
+    return lines, unsettled, counts
 
 
 def write_table(prefix: Path, out: Path, resources: Resources, *, workers: int = 1) -> dict[str, int]:
     """Write the table and its provenance for the file set at ``prefix``; return the counts."""
     esi, out = Path(f"{prefix}.esi"), Path(out)
-    if out.exists():
-        raise IndelReferenceError(f"{out} exists: a recorded table is not rewritten")
+    rest = Path(f"{out}{UNSETTLED_SUFFIX}")
+    for path in (out, rest):
+        if path.exists():
+            raise IndelReferenceError(f"{path} exists: a recorded table is not rewritten")
     by_chromosome = read_indels(esi)
     if not by_chromosome:
         raise IndelReferenceError(f"{esi} has no indels")
@@ -254,12 +264,13 @@ def write_table(prefix: Path, out: Path, resources: Resources, *, workers: int =
     common = [held.get(chromosome, frozenset()) for chromosome in by_chromosome]
     with ProcessPoolExecutor(min(workers, len(by_chromosome))) as pool:
         settled = list(pool.map(partial(settle_chromosome, resources=resources), by_chromosome.values(), common))
-    counts = sum((found for _, found in settled), Counter())
-    if not any(lines for lines, _ in settled):
+    counts = sum((found for _, _, found in settled), Counter())
+    if not any(lines for lines, _, _ in settled):
         raise IndelReferenceError(f"{esi}: no indel was settled: {dict(counts)}")
-    text = "\n".join(["\t".join(HEADER), *(line for lines, _ in settled for line in lines)]) + "\n"
-    with open(out, "xb") as raw, gzip.GzipFile("", "wb", fileobj=raw, mtime=0) as packed:
-        packed.write(text.encode())
+    for path, header, part in ((out, HEADER, 0), (rest, UNSETTLED_HEADER, 1)):
+        text = "\n".join(["\t".join(header), *(line for found in settled for line in found[part])]) + "\n"
+        with open(path, "xb") as raw, gzip.GzipFile("", "wb", fileobj=raw, mtime=0) as packed:
+            packed.write(text.encode())
     document = {
         "written_by": f"manifest_generation.providers.besd.indel_references sha256:{sha256_file(Path(__file__))}",
         "esi": {"path": str(esi), "sha256": sha256_file(esi)},
@@ -272,6 +283,7 @@ def write_table(prefix: Path, out: Path, resources: Resources, *, workers: int =
         },
         "panel": str(resources.panel),
         "table": {"path": str(out), "sha256": sha256_file(out)},
+        "unsettled": {"path": str(rest), "sha256": sha256_file(rest)},
         "indels": sum(counts.values()),
         "named": sum(counts[rule] for rule in SETTLED),
         "counts": dict(sorted(counts.items())),

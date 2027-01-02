@@ -90,6 +90,7 @@ from manifest_generation.providers.ukb_b.source_metadata_adapter import (
     read_declared_selection,
 )
 from manifest_generation.source_inventory import InventoryError, atomic_write, sha256_file
+from ogstores import record_files
 
 #: The canonical columns the writer emits.
 OUTPUT_COLUMNS: tuple[str, ...] = (
@@ -303,7 +304,7 @@ def write_from_evidence(
     try:
         manifest = load_acquisition_manifest(out)
     except InventoryError:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
     lineage = pass_lineage_path(out)
     document = {

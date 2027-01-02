@@ -22,13 +22,15 @@ import sys
 
 from opengwasdb.model.analyses import read_analyses, validate_analyses
 
+from ogstores import record_files
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("analyses_path", help="Path to an emitted analyses.tsv")
     args = parser.parse_args(argv)
 
-    table = read_analyses(args.analyses_path)
+    table = record_files.read_with(read_analyses, args.analyses_path)
     errors = validate_analyses(table)
     for error in errors:
         print(error)

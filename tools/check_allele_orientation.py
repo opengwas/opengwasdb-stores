@@ -85,6 +85,7 @@ from typing import Any, Iterable, Mapping, Sequence  # noqa: E402
 
 import numpy as np  # noqa: E402
 import yaml  # noqa: E402
+from ogstores import record_files  # noqa: E402
 from ogstores.readiness import store_built_ids  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -271,7 +272,7 @@ class ComparisonStudy:
 
 
 def _read_tsv(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8") as handle:
+    with record_files.open_text(path) as handle:
         return list(csv.DictReader(handle, delimiter="\t"))
 
 

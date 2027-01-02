@@ -1,0 +1,157 @@
+# Release config for INTERVAL's whole-blood sQTL Store: every splicing event Tokolyi et al. 2025
+# tested in cis (4,732 people), 111,890 Analyses.
+#
+# The schema is docs/spec/release-config.md. README.md beside the eQTL config has the commands
+# that wrote the connectors, the file set and the indel-reference table.
+
+release_config_version: 1
+
+label: interval-blood-cis-sqtl
+association_coverage: cis
+access_posture: public
+description: >
+  The full cis-sQTL results of the INTERVAL study in whole blood (Tokolyi et al. 2025): 111,890 introns, in 4,732 English blood donors, with the
+  published effects and standard errors and ancestry measured from the study's own allele
+  frequencies. A Ragged Observed-Only candidate.
+notes: >
+  Every splicing event of Tokolyi et al., Nature Genetics 2025 (PMID 40038547, DOI
+  10.1038/s41588-025-02096-3), one Analysis each, with every variant tested within 500 kb of the middle of the intron.
+  The data are published under CC BY 4.0 (https://zenodo.org/records/10354433).
+  Genotypes were imputed on GRCh37 and lifted to GRCh38 by the study; nothing is lifted here.
+
+  Everything is from the study's own tables, written as one BESD file set by
+  manifest_generation.providers.besd.interval_values: 344,051,600 of the 344,062,757 published
+  rows. 5 rows have no SE and 11,152 are of an insertion and a deletion of the same bases at one place, which
+  the indel table cannot tell apart; they are left out. gpmap's copy of these results is not used: SMR
+  had worked its standard errors out again from the P values (up to 3.7% too large) and lost the
+  associations of variants at round positions.
+
+  The effect scale is approximately SD units of the intron's excision ratio, declared and not
+  estimated: original_effect_scale says approximately_sd. The phenotypes are LeafCutter's, whose script standardises each intron across people
+  and then applies an inverse normal transformation within each person, so an intron's SD is near 1 and
+  not exactly 1. The study does not publish it, so no effect can be rescaled by it. What the SEs imply is the
+  SD left after the covariates, a different and smaller quantity: 0.73 to 1.19 in the introns sampled (5% to
+  95%). Z-scores and P values are not affected. The covariates include 10 splicing components and 19 blood cell traits.
+
+  An Analysis is one intron. Its id is the study's name for it with no colon or plus sign, which an
+  Analysis id cannot hold: 15:74590003:74591151:clu_111723_+ is 15_74590003_74591151_clu_111723_plus. The
+  study's own name is its target_assay_id, and its target is the intron's span. 7,262 introns lie in more than one gene: their symbols are all given, and no single
+  Ensembl gene is.
+
+  sample_size is the study's 4,732 for every Analysis. The allele frequency is the study's own, one
+  for each variant, so a variant has the same frequency in every Analysis. It is stored with each
+  association, oriented to the effect allele, and checked once against the UK Biobank
+  "United Kingdom" frequencies.
+
+  The study's effect allele is usually GRCh38's reference allele, but not always: the genotypes were
+  imputed on GRCh37, and in a repeat both alleles of an indel fit the sequence. So
+  manifest_generation.providers.besd.indel_directions checked the direction of all 533,482. Known
+  variants at the study's frequency settled 522,886, and turned 301 of them round; the study's own
+  rsid in dbSNP settled 5,667 more and turned 11; 4,263 that nothing speaks to are as the
+  study has them. 666 are left out because the evidence conflicts. The build drops those, and any variant that
+  GRCh38 does not bear out, so the Store will have slightly fewer associations than the file set.
+  The indel-reference table (opengwasdb ADR 0129) has the sha256
+  e94cf8ef24b5ba1e1d8e88ffa8ca2e81817d73e91956623dcde9569a54bc09d4; the Store's provenance
+  records the one its build read, and the two must agree before the Store is accepted.
+
+  Ancestry is one measurement, not 111,890, because every splicing event shares one .esi. The build writes
+  the Top-Hit Index itself; `top_hits: false` only schedules no second one. No Clumps are
+  declared: they can be added to the published Store later.
+
+source_collection:
+  source_collection_id: interval-blood-cis-sqtl
+  connectors:
+    source_metadata_table: resources/generators/interval-blood-cis-sqtl/connectors/interval-blood-cis-sqtl.source-metadata.tsv
+    acquisition_manifest: resources/generators/interval-blood-cis-sqtl/connectors/interval-blood-cis-sqtl.acquisition-manifest.tsv
+  inventory:
+    snapshot_id: interval-blood-cis-sqtl-2027-01-01
+    directory: resources/inventories
+
+selection:
+  all: true
+  expect_rows: 111890
+
+build:
+  layout: ragged
+  completion_state: observed_only
+  command: build-ragged-besd
+  options:
+    source-build: hg38
+    store-esi-eaf: true
+    eaf-reference: /data/opengwasdb/reference/ancestry-mixture/ref_eaf.united-kingdom.hg38.tsv.gz
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+    indel-references: /data/opengwasdb/raw/interval-rnaseq/published-values/cis-sqtl.indel-references.tsv.gz
+  post:
+    top_hits: false
+    overview: false
+
+defaults:
+  source_genome_build: GRCh38
+  license: CC-BY-4.0
+  publication_doi: 10.1038/s41588-025-02096-3
+  sample_size_scope: analysis_level
+  by_study_design:
+    quantitative:
+      stored_effect_scale: sd
+      original_effect_scale: approximately_sd  # see the notes
+      original_sd_method: declared_standardised
+      sample_size_kind: total
+
+release_policy:
+  # Tested, never used to move an Analysis (ADR 0036).
+  selection_superpopulation: EUR
+
+reference_resources:
+  - resource_id: ukb-ancestry-mixture-hg38
+    kind: ancestry_mixture
+    ancestry: multi
+    super_populations: [AFR, AMR, EAS, EUR, MID, NAF, SAS]
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+    location_kind: external_file
+    fine_group_map: /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+  - resource_id: ukb-ancestry-mixture-hg38-uk-eaf
+    kind: reference_af
+    ancestry: EUR
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_eaf.united-kingdom.hg38.tsv.gz
+    location_kind: external_file
+  - resource_id: liftover-hg19-to-hg38
+    kind: liftover_chain
+    location: /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz
+    location_kind: external_file
+  - resource_id: canonical-trait-mapping-efo
+    kind: trait_ontology_mapping
+    location: resources/reference-resources/canonical-trait-mapping-efo
+    location_kind: tracked_directory
+    version: "4"
+
+ancestry_assignment:
+  reference_resource_id: ukb-ancestry-mixture-hg38
+  liftover_chain_resource_id: liftover-hg19-to-hg38
+  maf_floor: 0.01
+  extraction_panel: null
+  gates:
+    tau: 0.50
+    delta: 0.20
+    n_min: 5000
+    residual_max: 0.06
+
+effect_scale_validation:
+  maf_min: 0.01
+  maf_max: 0.5
+  dispersion_max: 0.5
+  reference_resources: []
+
+trait_ontology_mapping:
+  reference_resource_id: canonical-trait-mapping-efo
+
+runtime:
+  cores: 16
+  min_free_gb: 1
+
+output:
+  work_root: /data/opengwasdb/work/interval-blood-cis-sqtl

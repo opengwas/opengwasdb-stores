@@ -32,7 +32,8 @@ from manifest_generation.connector_tsv import (
     raise_problems,
     read_connector,
 )
-from manifest_generation.source_inventory import duplicate_values, sha256_file
+from manifest_generation.source_inventory import duplicate_values
+from ogstores import record_files
 from ogstores.bundle import SUPERPOPULATIONS
 
 __all__ = [
@@ -168,7 +169,7 @@ class SourceMetadataTable:
 
 def load_source_metadata_table(path: Path) -> SourceMetadataTable:
     """Load and validate a Source Metadata Table, refusing it on any problem."""
-    path = Path(path)
+    path = record_files.plain(path)  # the name a record gives it
     header, numbered = read_connector(path, SOURCE_METADATA_TABLE)
     problems: list[str] = []
     for line_number, row in numbered:
@@ -191,10 +192,11 @@ def load_source_metadata_table(path: Path) -> SourceMetadataTable:
     if problems:
         raise_problems(SourceMetadataTableError, f"Source Metadata Table {path}", problems)
     rows = tuple(row for _, row in numbered)
+    digest, size = record_files.digest(path)
     return SourceMetadataTable(
         path=path,
-        sha256=sha256_file(path),
-        bytes=path.stat().st_size,
+        sha256=digest,
+        bytes=size,
         columns=header,
         rows=rows,
         _by_id={row["source_analysis_id"]: row for row in rows},

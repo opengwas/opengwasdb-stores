@@ -21,6 +21,10 @@ A Source Inventory is rows, not a metadata tier: the Source Collection is a
 string on the release, and this directory holds data files
 ([ADR 0024](../../docs/adr/0024-one-family-record-no-source-collection-tier.md)).
 
+A file here over 50 MB is stored gzipped, as `<name>.gz`. Records still name the plain file, and
+their checksums are of the unzipped text
+([ADR 0048](../../docs/adr/0048-a-record-table-over-50-mb-is-stored-zipped.md)).
+
 ## Columns
 
 | Column | Description |

@@ -197,6 +197,7 @@ from manifest_generation.source_inventory import (
 from ogstores import bundle as bundle_module
 from ogstores import engine
 from ogstores import increment as increment_module
+from ogstores import record_files
 from ogstores.increment import FIRST_USE_ROW_COLUMNS
 from ogstores.paths import require_valid_store_id
 
@@ -393,7 +394,7 @@ def stage_freeze(pipeline: Pipeline) -> dict:
 
 def stage_preflight(pipeline: Pipeline) -> dict:
     inventory_path = pipeline.inventory_path
-    if not inventory_path.is_file():
+    if not record_files.stored(inventory_path).is_file():
         raise InventoryError(
             f"frozen source inventory not found: {inventory_path}; run the freeze stage first"
         )
@@ -538,7 +539,7 @@ def published_sources(store_id: str, registry_root: Path) -> dict[str, tuple[str
     b = bundle_module.load(store_id, registry_root=registry_root)
     if b.status not in PUBLISHED_RELEASE_STATUSES:
         return {}
-    with b.analyses_path.open(newline="", encoding="utf-8") as handle:
+    with record_files.open_text(b.analyses_path) as handle:
         rows: dict[str, dict[str, str]] = {
             row["analysis_id"]: row for row in csv.DictReader(handle, delimiter="\t")
         }
@@ -796,7 +797,7 @@ def increment_declarations(pipeline: Pipeline, key: str) -> tuple[dict, ...]:
 def parent_analyses_columns(pipeline: Pipeline) -> tuple[str, ...]:
     """The header of the parent bundle's ``analyses.tsv``, which an Increment's must equal (ADR 0045 §2, #618)."""
     b = bundle_module.load(pipeline.store_id, registry_root=pipeline.registry_root)
-    with b.analyses_path.open(encoding="utf-8") as handle:
+    with record_files.open_text(b.analyses_path) as handle:
         return tuple(handle.readline().rstrip("\r\n").split("\t"))
 
 
@@ -1096,7 +1097,7 @@ def render_candidate(
     pipeline: Pipeline, manifest: list, index: dict, tables: CandidateTables, trait_ontology_run: object,
 ) -> tuple[CandidateBundle | IncrementCandidate, CandidateTables]:
     """The candidate bundle, or Increment Bundle, from the rendered tables; written into the Work Root."""
-    inventory_sha256 = sha256_file(pipeline.inventory_path)
+    inventory_sha256 = record_files.sha256(pipeline.inventory_path)
     created_at = pipeline.args.created_at or now_utc()
     generator_version = "sha256:" + sha256_text(Path(__file__).read_bytes())
     commands = list(dict.fromkeys(pipeline.commands))
@@ -1688,7 +1689,7 @@ def render_shared_increment(
         sources.append({
             "source_collection_id": base.source_collection_id,
             "inventory_snapshot_id": base.inventory_snapshot_id,
-            "inventory_tsv_sha256": sha256_file(source.inventory_path),
+            "inventory_tsv_sha256": record_files.sha256(source.inventory_path),
             "preflight_report": str(source.resolution_area.keep_evidence(source.preflight_report_path)),
             "resolver_receipt": str(source.resolution_area.keep_evidence(source.receipt_path)),
             "resolver_receipt_sha256": sha256_file(source.receipt_path),

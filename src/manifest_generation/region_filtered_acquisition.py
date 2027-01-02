@@ -87,6 +87,7 @@ from manifest_generation.region_filter import (
 from manifest_generation.release_config import ReleaseConfig, load_release_config
 from manifest_generation.source_metadata_table import SourceMetadataTable, load_source_metadata_table
 from manifest_generation.source_inventory import InventoryError, atomic_write, sha256_file
+from ogstores import record_files
 
 #: The columns this acquisition writes.
 COLUMNS: tuple[str, ...] = (
@@ -131,7 +132,7 @@ def sparse_regions_path(manifest_path: Path) -> Path:
 
 
 def _beside(manifest_path: Path, suffix: str) -> Path:
-    manifest_path = Path(manifest_path)
+    manifest_path = record_files.plain(manifest_path)
     return manifest_path.with_name(f"{manifest_path.name.removesuffix('.tsv')}.{suffix}")
 
 
@@ -186,7 +187,7 @@ def acquire_region_filtered(
     lineage names where they are kept.
     """
     builds = dict(source_genome_builds or {})
-    out_dir, manifest_path = Path(out_dir), Path(manifest_path)
+    out_dir, manifest_path = Path(out_dir), record_files.plain(manifest_path)
     ready = [entry for entry in originals.entries if entry.ready]
     if policy.association_coverage == "cis_and_signals":
         untargeted = [entry.source_analysis_id for entry in ready if entry.source_analysis_id not in targets]
@@ -202,7 +203,7 @@ def acquire_region_filtered(
     }
     summaries: dict[str, dict[str, str]] = {}
     regions: dict[str, list[dict[str, str]]] = {}
-    if manifest_path.is_file():
+    if record_files.stored(manifest_path).is_file():
         recorded = load_acquisition_manifest(manifest_path)
         resumed = {
             entry.source_analysis_id: dict(row)
@@ -368,16 +369,16 @@ def _write_evidence(
         text = "\t".join(columns) + "\n" + "".join(
             "\t".join(row[column] for column in columns) + "\n" for row in rows
         )
-        atomic_write(path, text)
+        record_files.write_text(path, text)
         _sync(path)
-        written[name] = {"path": recorded_path(path), "sha256": sha256_file(path)}
+        written[name] = {"path": recorded_path(path), "sha256": record_files.sha256(path)}
     return written
 
 
 def _read_tsv(path: Path) -> list[dict[str, str]]:
-    if not Path(path).is_file():
+    if not record_files.stored(path).is_file():
         return []
-    with Path(path).open(encoding="utf-8", newline="") as fh:
+    with record_files.open_text(path) as fh:
         return list(csv.DictReader(fh, delimiter="\t"))
 
 
@@ -422,11 +423,11 @@ def _evidence_problems(manifest_path: Path) -> list[str]:
         bound = evidence.get(name)
         if bound is None:
             problems.append(f"its run record {run} binds no {name}")
-        elif not path.is_file():
+        elif not record_files.stored(path).is_file():
             problems.append(f"{path.name}, which its run record binds, is missing")
-        elif sha256_file(path) != bound.get("sha256"):
+        elif (actual := record_files.sha256(path)) != bound.get("sha256"):
             problems.append(
-                f"{path.name} has sha256 {sha256_file(path)}, not the {bound.get('sha256')} its run "
+                f"{path.name} has sha256 {actual}, not the {bound.get('sha256')} its run "
                 f"record {run} binds"
             )
     return problems
@@ -489,7 +490,7 @@ def _write_durably(path: Path, rows: Sequence[Mapping[str, str]]) -> None:
 
 
 def _sync(path: Path) -> None:
-    with path.open("rb") as fh:
+    with record_files.stored(path).open("rb") as fh:
         os.fsync(fh.fileno())
     directory = os.open(path.parent, os.O_RDONLY)
     try:
@@ -588,14 +589,14 @@ def frozen_evidence(provenance_path: Path) -> dict[str, tuple[str, str]]:
 def _bound_text(recorded: str, sha256: str, provenance_path: Path) -> str:
     """The text of a file the frozen snapshot binds, refused unless it still has that sha256."""
     path = original_path(recorded)
-    if not path.is_file():
+    if not record_files.stored(path).is_file():
         raise RegionFilteredAcquisitionError(f"{path}, which {provenance_path} binds, is not on this host")
-    actual = sha256_file(path)
+    actual = record_files.sha256(path)
     if actual != sha256:
         raise RegionFilteredAcquisitionError(
             f"{path} has sha256 {actual}, but {provenance_path} binds {sha256}: it changed after the freeze"
         )
-    return path.read_text(encoding="utf-8")
+    return record_files.read_text(path)
 
 
 def region_lineage_problems(

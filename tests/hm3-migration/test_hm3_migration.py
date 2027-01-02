@@ -69,6 +69,8 @@ EXPECTED_RAGGED = (
     "OGS-00034",
     "OGS-00035",
     "OGS-00036",
+    "OGS-00037",
+    "OGS-00038",
 )
 
 # Dense-component Release Bundles that explicitly declare no subset. They were
@@ -439,7 +441,7 @@ class TestRegistryMigration(unittest.TestCase):
         # 14/16 and 2 until #602: ten priority Stores now defer hm3 to #601.
         self.assertIn("14/16 Dense-component bundles declare hm3; 2 explicitly opted out", rendered)
         record_check()
-        self.assertIn("11/11 Ragged-only bundles declare none", rendered)
+        self.assertIn("13/13 Ragged-only bundles declare none", rendered)
         record_check()
         self.assertIn("every registered Release Bundle", rendered)
 

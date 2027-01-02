@@ -32,6 +32,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from manifest_generation import REPO_ROOT
+from ogstores import record_files
 
 #: Where the review's evidence and tables are kept, beside OGS-00009's generator inputs.
 HERE = REPO_ROOT / "resources" / "generators" / "ukb-b" / "effect-scale-review"
@@ -80,7 +81,7 @@ class TableError(ValueError):
 
 
 def read(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8") as handle:
+    with record_files.open_text(path) as handle:
         return [{k: (v or "") for k, v in row.items()} for row in csv.DictReader(handle, delimiter="\t",
                                                                                    quoting=csv.QUOTE_NONE)]
 
@@ -254,8 +255,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     needed = {t["showcase_field"] for t in traits if t["showcase_field"]}
     fields = (showcase_fields(args.showcase, needed) if args.showcase
               else {row["field_id"]: row for row in read(args.inputs / FIELDS)})
-    added = {row["analysis_id"] for table in sorted(args.registered.parent.glob("increments/*/analyses.tsv"))
-             for row in read(table)} - {t["analysis_id"] for t in traits}
+    added = {row["analysis_id"] for folder in sorted(args.registered.parent.glob("increments/*/"))
+             if record_files.stored(folder / "analyses.tsv").is_file() for row in read(folder / "analyses.tsv")} - {t["analysis_id"] for t in traits}
     registered = [row["analysis_id"] for row in read(args.registered) if row["analysis_id"] not in added]
     built = tables(traits, fields, phesant_rules(args.inputs / PHESANT), registered)
     columns = {"rescale-ogs-00009.tsv": TABLE_COLUMNS, "unchanged-ogs-00009.tsv": UNCHANGED_COLUMNS,

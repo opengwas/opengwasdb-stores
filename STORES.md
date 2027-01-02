@@ -33,6 +33,8 @@ Generated master list of Store Releases in this registry.
 | `OGS-00034` | brainmeta-cis-eqtl | false | ragged | observed_only | validated | 0.4.0 | 16,743 | 0 | 11,056,345 | 268,908,033 | - | passed |
 | `OGS-00035` | broadaway-liver-eqtl | false | ragged | observed_only | validated | 0.4.0 | 19,021 | 0 | 7,464,548 | 96,324,965 | - | passed |
 | `OGS-00036` | 2022-qin-gut-microbiome | false | ragged | observed_only | validated | 0.4.0 | 469 | 0 | 7,962,746 | 80,388,299 | - | passed_with_warnings |
+| `OGS-00037` | interval-blood-cis-sqtl | false | ragged | observed_only | validated | 0.4.0 | 111,890 | 0 | 6,295,702 | 343,838,746 | - | passed_with_warnings |
+| `OGS-00038` | interval-blood-cis-eqtl | false | ragged | observed_only | validated | 0.4.0 | 19,166 | 0 | 7,871,865 | 118,310,970 | - | passed |
 
 ## Derived membership summaries
 
@@ -67,6 +69,8 @@ Every value below is derived from the Release Bundle's `analyses.tsv`; `NA` mean
 | `OGS-00034` | Qi | 35982161 | brain_cortex | NA | EUR | 2443 | https://yanglab.westlake.edu.cn/data/brainmeta |
 | `OGS-00035` | Broadaway | 39173627 | liver | NA | EUR | 145-1183 | https://zenodo.org/records/20433104 |
 | `OGS-00036` | Qin Y | 35115689 | stool | gut microbiome | EUR | 5959 | https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90032001-GCST90033000/ |
+| `OGS-00037` | Tokolyi | 40038547 | whole_blood | NA | EUR | 4732 | https://zenodo.org/records/10354433 |
+| `OGS-00038` | Tokolyi | 40038547 | whole_blood | NA | EUR | 4732 | https://zenodo.org/records/10354433 |
 
 ## Tolerated gaps
 

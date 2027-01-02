@@ -4177,6 +4177,53 @@ class CandidateWorkflowTests(unittest.TestCase):
         self.assertIn("store_id", missing.stderr + missing.stdout)
 
 
+class GenerateWorkflowEmitTests(unittest.TestCase):
+    @unittest.skipUnless(
+        SNAKEMAKE, "snakemake is not on PATH; run under `pixi run --environment dev`"
+    )
+    def test_a_second_emit_finds_the_bundle_the_first_one_wrote(self) -> None:
+        """Snakemake deletes a rule's declared output first, so no file of the bundle may be one (ADR 0048)."""
+        with tempfile.TemporaryDirectory(prefix="generate-smk-") as scratch:
+            root = Path(scratch)
+            registry = root / "my stores"  # a space, as a path may have
+            bundle_dir, work = registry / STORE_ID, root / "work" / STORE_ID
+            bundle_dir.mkdir(parents=True)
+            for name in ("release.yaml", "build.yaml", "analyses.tsv.gz"):
+                (bundle_dir / name).write_text("kept\n", encoding="utf-8")
+            rendered = work / "bundle" / "analyses.tsv"
+            rendered.parent.mkdir(parents=True)
+            rendered.write_text("analysis_id\n", encoding="utf-8")
+            # A stand-in for the command line: it records what the emit stage finds in the registry.
+            (root / "bin").mkdir()
+            stub = root / "bin" / "python3"
+            stub.write_text(f"#!/bin/sh\nls '{bundle_dir}' >> {root}/found\n", encoding="utf-8")
+            stub.chmod(0o755)
+            command = [
+                str(SNAKEMAKE), "--snakefile", str(REPO_ROOT / "workflow/generate.smk"), "--cores", "1",
+                "--allowed-rules", "emit", "all", "--forcerun", "emit", "--config", f"store_id={STORE_ID}", "config=c",
+                f"snapshot_id={SNAPSHOT_ID}", f"work_root={root / 'work'}", f"registry_root={registry}",
+            ]
+            for _ in range(2):
+                run = subprocess.run(
+                    command, cwd=root, capture_output=True, text=True, check=False,
+                    env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}"})
+                self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+            self.assertEqual(
+                (root / "found").read_text(encoding="utf-8").split(), ["analyses.tsv.gz", "build.yaml", "release.yaml"] * 2)
+            # Unforced, nothing is emitted again; and a bundle that has gone is an error, never "up to date".
+            forced = command.index("--forcerun")
+            del command[forced:forced + 2]
+            for gone in (False, True):
+                if gone:
+                    shutil.rmtree(bundle_dir)
+                run = subprocess.run(
+                    command, cwd=root, capture_output=True, text=True, check=False,
+                    env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}"})
+                self.assertEqual(run.returncode != 0, gone, run.stderr + run.stdout)
+                self.assertEqual(len((root / "found").read_text(encoding="utf-8").split()), 6)
+            self.assertIn("run again with --forcerun emit", run.stderr + run.stdout)
+
+
 class ReferenceCompletionTests(unittest.TestCase):
     """A release config's completion recipe reaches the emitted bundle (#340, ADR 0037).
 

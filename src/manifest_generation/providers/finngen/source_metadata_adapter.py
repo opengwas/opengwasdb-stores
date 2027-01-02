@@ -77,6 +77,7 @@ from manifest_generation.source_metadata_table import (
     SOURCE_METADATA_TABLE,
     load_source_metadata_table,
 )
+from ogstores import record_files
 
 #: The provider-manifest columns the adapter reads; any other column is ignored.
 ADAPTER_INPUT_COLUMNS: tuple[str, ...] = (
@@ -154,7 +155,7 @@ def convert_manifest(
     try:
         load_source_metadata_table(out)
     except InventoryError:
-        out.unlink()
+        record_files.stored(out).unlink()
         raise
 
 

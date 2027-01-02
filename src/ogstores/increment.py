@@ -37,7 +37,7 @@ from typing import Any
 import yaml
 
 from ogstores import bundle as bundle_module
-from ogstores import licences, manifest, resources
+from ogstores import licences, manifest, record_files, resources
 from ogstores.bundle import Bundle
 
 INCREMENTS_DIRNAME: str = "increments"
@@ -370,7 +370,7 @@ class Increment:
 
     @property
     def analyses_path(self) -> Path:
-        return self.root / ANALYSES_FILE
+        return record_files.stored(self.root / ANALYSES_FILE)
 
     @property
     def adds_rows(self) -> bool:
@@ -587,7 +587,8 @@ def content_sha256(directory: Path | str) -> str:
             raise IncrementError(f"{root}: {relative} is a symbolic link; an increment holds only regular files")
         if not path.is_file() or relative == INCREMENT_FILE:
             continue
-        lines.append(f"{resources.sha256_file(path)}  {relative}")
+        # Named and hashed as plain text, so zipping a table changes no acceptance.
+        lines.append(f"{record_files.sha256(path)}  {record_files.plain(relative).as_posix()}")
     try:
         document = _read_declaration(root / INCREMENT_FILE)
     except IncrementError as exc:
@@ -617,7 +618,7 @@ def _lines(path: Path) -> list[str]:
     Only a newline ends a record: a line separator such as U+2028 inside a
     field stays in its row, where `str.splitlines` would cut it in two.
     """
-    text = path.read_text(encoding="utf-8")
+    text = record_files.read_text(path)
     if text and not text.endswith("\n"):
         raise IncrementError(f"{path} does not end in a newline")
     return text.split("\n")[:-1]
@@ -1090,7 +1091,7 @@ def _failed_quality_checks(inc: Increment) -> dict[str, list[str]]:
     Empty when the increment carries no such sidecar, or one whose columns the
     sidecar check refuses on its own.
     """
-    path = inc.root / bundle_module.QUALITY_CHECKS_SIDECAR
+    path = record_files.stored(inc.root / bundle_module.QUALITY_CHECKS_SIDECAR)
     if not path.is_file() or path.is_symlink():
         return {}
     try:
@@ -1139,11 +1140,11 @@ def _check_superseded_copies(b: Bundle, inc: Increment) -> list[str]:
         return [f"{where}: the rows it supersedes cannot be read: {exc}"]
     root = inc.root / SUPERSEDED_DIRNAME
     present = {
-        p.relative_to(inc.root).as_posix() for p in root.rglob("*") if p.is_file() or p.is_symlink()
+        record_files.plain(p.relative_to(inc.root)).as_posix() for p in root.rglob("*") if p.is_file() or p.is_symlink()
     } if root.is_dir() else set()
     errors = [f"{where}: {r} is not a row the bundle holds for what it supersedes" for r in sorted(present - set(expected))]
     for relative, text in expected.items():
-        path = inc.root / relative
+        path = record_files.stored(inc.root / relative)
         if relative not in present:
             errors.append(
                 f"{where}: keeps no {relative}: the bundle's rows a replacement or re-admission takes the place "
@@ -1153,7 +1154,7 @@ def _check_superseded_copies(b: Bundle, inc: Increment) -> list[str]:
         if path.is_symlink():
             errors.append(f"{where}: {relative} is a symbolic link")
             continue
-        actual = path.read_text(encoding="utf-8")
+        actual = record_files.read_text(path)
         if actual == text:
             continue
         lines = text.split("\n")
@@ -1404,12 +1405,13 @@ def _check_sidecars(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
     sidecars = inc.root / SIDECARS_DIRNAME
     if sidecars.exists():
         for path in sorted(sidecars.iterdir()):
-            relative = f"{SIDECARS_DIRNAME}/{path.name}"
-            if path.suffix != ".tsv" or path.name in INCREMENT_LOCAL_SIDECARS:
+            name = record_files.plain(path).name
+            relative = f"{SIDECARS_DIRNAME}/{name}"
+            if not name.endswith(".tsv") or name in INCREMENT_LOCAL_SIDECARS:
                 continue
-            bundle_path = b.root / relative
-            if path.name in CREATED_BY_FOLD:
-                errors += (_check_source_repairs if path.name == SOURCE_REPAIRS_NAME else _check_source_lifts)(
+            bundle_path = record_files.stored(b.root / relative)
+            if name in CREATED_BY_FOLD:
+                errors += (_check_source_repairs if name == SOURCE_REPAIRS_NAME else _check_source_lifts)(
                     where, inc, path)
                 if not bundle_path.is_file():
                     continue  # the fold creates it
@@ -1424,9 +1426,9 @@ def _check_sidecars(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
                 continue
             if header != bundle_header:
                 errors.append(f"{where}: {relative}'s header is not the bundle's, so it cannot fold")
-    if (b.root / ANCESTRY_SIDECAR).is_file() and ids:
+    if record_files.stored(b.root / ANCESTRY_SIDECAR).is_file() and ids:
         # Ruling 6: each added or refused Analysis carries its ancestry evidence.
-        path = inc.root / ANCESTRY_SIDECAR
+        path = record_files.stored(inc.root / ANCESTRY_SIDECAR)
         present: set[str] = set()
         if path.is_file():
             try:
@@ -1521,7 +1523,7 @@ def _check_sources(b: Bundle, inc: Increment, ids: list[str]) -> list[str]:
     """
     where = f"increment {directory_name(inc.number)}"
     snapshot = inc.document.get("source_snapshot")
-    sidecar = inc.root / SIDECARS_DIRNAME / SOURCE_COLLECTIONS_SIDECAR
+    sidecar = record_files.stored(inc.root / SIDECARS_DIRNAME / SOURCE_COLLECTIONS_SIDECAR)
     sources = snapshot.get("sources") if isinstance(snapshot, Mapping) else None
     shared = bundle_module.shared_hybrid_ancestry(b)
     excepted = SEVERAL_SOURCE_STORES.get(b.store_id)
@@ -1609,9 +1611,9 @@ INVENTORY_DIRS: tuple[Path, ...] = (Path(__file__).resolve().parents[2] / "resou
 def inventory_collection(snapshot_id: str, inventory_dirs: Sequence[Path] = INVENTORY_DIRS) -> str:
     """The Source Collection a frozen Source Inventory records (``source_collection_id`` in its meta.yaml)."""
     for directory in inventory_dirs:
-        meta = Path(directory) / f"{snapshot_id}.meta.yaml"
+        meta = record_files.stored(Path(directory) / f"{snapshot_id}.meta.yaml")
         if meta.is_file():
-            document = yaml.safe_load(meta.read_text(encoding="utf-8")) or {}
+            document = yaml.safe_load(record_files.read_text(meta)) or {}
             collection = document.get("source_collection_id") if isinstance(document, Mapping) else None
             if _nonblank(collection):
                 return str(collection)
@@ -1734,12 +1736,12 @@ def _check_tied_sidecars(b: Bundle, inc: Increment, ids: list[str], refused: lis
     """
     where = f"increment {directory_name(inc.number)}"
     errors: list[str] = []
-    if ids and (b.root / bundle_module.QUALITY_CHECKS_SIDECAR).is_file() and not (
-        inc.root / bundle_module.QUALITY_CHECKS_SIDECAR
+    if ids and record_files.stored(b.root / bundle_module.QUALITY_CHECKS_SIDECAR).is_file() and not (
+        record_files.stored(inc.root / bundle_module.QUALITY_CHECKS_SIDECAR)
     ).is_file():
         errors.append(f"{where}: the bundle carries {bundle_module.QUALITY_CHECKS_SIDECAR}, so its rows need one too")
-    if refused and (b.root / bundle_module.EXCLUSIONS_SIDECAR).is_file() and not (
-        inc.root / bundle_module.EXCLUSIONS_SIDECAR
+    if refused and record_files.stored(b.root / bundle_module.EXCLUSIONS_SIDECAR).is_file() and not (
+        record_files.stored(inc.root / bundle_module.EXCLUSIONS_SIDECAR)
     ).is_file():
         errors.append(
             f"{where}: the bundle carries {bundle_module.EXCLUSIONS_SIDECAR}, so its refused rows "
@@ -2519,22 +2521,22 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
     drop_rows = {str(d.get("analysis_id")): d for d in inc.drops}
     sidecar_names = set(_sidecar_paths(inc.root))
     for relative in (bundle_module.QUALITY_CHECKS_SIDECAR, bundle_module.EXCLUSIONS_SIDECAR):
-        if drop_rows and (b.root / relative).is_file():
+        if drop_rows and record_files.stored(b.root / relative).is_file():
             sidecar_names.add(Path(relative).name)
     if replaced:
-        for path in _sidecar_paths(b.root).values():
-            if path.name in sidecar_names or path.name in CREATED_BY_FOLD:
+        for name, path in _sidecar_paths(b.root).items():
+            if name in sidecar_names or name in CREATED_BY_FOLD:
                 continue
             held = sorted(replaced & set(_sidecar_ids(path)))
             if held:
                 raise IncrementError(
                     f"increment {directory_name(number)} replaces {held} but carries no "
-                    f"{SIDECARS_DIRNAME}/{path.name}: a replacement takes its own sidecar rows"
+                    f"{SIDECARS_DIRNAME}/{name}: a replacement takes its own sidecar rows"
                 )
     if readmitted:
-        for path in _sidecar_paths(b.root).values():
-            if path.name not in sidecar_names and readmitted & set(_sidecar_ids(path)):
-                sidecar_names.add(path.name)
+        for name, path in _sidecar_paths(b.root).items():
+            if name not in sidecar_names and readmitted & set(_sidecar_ids(path)):
+                sidecar_names.add(name)
     for created in CREATED_BY_FOLD:
         recorded = _sidecar_paths(b.root).get(created)
         if replaced and recorded is not None and replaced & set(_sidecar_ids(recorded)):
@@ -2543,7 +2545,7 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
     analyses_lines = _lines(b.analyses_path)
     for name in sorted(sidecar_names):
         relative = f"{SIDECARS_DIRNAME}/{name}"
-        path = b.root / relative
+        path, own = record_files.stored(b.root / relative), record_files.stored(inc.root / relative)
         if name in CREATED_BY_FOLD and not path.is_file():
             side = ["\t".join(CREATED_BY_FOLD[name])]  # its first use: the fold creates it
         elif not path.is_file():
@@ -2562,7 +2564,7 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
         if replaced and "analysis_id" in side_header and name not in CREATED_BY_FOLD:
             id_col = side_header.index("analysis_id")
             held = replaced & {line.split("\t")[id_col] for line in side[1:]}
-            carried = set(_sidecar_ids(inc.root / relative)) if (inc.root / relative).is_file() else set()
+            carried = set(_sidecar_ids(own)) if own.is_file() else set()
             if held - carried:
                 raise IncrementError(
                     f"increment {directory_name(number)}'s {relative} has no row for replaced "
@@ -2571,8 +2573,8 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
         if gone and "analysis_id" in side_header:
             id_col = side_header.index("analysis_id")
             side = [side[0], *(line for line in side[1:] if line.split("\t")[id_col] not in gone)]
-        if (inc.root / relative).is_file():
-            extra = _lines(inc.root / relative)
+        if own.is_file():
+            extra = _lines(own)
             if extra[0].split("\t") != side_header:
                 raise IncrementError(f"increment {directory_name(number)}'s {relative} header is not the bundle's")
             side.extend(extra[1:])
@@ -2593,11 +2595,15 @@ def _fold(b: Bundle, inc: Increment, replaced: frozenset[str],
 
 
 def _sidecar_paths(root: Path) -> dict[str, Path]:
-    """The sidecars under `root` a fold carries, by name: every `sidecars/*.tsv` but the increment-local ones."""
+    """The sidecars under `root` a fold carries, by name: every `sidecars/*.tsv`, plain or zipped, but the increment-local ones."""
     directory = root / SIDECARS_DIRNAME
     if not directory.is_dir():
         return {}
-    return {p.name: p for p in sorted(directory.glob("*.tsv")) if p.name not in INCREMENT_LOCAL_SIDECARS}
+    found = {record_files.plain(p).name for p in directory.iterdir()}
+    return {
+        name: record_files.stored(directory / name) for name in sorted(found)
+        if name.endswith(".tsv") and name not in INCREMENT_LOCAL_SIDECARS
+    }
 
 
 def _sidecar_ids(path: Path) -> list[str]:

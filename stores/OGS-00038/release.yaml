@@ -1,0 +1,85 @@
+store_id: OGS-00038
+label: interval-blood-cis-eqtl
+association_coverage: cis
+access_posture: public
+status: validated
+accepted_at: '2027-01-02T00:36:23Z'
+derived_from: null
+created_at: '2027-01-01T23:40:34Z'
+source_snapshot_id: interval-blood-cis-eqtl-2027-01-01
+source_snapshot:
+  inventory_snapshot_id: interval-blood-cis-eqtl-2027-01-01
+  inventory_tsv_sha256: fe088888cba60606e7c9d5b70fba8df76b8cc4dac721a6d0e3967bcf1b925de5
+  preflight_report: /data/opengwasdb/work/interval-blood-cis-eqtl/OGS-00038/preflight/interval-blood-cis-eqtl-2027-01-01.json
+  resolver_receipt: /data/opengwasdb/work/resolution/interval-blood-cis-eqtl/evidence/6b3d5869c1cacfbda2a7094f74a72a51bf2f440aaf465ef7c7e48030bcfc01d0.json
+  resolver_receipt_sha256: 6b3d5869c1cacfbda2a7094f74a72a51bf2f440aaf465ef7c7e48030bcfc01d0
+  resolver_opengwasdb_version: 0.59.2
+  besd_prefix: /data/opengwasdb/raw/interval-rnaseq/cis-eqtl
+  source_genome_build: hg38
+generator:
+  version: sha256:b3ae259ae5c7bcd876ebaf2f2d202d6677ecfe3f80655182230ef56d36f3e439
+  commands:
+  - python3 -m manifest_generation.generate_candidate OGS-00038 --config resources/generators/interval-blood-cis-eqtl/release-full.yaml
+    --cores 24
+  - opengwasdb resolve-analyses /data/opengwasdb/work/interval-blood-cis-eqtl/OGS-00038/resolver/analyses.tsv
+    /data/opengwasdb/work/resolution/interval-blood-cis-eqtl/checkpoint/3b2dc9c3eb9b73dd5d9ed2c0c2cd8c76aa93737bd009d4eeb5fc83b6ed3f4340
+    --ancestry-reference /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz --ancestry-groups
+    /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv --reference-build GRCh38 --chain-file
+    /data/opengwasdb/reference/liftover/hg19ToHg38.over.chain.gz --default-source-reader-capability opengwasdb.besd
+    --maf-floor 0.01 --tau 0.5 --delta 0.2 --n-min 5000 --residual-max 0.06 --n-workers 24 --resume
+description: 'The full cis-eQTL results of the INTERVAL study in whole blood (Tokolyi et al. 2025): 19,166
+  genes in 4,732 English blood donors, with the published effects and standard errors and ancestry measured
+  from the study''s own allele frequencies. A Ragged Observed-Only candidate.
+
+  '
+notes: 'Every gene of Tokolyi et al., Nature Genetics 2025 (PMID 40038547, DOI 10.1038/s41588-025-02096-3),
+  one Analysis each, with every variant tested within 1 Mb of the gene''s start. The data are published
+  under CC BY 4.0 (https://zenodo.org/records/10354433). Genotypes were imputed on GRCh37 and lifted to
+  GRCh38 by the study; nothing is lifted here.
+
+  Everything is from the study''s own tables, written as one BESD file set by manifest_generation.providers.besd.interval_values:
+  118,387,323 of the 118,389,538 published rows. 1 row has no SE and 2,214 are of an insertion and a deletion
+  of the same bases at one place, which the indel table cannot tell apart; they are left out. gpmap''s
+  copy of these results is not used: SMR had worked its standard errors out again from the P values (up
+  to 3.7% too large) and lost the associations of variants at round positions.
+
+  The effect scale is SD units of expression, declared and not estimated. The paper''s Methods apply a
+  rank-based inverse normal transformation to each gene''s log2-FPKM before testing. The SEs fit: in no
+  gene sampled do they imply an expression SD above 1 after the covariates, which include 35 PEER factors
+  and 19 blood cell traits. The effects are of genotype on expression given those cell traits.
+
+  sample_size is the study''s 4,732 for every Analysis. The allele frequency is the study''s own, one
+  for each variant, so a variant has the same frequency in every Analysis. It is stored with each association,
+  oriented to the effect allele, and checked once against the UK Biobank "United Kingdom" frequencies.
+
+  The study''s effect allele is usually GRCh38''s reference allele, but not always: the genotypes were
+  imputed on GRCh37, and in a repeat both alleles of an indel fit the sequence. So manifest_generation.providers.besd.indel_directions
+  checked the direction of all 661,528. Known variants at the study''s frequency settled 648,689, and
+  turned 347 of them round; the study''s own rsid in dbSNP settled 6,952 more and turned 11; 5,162 that
+  nothing speaks to are as the study has them. 725 are left out because the evidence conflicts. The build
+  drops those, and any variant that GRCh38 does not bear out, so the Store will have slightly fewer associations
+  than the file set. The indel-reference table (opengwasdb ADR 0129) has the sha256 d7677bdf286d99a214cfb7b3fb8259b68cc70d18cb58606fa995e218a337e6e5;
+  the Store''s provenance records the one its build read, and the two must agree before the Store is accepted.
+
+  Ancestry is one measurement, not 19,166, because every gene shares one .esi. The build writes the Top-Hit
+  Index itself; `top_hits: false` only schedules no second one. No Clumps are declared: they can be added
+  to the published Store later.
+
+
+  19166 included, 0 excluded of 19166 frozen inventory rows.
+
+
+  2027-01-02: accepted by the owner, built with opengwasdb 0.59.2 and validated. The Store holds 118,310,970 of the 118,387,323
+  associations in its input; resources/generators/interval-blood-cis-eqtl/README.md accounts for the rest and says
+  how every value was checked against the study''s tables.
+
+
+  Evidence: frozen Source Inventory interval-blood-cis-eqtl-2027-01-01 (sha256 fe088888cba60606e7c9d5b70fba8df76b8cc4dac721a6d0e3967bcf1b925de5);
+  preflight report /data/opengwasdb/work/interval-blood-cis-eqtl/OGS-00038/preflight/interval-blood-cis-eqtl-2027-01-01.json;
+  resolution receipt /data/opengwasdb/work/resolution/interval-blood-cis-eqtl/evidence/6b3d5869c1cacfbda2a7094f74a72a51bf2f440aaf465ef7c7e48030bcfc01d0.json
+  (sha256 6b3d5869c1cacfbda2a7094f74a72a51bf2f440aaf465ef7c7e48030bcfc01d0).
+
+
+  Policy: full-reference AF ancestry assignment and source-AF-only quantitative phenotype-SD estimation
+  (issue #152); case-control rows use log_or/binary_trait; non-target/unassigned ancestry, orientation
+  failures, unusable source AF and ordinary resolution failures are controlled exclusions (sidecars/exclusions.tsv).'

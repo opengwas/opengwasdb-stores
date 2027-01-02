@@ -59,7 +59,7 @@ from typing import Any
 import yaml
 
 from ogstores import bundle as bundle_module
-from ogstores import paths, run
+from ogstores import paths, record_files, run
 from ogstores.plan import (
     INDEXED_SUBSET_COMMAND,
     OBSERVED_VIEW_CHECK_COMMAND,
@@ -454,7 +454,7 @@ def _stage_file(
     expected: str,
     refusal: Callable[[], Exception],
 ) -> Path:
-    """Copy `source` to `destination` byte for byte, or raise what `refusal` builds (#292, #459).
+    """Copy `source`'s text, unzipped, to `destination` byte for byte, or raise what `refusal` builds (#292, #459).
 
     The one staging operation behind a carried Column Map and a bundle's
     recorded regions: the bytes are written to a partial file beside the
@@ -465,8 +465,8 @@ def _stage_file(
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(f".{destination.name}.partial")
-    temporary.write_bytes(source.read_bytes())
-    if sha256_file(temporary) != expected or sha256_file(source) != expected:
+    temporary.write_bytes(record_files.read_bytes(source))
+    if sha256_file(temporary) != expected or record_files.sha256(source) != expected:
         temporary.unlink()
         raise refusal()
     temporary.replace(destination)
@@ -513,7 +513,7 @@ def stage_regions_table(loaded: bundle_module.Bundle, destination: Path | str) -
     return _stage_file(
         source,
         destination,
-        expected=sha256_file(source),
+        expected=record_files.sha256(source),
         refusal=lambda: ReferenceResourceError(
             f"Release {loaded.store_id}: {source} changed while it was staged to {destination}"
         ),
@@ -601,7 +601,7 @@ def staged_regions_is_current(loaded: bundle_module.Bundle, staged: Path | str) 
     if source is None or not staged_p.is_file() or staged_p.is_symlink():
         return False
     try:
-        return staged_p.read_bytes() == source.read_bytes()
+        return staged_p.read_bytes() == record_files.read_bytes(source)
     except OSError:
         return False
 

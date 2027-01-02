@@ -61,6 +61,7 @@ from typing import Any
 import yaml
 
 from ogstores import bundle as bundle_module
+from ogstores import record_files
 from ogstores.bundle import EXCLUSIONS_SIDECAR, Bundle
 from ogstores.release_identity import STORE_DIGEST_ALGORITHM
 from ogstores.store_info import Runner, store_info
@@ -796,7 +797,7 @@ def bundle_agreement(b: Bundle, candidate: Mapping[str, Any], *,
     # The contract (`bundle.check`) holds the sidecars to analyses.tsv row by row, so with the
     # active rows equal to the physical map they describe the physical release too.
     found += [f"bundle-check: {e}" for e in bundle_module.check(b)]
-    path = b.root / EXCLUSIONS_SIDECAR
+    path = record_files.stored(b.root / EXCLUSIONS_SIDECAR)
     if path.is_file():
         try:
             sheader, sbody = bundle_module.read_sidecar_rows(path)
@@ -2569,6 +2570,15 @@ def carried_exclusions(record: Mapping[str, Any] | None) -> tuple[UnrecordedExcl
     return _unrecorded(value or [], f"validation.yaml correction.{_UNRECORDED_KEY}")
 
 
+def require_plain_rows(b: Bundle) -> None:
+    """Refuse an effect-scale correction of a bundle whose `analyses.tsv` is zipped (ADR 0048).
+
+    The marker hashes and replaces the file's own bytes; no Store that large has needed one yet.
+    """
+    if b.analyses_path.name.endswith(record_files.ZIPPED_SUFFIX):
+        raise CorrectionReviewRefused(f"{b.analyses_path} is zipped: an effect-scale correction rewrites a plain table only")
+
+
 def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[bytes, bytes]:
     """The bundle's `analyses.tsv` bytes as they are, and with each rescaled Analysis's scale columns corrected.
 
@@ -2580,6 +2590,7 @@ def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[bytes, bytes
     bundle does not describe the parent, and refuses. Every other byte is kept, each line's own
     ending (LF or CRLF) included: the marker binds these bytes and replay hashes the file's.
     """
+    require_plain_rows(b)
     data = b.analyses_path.read_bytes()
     records = data.decode("utf-8").split("\n")
     endings = ["\r" if record.endswith("\r") else "" for record in records]

@@ -47,6 +47,7 @@ from manifest_generation.acquisition_manifest import (
 from manifest_generation.connector_tsv import FreezeError, write_connector
 from manifest_generation.providers.eqtlgen.acquire import member_identity
 from manifest_generation.source_inventory import atomic_write, duplicate_values, sha256_file
+from ogstores import record_files
 
 READY_STATUS = "ok"
 SPARSE_3 = 3
@@ -179,9 +180,19 @@ def join(parts: Sequence[ChromosomeBesd], out_prefix: Path) -> None:
 
 def acquire(source_prefixes: Sequence[Path], out_prefix: Path, out: Path, *, source_url: str) -> Path:
     """Join ``source_prefixes`` at ``out_prefix`` and write the manifest at ``out``."""
-    out_prefix, out = Path(out_prefix), Path(out)
+    out_prefix, out = Path(out_prefix), record_files.plain(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        # Held from the guard to the cleanup, so that a second run, even at another prefix, writes nothing.
+        with record_files.exclusive(out, purpose="acquiring", wait=False):
+            return _acquire(source_prefixes, out_prefix, out, source_url)
+    except BlockingIOError:
+        raise AcquisitionError(f"another run is acquiring {out}") from None
+
+
+def _acquire(source_prefixes: Sequence[Path], out_prefix: Path, out: Path, source_url: str) -> Path:
     outputs = [Path(f"{out_prefix}{suffix}") for suffix in BESD_MEMBERS] + [out, pass_lineage_path(out)]
-    held = [path for path in outputs if path.exists()]
+    held = [path for path in outputs if record_files.stored(path).exists()]
     if held:
         raise AcquisitionError(f"{held[0]} exists: a recorded acquisition is not rewritten")
     parts = [ChromosomeBesd.open(Path(prefix)) for prefix in source_prefixes]
@@ -192,6 +203,7 @@ def acquire(source_prefixes: Sequence[Path], out_prefix: Path, out: Path, *, sou
     except BaseException:
         for path in outputs:  # none existed, so each is this run's
             path.unlink(missing_ok=True)
+        record_files.zipped(out).unlink(missing_ok=True)
         raise
     return out
 
@@ -224,7 +236,7 @@ def _write_pass_lineage(
     n_rows = sum(len(part.kept_probes) for part in parts)
     document = {
         "acquisition_manifest": str(out),
-        "sha256": sha256_file(out),
+        "sha256": record_files.sha256(out),
         "rows": n_rows,
         "readiness_counts": {READY_STATUS: n_rows},
         "written_by": tool,
