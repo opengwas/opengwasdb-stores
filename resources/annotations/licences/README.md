@@ -93,8 +93,8 @@ copy are indels.
   483502 with gaps). Later reads added the studies an Increment or a new Store
   takes: on 1 January 2027, OGS-00032's 230 East Asian studies, all `CC0-1.0`,
   and the 339 other ready studies of its inventory, 286 `CC0-1.0` and 53
-  `EMBL-EBI-Terms-of-Use` (`ogs00032-splice-20270101/`); and the 469 studies of
-  Qin et al. 2022 in OGS-00036, all `CC0-1.0` (answers in `evidence-2027-01-01/`).
+  `EMBL-EBI-Terms-of-Use`; and the 469 studies of
+  Qin et al. 2022 in OGS-00036, all `CC0-1.0` (answers to all of these in `evidence-2027-01-01/`).
 - **`opengwas-ieu-ab.tsv`**: the 393 legacy studies on the splice list that are
   not out (`/data/opengwasdb/work/legacy-migration/splice-list.tsv`), each on
   the owner's permission.

@@ -379,7 +379,7 @@ class RefreshTest(unittest.TestCase):
 
     def test_the_committed_evidence_reproduces_the_committed_table(self) -> None:
         """A refresh over the answers of 28 December, of 30 December for the 356 studies OGS-00009
-        was to take, and of 1 January for OGS-00036's 469, changes nothing (the evidence is outside git).
+        was to take, and of 1 January for OGS-00032's 569 and OGS-00036's 469, changes nothing (the evidence is outside git).
 
         The 27 December answers were read before a record was checked to be its study's own,
         so they were read again: a refresh trusts no answer it cannot check.
