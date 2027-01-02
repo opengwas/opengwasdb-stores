@@ -14,7 +14,7 @@ from manifest_generation import shared_variants
 from manifest_generation.acquisition_manifest import Lineage, lifted_lineage
 from manifest_generation.candidate_workflow import analysis_panel_fill
 from manifest_generation.providers.besd.indel_references import NoIndelSettled, Resources
-from manifest_generation.shared_variants import Shared, SharedVariantError, apply_all, apply_file, negated, orient
+from manifest_generation.shared_variants import Shared, SharedVariantError, apply_all, apply_file, orient, turned
 from manifest_generation.source_inventory import sha256_file
 from ogstores.bundle import lift_errors
 
@@ -147,10 +147,23 @@ class SharedVariantsTest(unittest.TestCase):
 
     def test_a_later_file_with_its_own_frequency_is_refused(self) -> None:
         self.prepared()
-        source = self.study("GCST2", ["1"] * 5)
-        packed(source, gzip.decompress(source.read_bytes()).decode().replace("variant_id", "effect_allele_frequency"))
-        self.assertEqual(apply_all([source], self.shared, self.tmp / "out"), 1)
-        self.assertEqual(list((self.tmp / "out").iterdir()), [])
+        for column in ("effect_allele_frequency", "\ufeffeffect_allele_frequency", "all_meta_AF", "n"):
+            with self.subTest(column):
+                source = self.study("GCST2", ["1"] * 5)
+                packed(source, gzip.decompress(source.read_bytes()).decode().replace("variant_id", column))
+                self.assertEqual(apply_all([source], self.shared, self.tmp / "out"), 1)
+                self.assertEqual(list((self.tmp / "out").iterdir()), [])
+
+    def test_a_variant_the_source_lists_twice_is_kept_and_a_list_with_nothing_left_refused(self) -> None:
+        row = {"chromosome": "1", "base_pair_location": "5", "effect_allele": "A", "other_allele": "G"}
+        def once(*origins: str) -> list[bool]:
+            columns = {name: pa.array([value] * len(origins)) for name, value in row.items()}
+            return shared_variants._reached_once({**columns, "grch37_variant": pa.array(origins)}).to_pylist()
+        self.assertEqual(once("1:4:G:A", "1:4:G:A"), [True, True])
+        self.assertEqual(once("1:4:G:A", "1:4:G:A", "1:9:G:A"), [False] * 3)
+        with mock.patch.object(shared_variants, "_reached_once", lambda c: pa.array([False] * len(c["beta"]))):
+            with self.assertRaisesRegex(SharedVariantError, "no row is left"):
+                self.prepared()
 
     def test_a_resume_redoes_a_damaged_file_and_one_of_another_chain(self) -> None:
         shared, out = self.prepared(), self.tmp / "out"
@@ -160,6 +173,11 @@ class SharedVariantsTest(unittest.TestCase):
         table.write_bytes(bytes(table.stat().st_size))
         self.assertNotIn("skipped", apply_file(self.source, out, shared))
         self.assertEqual(sha256_file(table), good)
+        receipt = out / "GCST1_GRCh37.conversion.json"
+        record = json.loads(receipt.read_text())
+        for field in ("output_bytes", "rows_read"):
+            receipt.write_text(json.dumps({key: value for key, value in record.items() if key != field}))
+            self.assertNotIn("skipped", apply_file(self.source, out, shared))
         other = apply_file(self.source, out, self.prepared("9" * 64))
         self.assertNotIn("skipped", other)
         self.assertEqual(other["chain_sha256"], "9" * 64)
@@ -175,6 +193,8 @@ class SharedVariantsTest(unittest.TestCase):
         with mock.patch.object(shared_variants, "write_table", side_effect=NoIndelSettled("none")):
             record = orient(self.source, self.shared, self.resources)
         self.assertEqual(record["left_out"]["indel_reference_unsettled"], 2)
+        only_n = self.study("GCST3", ["1"] * 2, [("1", 2, "t", "c"), ("1", 5, "a", "an")])
+        self.assertEqual(orient(only_n, self.tmp / "n", self.resources)["left_out"], {"indel_reference_unsettled": 1})
         self.assertEqual(len(unpacked(self.shared / "shared.tsv.gz")), 3)
 
     def test_a_release_reads_the_panel_from_the_lift(self) -> None:
@@ -205,10 +225,13 @@ class SharedVariantsTest(unittest.TestCase):
     def test_a_number_changes_sign_to_its_own_digits(self) -> None:
         cases = {"0.10": "-0.10", "-0.10": "0.10", "+2": "-2", "0": "0", "-0.00": "-0.00", "NA": "NA",
                  "1e-05": "-1e-05", "-1.5E+3": "1.5E+3", "": "", "0e5": "0e5"}
-        self.assertEqual(negated(pa.array(list(cases))).to_pylist(), list(cases.values()))
+        every = pa.array([True] * len(cases))
+        self.assertEqual(turned(pa.array(list(cases)), every).to_pylist(), list(cases.values()))
+        self.assertEqual(turned(pa.array(["inf", "1", "1"]), pa.array([False, True, False])).to_pylist(),
+                         ["inf", "-1", "1"])
         for odd in (" 0.25", "-0.25 ", "inf", "-inf", "+-1", "1.2.3"):
             with self.subTest(odd), self.assertRaisesRegex(SharedVariantError, "cannot be turned"):
-                negated(pa.array(["0.1", odd]))
+                turned(pa.array(["0.1", odd]), pa.array([True, True]))
 
 
 if __name__ == "__main__":
