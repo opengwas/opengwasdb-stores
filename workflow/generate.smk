@@ -81,15 +81,17 @@ COMMON = (
 # The emit's receipt, in the Work Root. Snakemake deletes a rule's declared output before it runs the
 # rule, so a file of the Release Bundle can't be one: a second emit would find its bundle broken.
 # `analyses.tsv` can't be either, since a large one is emitted as `analyses.tsv.gz` (ADR 0048).
-# A receipt whose bundle has gone from the registry says nothing, so it goes too and the emit runs again.
+# The receipt outlives a bundle deleted from the registry, so `all` looks for the bundle itself.
 EMITTED = os.path.join(RUN_ROOT, "emit", ".emitted")
-if os.path.exists(EMITTED) and not os.path.exists(os.path.join(REGISTRY_ROOT, str(STORE_ID), "release.yaml")):
-    os.unlink(EMITTED)
+BUNDLE = os.path.join(str(REGISTRY_ROOT), str(STORE_ID))
 
 
 rule all:
     input:
         EMITTED
+    shell:
+        f"test -f {BUNDLE}/release.yaml || "
+        f"{{{{ echo 'ERROR: {BUNDLE} was emitted and is gone: run again with --forcerun emit' >&2; exit 1; }}}}"
 
 
 rule freeze:

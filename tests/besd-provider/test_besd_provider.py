@@ -171,6 +171,17 @@ class BesdProviderTest(unittest.TestCase):
                 self.join()
         self.assertEqual(other.read_text(), "another run's")
 
+    def test_two_runs_cannot_record_one_manifest(self) -> None:
+        def second_run(parts, out_prefix) -> None:
+            with self.assertRaisesRegex(AcquisitionError, "another run is acquiring"):
+                acquire([], Path(f"{self.joined}-elsewhere"), self.manifest, source_url="u")
+            join(parts, out_prefix)
+
+        with mock.patch("manifest_generation.providers.besd.acquire.join", second_run):
+            self.join()
+        self.assertEqual([p.name for p in self.manifest.parent.glob(".*acquiring")], [])
+        self.assertTrue(self.manifest.is_file())
+
     def test_chromosome_names(self) -> None:
         self.assertEqual(chromosome_names("1-3,X"), ["1", "2", "3", "X"])
 

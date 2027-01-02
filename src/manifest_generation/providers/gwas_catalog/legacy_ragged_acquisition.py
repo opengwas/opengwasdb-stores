@@ -143,6 +143,13 @@ def write_legacy_manifest(bundle: Path, store_id: str, out: Path, rematerialised
             f"{len(unexplained)} filtered file(s) of {store_id} are neither R's recorded output nor a "
             f"re-materialisation {rematerialised} reviewed: " + "; ".join(unexplained[:10])
         )
+    evidence = {
+        name: {"path": recorded_path(path), "sha256": record_files.sha256(path)}
+        for name, path in (
+            ("filter_summary", bundle / "sidecars" / "filter_summary.tsv"),
+            ("sparse_regions", bundle / "sidecars" / "sparse_regions.tsv"),
+        )
+    }
     write_connector(out, ACQUISITION_MANIFEST, COLUMNS, rows)
     try:
         load_acquisition_manifest(out)
@@ -154,13 +161,7 @@ def write_legacy_manifest(bundle: Path, store_id: str, out: Path, rematerialised
         "written_by": "manifest_generation.providers.gwas_catalog.legacy_ragged_acquisition",
         "bundle": recorded_path(bundle),
         "reviewed_rematerialisations": {"path": recorded_path(rematerialised), "sha256": sha256_file(rematerialised)},
-        "evidence": {
-            name: {"path": recorded_path(path), "sha256": sha256_file(path)}
-            for name, path in (
-                ("filter_summary", bundle / "sidecars" / "filter_summary.tsv"),
-                ("sparse_regions", bundle / "sidecars" / "sparse_regions.tsv"),
-            )
-        },
+        "evidence": evidence,
     }
     atomic_write(
         pass_lineage_path(out), yaml.safe_dump(document, sort_keys=False, default_flow_style=False, width=100)
@@ -168,7 +169,7 @@ def write_legacy_manifest(bundle: Path, store_id: str, out: Path, rematerialised
 
 
 def _read(path: Path) -> list[dict[str, str]]:
-    with Path(path).open(encoding="utf-8", newline="") as fh:
+    with record_files.open_text(path) as fh:
         return list(csv.DictReader(fh, delimiter="\t"))
 
 

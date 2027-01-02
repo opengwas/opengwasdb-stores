@@ -147,6 +147,9 @@ class OneFileTests(Scratch):
                 writer.join()
         self.assertEqual(os.listdir(self.root), ["t.tsv.gz"])
         self.assertEqual(record_files.read_text(path), texts[1])
+        with mock.patch.object(record_files.fcntl, "flock", side_effect=OSError("no locks")), self.assertRaises(OSError):
+            record_files.write_text(path, texts[0])
+        self.assertEqual(os.listdir(self.root), ["t.tsv.gz"])
 
     def test_every_other_reader_of_a_named_table_finds_the_zipped_one(self) -> None:
         table = self.root / "stores" / "analyses.tsv"
