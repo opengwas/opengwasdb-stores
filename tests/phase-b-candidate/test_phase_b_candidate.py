@@ -4750,8 +4750,11 @@ class EntryPointStageTests(unittest.TestCase):
                       ["OGS-00011", "--resolve-snapshot", "restore"], ["OGS-00011", "--resolve-snapshot", "delete"],
                       ["OGS-00042", "--config", "artifact_root=/path"], ["OGS-00015", "--cores", "8"],
                       ["OGS-00015", "--cores=all", "--keep-going", "--rerun-incomplete"], ["--stage"])
+        # Without /data (CI), the gate refuses an unbuilt candidate, whose receipt it cannot read: hold those out.
+        unread = mock.patch.object(generation_rules, "release_freshness", lambda *args, **kwargs: [])
         for words in documented:
-            with self.subTest(words=words):
+            with (self.subTest(words=words),
+                  contextlib.nullcontext() if generation_rules.resolution_root_exists() else unread):
                 self.assertEqual(release(*words), (0, ""))
                 self.assertEqual(handed[-1], ["release", *words])
                 release_module.parse_invocation(handed[-1][1:])
