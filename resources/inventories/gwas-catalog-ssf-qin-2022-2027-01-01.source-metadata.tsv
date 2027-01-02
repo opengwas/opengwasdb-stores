@@ -1,0 +1,474 @@
+source_analysis_id	source_trait_label	source_trait_ontology_id	source_trait_ontology_label	source_ancestry_label	source_superpopulation	study_design	sample_size	n_cases	n_controls	publication_pmid	first_author	store_key
+GCST90032172	Absiella dolichum abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032173	Acetobacteraceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032174	Acetobacterales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032175	Achromobacter abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032176	Acidaminococcus fermentans abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032177	Acidaminococcus sp900315205 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032178	Acidobacteriales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032179	Actinobacteria abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032180	Actinobacteriota abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032181	Actinomycetales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032182	Agathobacter sp000434275 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032183	Akkermansia muciniphila B abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032184	Aliivibrio abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032185	Alistipes shahii abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032186	Alistipes abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032187	Alloprevotella abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032188	Alteromonadaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032189	An181 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032190	An7 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032191	Anaeromassilibacillus sp001305115 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032192	Aneurinibacillaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032193	Aneurinibacillales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032194	AR31 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032195	Atopobiaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032196	Aureimonas abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032197	Azorhizobium abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032198	Bacillaceae A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032199	Bacillales A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032200	Bacilli A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032201	Bacillus AY abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032202	Bacillus C abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032203	Bacillus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032204	Bacillus U abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032205	Bacillus velezensis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032206	Bacteroides A plebeius A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032207	Bacteroides A plebeius abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032208	Bacteroides A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032209	Bacteroides clarus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032210	Bacteroides eggerthii abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032211	Bacteroides faecis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032212	Bacteroides intestinalis A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032213	Bacteroides sp002160055 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032214	Bacteroides sp003545565 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032215	Bacteroides stercoris abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032216	Bacteroides thetaiotaomicron abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032217	Barnesiellaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032218	Barnesiella abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032219	Bifidobacteriaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032220	Bifidobacterium adolescentis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032221	Bifidobacterium angulatum abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032222	Bifidobacterium bifidum abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032223	Bifidobacterium breve abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032224	Bifidobacterium catenulatum abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032225	Bifidobacterium infantis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032226	Bifidobacterium kashiwanohense abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032227	Bifidobacterium longum abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032228	Bifidobacterium pseudocatenulatum abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032229	Bifidobacterium ruminantium abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032230	Bifidobacterium abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032231	Bin127 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032232	Blautia A sp000285855 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032233	Blautia A sp002159835 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032234	Blautia A sp900066145 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032235	Blautia A sp900066355 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032236	Blautia hansenii abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032237	Blautia sp000436935 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032238	Blautia sp001304935 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032239	Borreliaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032240	Borreliales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032241	Brachyspiraceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032242	Brachyspirae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032243	Brachyspirales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032244	Brachyspira abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032245	Brevibacillaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032246	Brevibacillales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032247	Brevibacillus B abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032248	Butyricimonas sp900258545 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032249	CAG-1000 sp000434555 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032250	CAG-1000 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032251	CAG-1031 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032252	CAG-110 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032253	CAG-145 sp000435615 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032254	CAG-145 sp002320005 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032255	CAG-145 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032256	CAG-170 sp003516765 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032257	CAG-177 sp002438685 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032258	CAG-177 sp002451755 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032259	CAG-177 sp003514385 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032260	CAG-177 sp003538135 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032261	CAG-177 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032262	CAG-180 sp000432435 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032263	CAG-194 sp002441865 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032264	CAG-245 sp000435175 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032265	CAG-245 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032266	CAG-269 sp001915995 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032267	CAG-269 sp001916065 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032268	CAG-269 sp002372935 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032269	CAG-273 sp003507395 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032270	CAG-273 sp003534295 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032271	CAG-274 sp000432155 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032272	CAG-302 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032273	CAG-345 sp000433315 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032274	CAG-345 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032275	CAG-349 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032276	CAG-390 sp003523225 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032277	CAG-433 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032278	CAG-448 sp000433415 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032279	CAG-448 sp003150135 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032280	CAG-448 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032281	CAG-449 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032282	CAG-452 sp000434035 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032283	CAG-452 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032284	CAG-465 sp000433135 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032285	CAG-475 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032286	CAG-485 sp002362485 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032287	CAG-485 sp002404675 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032288	CAG-488 sp000434055 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032289	CAG-488 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032290	CAG-495 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032291	CAG-510 sp002432425 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032292	CAG-552 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032293	CAG-590 sp000431135 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032294	CAG-632 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032295	CAG-698 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032296	CAG-776 sp000438195 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032297	CAG-776 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032298	CAG-81 sp000435795 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032299	CAG-822 sp000432855 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032300	CAG-822 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032301	CAG-826 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032302	CAG-83 sp000435555 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032303	CAG-83 sp002392625 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032304	CAG-841 sp002479075 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032305	CAG-873 sp001701165 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032306	CAG-877 sp000433455 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032307	CAG-877 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032308	CAG-882 sp003486385 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032309	CAG-884 sp000433875 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032310	CAG-884 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032311	CAG-977 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032312	Caloranaerobacteraceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032313	Caloranaerobacter abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032314	Campylobacter D abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032315	Cetobacterium A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032316	CHKCI006 sp900018345 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032317	Chloroflexales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032318	Chromatiales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032319	Chromobacteriaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032320	Citrobacter A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032321	Clostridia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032322	Clostridium E sporosphaeroides abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032323	Clostridium I abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032324	Clostridium M clostridioforme abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032325	Clostridium M sp001304855 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032326	Clostridium P abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032327	Clostridium saudiense abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032328	Clostridium S felsineum abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032329	Clostridium tertium abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032330	Collinsella abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032331	Comamonas B abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032332	Comamonas abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032333	Coprobacillus cateniformis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032334	Coprobacillus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032335	Coprobacter secundus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032336	Corynebacterium abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032337	Cyanobacteria abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032338	Demequinaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032339	Demequina abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032340	Desulfobacterota A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032341	Desulfovibrionaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032342	Desulfovibrionales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032343	Desulfovibrionia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032344	Desulfovibrio piger abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032345	Dialister sp000434475 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032346	Dokdonella abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032347	Dorea phocaeense abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032348	Dorea abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032349	DTU024 sp002411105 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032350	Dysgonomonadaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032351	Eisenbergiella sp900066775 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032352	Elusimicrobiaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032353	Elusimicrobia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032354	Elusimicrobiota abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032355	Emergencia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032356	Endozoicomonadaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032357	Enorma massiliensis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032358	Ensifer abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032359	Enterobacteriaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032360	Enterococcaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032361	Enterococcus A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032362	Enterococcus B abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032363	Enterococcus faecalis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032364	Enterococcus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032365	Enteroscipio abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032366	ER4 sp002437735 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032367	Eremiobacterota abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032368	Erysipelatoclostridiaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032369	Escherichia flexneri abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032370	Escherichia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032371	Eubacterium callanderi abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032372	Eubacterium F sp000434115 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032373	Eubacterium I ramulus A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032374	Eubacterium Q abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032375	Eubacterium R coprostanoligenes abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032376	Eubacterium R sp000431535 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032377	Ezakiellaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032378	F0428 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032379	Faecalibacterium prausnitzii E abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032380	Faecalibacterium sp002160895 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032381	Faecalicatena glycyrrhizinilyticum abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032382	Faecalicatena lactaris abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032383	Faecalicatena sp000364245 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032384	Faecalicatena sp001517425 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032385	Faecalicatena sp002161355 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032386	Faecalicatena sp002397985 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032387	Faecalicatena torques abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032388	Faecalicoccus pleomorphus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032389	Faecalicoccus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032390	Faecalitalea cylindroides abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032391	Fervidobacteriaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032392	Fibrobacteraceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032393	Fibrobacterales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032394	Fibrobacteria abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032395	Fimbriimonadia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032396	Firmicutes A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032397	Firmicutes E abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032398	Firmicutes I abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032399	Flavobacteriales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032400	Flavonifractor sp002159265 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032401	Flavonifractor sp900199495 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032402	Fournierella massiliensis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032403	Francisellaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032404	Francisellales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032405	Fusobacteriaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032406	Fusobacterium A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032407	GCA-900066135 sp900066135 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032408	GCA-900066495 sp900066495 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032409	GCA-900066495 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032410	GCA-900066575 sp900066385 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032411	GCA-900066755 sp900066755 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032412	GCA-900066755 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032413	GCA-900199385 sp900320755 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032414	Geminocystis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032415	Gemmatimonadaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032416	Geobacteraceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032417	Geobacter C abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032418	Gillisia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032419	Gluconobacter abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032420	Gordonibacter pamelaeae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032421	Gordonibacter abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032422	Gramella abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032423	Haemophilus D sp001679485 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032424	Halarcobacter abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032425	Halomonadaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032426	Haloplasmatales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032427	Helicobacter abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032428	Herbidospora abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032429	Herbinix abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032430	Holdemania massiliensis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032431	Holdemania sp900120005 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032432	Holdemania abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032433	Hungatella sp900155545 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032434	Hydrogenophaga abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032435	Hyphomonas abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032436	Intestinimonas massiliensis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032437	Jiangellaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032438	Johnsonella ignava abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032439	K10 sp001941205 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032440	K10 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032441	Kandleria vitulina abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032442	Kineothrix abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032443	KLE1615 sp900066985 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032444	KLE1615 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032445	Klebsiella A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032446	Klebsiella pneumoniae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032447	Klebsiella abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032448	koll11 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032449	Lachnoanaerobaculum saburreum abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032450	Lachnospiraceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032451	Lachnospirales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032452	Lachnospira rogosae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032453	Lachnospira sp000437735 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032454	Lactobacillus B ruminis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032455	Lactobacillus B salivarius abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032456	Lactobacillus B abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032457	Lactococcus lactis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032458	Lawsonibacter sp000492175 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032459	Lawsonibacter sp002161175 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032460	Lawsonibacter sp900066645 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032461	Leclercia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032462	Lentimicrobiaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032463	Leptospirae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032464	Leptospirales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032465	Leuconostoc mesenteroides abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032466	Leuconostoc abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032467	Magnetospirillum A abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032468	Marinilabiliaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032469	Massiliomicrobiota sp002160815 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032470	Massiliomicrobiota abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032471	Megamonas funiformis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032472	Megamonas abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032473	Megasphaera elsdenii abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032474	Megasphaera sp900066485 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032475	Megasphaera abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032476	Merdibacter massiliensis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032477	Methanobacterium B abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032478	Methanobrevibacter B abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032479	Microvirga abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032480	Monoglobaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032481	Monoglobus pectinilyticus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032482	Monoglobus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032483	Morganella abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032484	Mycobacteriaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032485	Mycoplasmataceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032486	Mycoplasmatales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032487	Mycoplasmoidaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032488	Negativibacillus massiliensis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032489	Negativibacillus sp000435195 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032490	Negativibacillus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032491	NK4A144 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032492	Odoribacter laneus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032493	Olsenella C abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032494	Omnitrophota abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032495	Paceibacteria abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032496	Paenibacillales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032497	Paenibacillus J abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032498	Pandoraea abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032499	Parabacteroides johnsonii abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032500	Parabacteroides sp000436495 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032501	Parabacteroides abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032502	Parachlamydiales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032503	Paraglaciecola abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032504	Paramuribaculum sp001689565 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032505	Pararhizobium abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032506	Pauljensenia sp000411415 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032507	Peptococcia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032508	Phascolarctobacterium sp003150755 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032509	Phocea massiliensis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032510	Phocea abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032511	Photobacterium abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032512	Planococcaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032513	Poseidoniaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032514	Prevotella bivia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032515	Prevotella buccae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032516	Prevotellamassilia sp000437675 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032517	Prevotellamassilia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032518	Prevotella sp000434975 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032519	Prevotella sp000436915 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032520	Prevotella sp002437285 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032521	Prevotella sp002437565 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032522	Prevotella sp002933775 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032523	Prevotella sp900317685 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032524	Prevotella sp900318625 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032525	Propionibacterium freudenreichii abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032526	Proteus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032527	Provencibacterium massiliense abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032528	Provencibacterium abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032529	Providencia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032530	Pseudomonadales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032531	Pseudomonas aeruginosa abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032532	Psychroserpens abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032533	QALR01 sp003150035 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032534	Raoultella abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032535	RC9 sp900317925 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032536	Rhodanobacter abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032537	Rhodococcus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032538	Rhodovulum abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032539	Romboutsia ilealis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032540	Roseibacillus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032541	Rubneribacter sp002159915 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032542	RUG013 sp001486445 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032543	RUG147 sp900315495 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032544	RUG147 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032545	RUG420 sp900317985 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032546	RUG472 sp900319345 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032547	RUG472 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032548	Ruminococcus A sp000432335 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032549	Ruminococcus C sp000437255 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032550	Ruminococcus D bicirculans abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032551	Ruminococcus D abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032552	Ruminococcus E sp003521625 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032553	Ruminococcus E sp900100595 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032554	Ruminococcus E sp900314705 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032555	Ruminococcus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032556	Saccharofermentanaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032557	Saccharomonospora abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032558	SAR324 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032559	SM23-33 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032560	Sorangium abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032561	Spirillospora abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032562	Spirochaetia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032563	Sporomusales abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032564	Staphylococcus A fleurettii abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032565	Staphylococcus aureus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032566	Stappia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032567	Streptacidiphilus abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032568	Streptococcus sanguinis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032569	Succiniclasticum abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032570	Succinivibrionaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032571	Succinivibrio abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032572	Syntrophomonadia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032573	Syntrophorhabdaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032574	Syntrophorhabdia abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032575	Tannerellaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032576	Tepidanaerobacteraceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032577	Terrisporobacter othiniensis abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032578	Terrisporobacter abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032579	Thermococcaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032580	Thermococci abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032581	Thermoplasmatota abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032582	Thermoprotei abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032583	Thioalkalivibrionaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032584	TMED109 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032585	Treponema D abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032586	Treponemataceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032587	Turicibacteraceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032588	Turicibacter sp001543345 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032589	Turicibacter abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032590	UBA1033 sp001695555 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032591	UBA1066 sp900317515 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032592	UBA1066 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032593	UBA11471 sp000434215 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032594	UBA11471 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032595	UBA1191 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032596	UBA11963 sp002362595 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032597	UBA11963 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032598	UBA1206 sp000433115 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032599	UBA1375 sp002305795 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032600	UBA1407 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032601	UBA1409 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032602	UBA1417 sp003531055 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032603	UBA1446 sp002329245 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032604	UBA1448 sp002329405 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032605	UBA1448 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032606	UBA1611 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032607	UBA1777 sp002320035 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032608	UBA1777 sp900316255 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032609	UBA1777 sp900319275 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032610	UBA1777 sp900319835 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032611	UBA2658 sp002841545 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032612	UBA2821 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032613	UBA2922 sp900313925 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032614	UBA3282 sp002493835 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032615	UBA3792 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032616	UBA3855 sp900316885 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032617	UBA5394 sp002409725 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032618	UBA6382 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032619	UBA6398 sp002451695 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032620	UBA6398 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032621	UBA644 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032622	UBA6960 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032623	UBA7102 sp002315655 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032624	UBA7177 sp002491225 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032625	UBA7177 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032626	UBA7182 sp002491115 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032627	UBA7182 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032628	UBA737 sp002451855 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032629	UBA737 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032630	UBA7703 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032631	UBA7748 sp900314535 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032632	UBA8517 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032633	UBA8621 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032634	UBA8904 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032635	UBA9475 sp002161235 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032636	UBA9475 sp002161675 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032637	UBP9 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032638	UCG-010 sp003150215 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032639	UNC496MF abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032640	V9D3004 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032641	Veillonellaceae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032642	Veillonella rogosae abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032643	Veillonella abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European
+GCST90032644	Victivallis sp002998355 abundance in stool	http://www.ebi.ac.uk/efo/EFO_0007874	gut microbiome measurement	European	EUR	quantitative	5959			35115689	Qin Y	ragged__pmid-35115689__European

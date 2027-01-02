@@ -155,6 +155,10 @@ def policy_record(policy: RegionPolicy, qc_panel: QcPanel, target: TargetSpan | 
         "suggestive_lead_min_distance_bp": policy.suggestive_lead_min_distance_bp,
         "qc_panel": {"resource_id": qc_panel.resource_id, "sha256": qc_panel.sha256},
     }
+    # Only when declared, so a policy without them records as it always has.
+    if policy.suggestive_flank_bp is not None:
+        record["suggestive_flank_bp"] = policy.suggestive_flank_bp
+        record["suggestive_min_maf"] = policy.suggestive_min_maf
     if policy.association_coverage == "cis_and_signals":
         record["cis_flank_bp"] = policy.cis_flank_bp
         if target is not None:
@@ -290,9 +294,15 @@ def acquire_region_filtered(
     if not rows:
         raise RegionFilteredAcquisitionError("the originals' Acquisition Manifest has no rows to acquire")
     _write_durably(manifest_path, [rows[analysis_id] for analysis_id in order if analysis_id in rows])
-    if summaries:
+    # A resume with nothing left to filter keeps the tool its run record names, which did
+    # the filtering, and the whole record if the originals are the same: a freeze may bind it.
+    run = pass_lineage_path(manifest_path)
+    bound = yaml.safe_load(run.read_text(encoding="utf-8")) or {} if run.is_file() else {}
+    if summaries and (tasks or (bound.get("originals") or {}).get("sha256") != originals.sha256):
         evidence = _write_evidence(manifest_path, order, summaries, regions)
-        _write_run_record(manifest_path, originals, filter_tool(), policy, qc_panel, evidence)
+        _write_run_record(
+            manifest_path, originals, tool if tasks else bound.get("filter_tool", tool), policy, qc_panel, evidence
+        )
     return load_acquisition_manifest(manifest_path)
 
 

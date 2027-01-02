@@ -354,6 +354,7 @@ The policy is per release config.
 | `trans_flank_bp` | Yes | Bases kept either side of every significant row outside the cis window. |
 | `significant_p`, `suggestive_p` | Yes | p-values in (0, 1]; `significant_p` may not exceed `suggestive_p`. |
 | `suggestive_lead_min_distance_bp` | Yes | How far apart, strictly more than, the suggestive leads kept on one chromosome are. |
+| `suggestive_flank_bp`, `suggestive_min_maf` | No; both or neither | Also keep every row within this many bases of a suggestive row whose minor allele frequency is at least `suggestive_min_maf` (in (0, 0.5]), so weaker signals can be fine-mapped later. Rarer suggestive rows, and those with no frequency, keep the lead rule. The source file must have an `effect_allele_frequency` column. Completion doesn't impute these ranges: they are `suggestive_trans` regions. |
 | `qc_panel_resource_id` | Yes | A declared `qc_panel` Reference Resource, whose positions every filtered file keeps so Analysis Resolution can measure ancestry and SD. Preflight requires it present. |
 
 `association_coverage` is one of the policy's, not a free choice: the release's

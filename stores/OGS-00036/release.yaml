@@ -1,0 +1,60 @@
+store_id: OGS-00036
+label: 2022-qin-gut-microbiome
+association_coverage: signals_only
+access_posture: public
+status: validated
+accepted_at: '2027-01-01T22:28:03Z'
+derived_from: null
+created_at: '2027-01-01T19:26:48Z'
+source_snapshot_id: gwas-catalog-ssf-qin-2022-2027-01-01
+source_snapshot:
+  inventory_snapshot_id: gwas-catalog-ssf-qin-2022-2027-01-01
+  inventory_tsv_sha256: 24778a2fde9ab687fc54eb012f9ce3fb69a86a630b067109de5f67480c5b54dc
+  preflight_report: /data/opengwasdb/work/gwas-catalog-ragged/OGS-00036/preflight/gwas-catalog-ssf-qin-2022-2027-01-01.json
+  resolver_receipt: /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/56e658a7190d4ddce6bb42594b7867f319c4e7d584d521cb768a07ced21ba27e.json
+  resolver_receipt_sha256: 56e658a7190d4ddce6bb42594b7867f319c4e7d584d521cb768a07ced21ba27e
+  resolver_opengwasdb_version: 0.57.2
+generator:
+  version: sha256:b3ae259ae5c7bcd876ebaf2f2d202d6677ecfe3f80655182230ef56d36f3e439
+  commands:
+  - python3 -m manifest_generation.generate_candidate OGS-00036 --config resources/generators/gwas-catalog-ragged/release-qin-2022.yaml
+  - opengwasdb resolve-analyses /data/opengwasdb/work/gwas-catalog-ragged/OGS-00036/resolver/analyses.tsv
+    /data/opengwasdb/work/resolution/gwas-catalog-ssf/checkpoint/61ba336a091793f4188c822fe2e71975da8c9e28d1f137661c45fed1dbf7f465
+    --ancestry-reference /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz --ancestry-groups
+    /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv --reference-build GRCh38 --default-source-reader-capability
+    opengwasdb.gwas-ssf --maf-floor 0.01 --tau 0.5 --delta 0.2 --n-min 200 --residual-max 0.06 --n-workers
+    32 --resume
+description: 'Genome-wide association studies of the abundance of 469 gut microbial taxa in 5,959 Finnish
+  individuals (Qin et al. 2022, PMID 35115689), as a signals-only ragged release. Each source file is
+  filtered at acquisition to 1 Mb either side of every association at P <= 5e-8 and, outside those regions,
+  of every one at P <= 1e-5 whose minor allele frequency is at least 1%; rarer associations at P <= 1e-5
+  keep their lead variant only. The QC panel is kept too.
+
+  '
+notes: 'The cohort is Finnish. Assigned Ancestry and the LD panel are European, so imputation and clumping
+  fit less well where Finnish LD differs.
+
+  Four more studies of the paper (GCST90032348, GCST90032412, GCST90032474 and GCST90032510) are left
+  out as unavailable: EBI''s copies stop part-way through chromosome 21 or 22. The legacy OpenGWAS did
+  not have them either.
+
+
+  469 included of 473 frozen inventory rows; the other 4 are the unavailable files named above.
+
+
+  2027-01-01: accepted by the owner, built with opengwasdb 0.57.2 and validated. The Store holds all
+  80,388,299 rows the region filter kept. Validation warns for 387 analyses that
+  the orientation of effect allele frequency is unverified, because fewer than 500 of their variants fall
+  in the 20,000-site sample of the Store that it compares them with. All 469 passed the separate check
+  against the ancestry reference, made on the filtered files.
+
+
+  Evidence: frozen Source Inventory gwas-catalog-ssf-qin-2022-2027-01-01 (sha256 24778a2fde9ab687fc54eb012f9ce3fb69a86a630b067109de5f67480c5b54dc);
+  preflight report /data/opengwasdb/work/gwas-catalog-ragged/OGS-00036/preflight/gwas-catalog-ssf-qin-2022-2027-01-01.json;
+  resolution receipt /data/opengwasdb/work/resolution/gwas-catalog-ssf/evidence/56e658a7190d4ddce6bb42594b7867f319c4e7d584d521cb768a07ced21ba27e.json
+  (sha256 56e658a7190d4ddce6bb42594b7867f319c4e7d584d521cb768a07ced21ba27e).
+
+
+  Policy: full-reference AF ancestry assignment and source-AF-only quantitative phenotype-SD estimation
+  (issue #152); case-control rows use log_or/binary_trait; non-target/unassigned ancestry, orientation
+  failures, unusable source AF and ordinary resolution failures are controlled exclusions (sidecars/exclusions.tsv).'
