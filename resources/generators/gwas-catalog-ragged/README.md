@@ -13,6 +13,7 @@ their recorded commands as history.
 | `release-sun-2018-pilot-10.yaml` | OGS-00007 (10 Analyses) | `cis_and_signals`: also a 1 Mb flank around each target gene |
 | `release-qin-2022.yaml` | OGS-00036 (469 Analyses) | `signals_only`, and also 1 Mb around every P < 1e-5 row at MAF >= 1%, for later fine-mapping |
 | `release-orru-2020.yaml` | OGS-00039 (731 Analyses, candidate) | The same policy as Qin; the sources are lifted from GRCh37 first (`lifted_originals`) |
+| `release-shin-2014.yaml` | OGS-00041 (486 Analyses, candidate) | The same policy as Qin; EBI's harmonised copies, because the authors' files are on NCBI36 |
 
 Both keep the QC panel (`qc-panel-hg38`), so Analysis Resolution can measure
 ancestry and phenotype SD from the filtered rows.
@@ -94,6 +95,9 @@ pixi run python3 -m manifest_generation.lifted_originals \
 ```
 
 The filter then reads `orru-2020.lifted.acquisition-manifest.tsv` as its `--originals`.
+
+Shin et al. 2014 is filtered from EBI's harmonised files, which `download_originals` checks
+with `--pattern '{id}\.h\.tsv\.gz' --subdirectory harmonised/`.
 
 ## Generate a candidate
 

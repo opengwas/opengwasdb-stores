@@ -1,0 +1,11 @@
+n_manifest: 486
+n_admitted: 486
+n_excluded: 0
+n_analyses: 486
+first_author: Shin SY
+publication_pmid: '24816252'
+tissue: blood
+context: metabolites
+assigned_ancestry: EUR
+sample_size: 231-7822
+source_url: https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/

@@ -1,0 +1,12 @@
+store_id: OGS-00041
+layout: ragged
+completion_state: observed_only
+build:
+  command: build-ragged-ssf
+  options:
+    n-workers: 16
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+post:
+  top_hits: false
+  overview: false

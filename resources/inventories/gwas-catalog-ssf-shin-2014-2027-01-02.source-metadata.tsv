@@ -1,0 +1,487 @@
+source_analysis_id	source_trait_label	source_trait_ontology_id	source_trait_ontology_label	source_ancestry_label	source_superpopulation	study_design	sample_size	n_cases	n_controls	publication_pmid	first_author	store_key
+GCST002443	Glutamine levels	http://www.ebi.ac.uk/efo/EFO_0009768	glutamine measurement	European	EUR	quantitative	7821			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243403	Tryptophan levels	http://www.ebi.ac.uk/efo/EFO_0008534	tryptophan measurement	European	EUR	quantitative	7804			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243404	Histidine levels	http://www.ebi.ac.uk/efo/EFO_0009769	histidine measurement	European	EUR	quantitative	7804			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243405	Leucine levels	http://www.ebi.ac.uk/efo/EFO_0009770	leucine measurement	European	EUR	quantitative	7799			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243406	Cholesterol levels	http://www.ebi.ac.uk/efo/EFO_0004574	total cholesterol measurement	European	EUR	quantitative	7813			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243407	Phenylalanine levels	http://www.ebi.ac.uk/efo/EFO_0005001	phenylalanine measurement	European	EUR	quantitative	7803			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243408	Creatinine levels	http://purl.obolibrary.org/obo/OBA_2050096	serum creatinine amount	European	EUR	quantitative	7810			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243409	Lactate levels	http://www.ebi.ac.uk/efo/EFO_0007745	lactate measurement	European	EUR	quantitative	7814			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243410	3-hydroxybutyrate (bhba) levels	http://www.ebi.ac.uk/efo/EFO_0010982	3-hydroxybutyrate measurement	European	EUR	quantitative	7820			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243411	Caffeine levels	http://www.ebi.ac.uk/efo/EFO_0021177	caffeine measurement	European	EUR	quantitative	7719			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243412	Arabinose levels	http://www.ebi.ac.uk/efo/EFO_0021030	arabinose measurement	European	EUR	quantitative	5889			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243413	Fructose levels	http://www.ebi.ac.uk/efo/EFO_0010477	fructose measurement	European	EUR	quantitative	7781			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243414	Mannose levels	http://www.ebi.ac.uk/efo/EFO_0006958	mannose measurement	European	EUR	quantitative	7793			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243415	Pyruvate levels	http://www.ebi.ac.uk/efo/EFO_0010117	pyruvate measurement	European	EUR	quantitative	7682			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243416	Uridine levels	http://www.ebi.ac.uk/efo/EFO_0010546	uridine measurement	European	EUR	quantitative	7800			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243417	Linoleate 18:2n6 levels	http://www.ebi.ac.uk/efo/EFO_0021510	linoleate 18:2n6 measurement	European	EUR	quantitative	7780			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243418	Allantoin levels	http://www.ebi.ac.uk/efo/EFO_0010456	allantoin measurement	European	EUR	quantitative	5705			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243419	Arachidonate (20:4n6) levels	http://www.ebi.ac.uk/efo/EFO_0021063	arachidonate 20:4n6 measurement	European	EUR	quantitative	7816			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243420	Deoxycholate levels	http://www.ebi.ac.uk/efo/EFO_0010475	deoxycholate measurement	European	EUR	quantitative	5194			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243421	Margarate 17:0 levels	http://www.ebi.ac.uk/efo/EFO_0021066	margarate 17:0 measurement	European	EUR	quantitative	7796			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243422	Inosine levels	http://www.ebi.ac.uk/efo/EFO_0010503	inosine measurement	European	EUR	quantitative	2675			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243423	Isoleucine levels	http://www.ebi.ac.uk/efo/EFO_0009793	isoleucine measurement	European	EUR	quantitative	7801			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243424	Threonine levels	http://www.ebi.ac.uk/efo/EFO_0009775	threonine measurement	European	EUR	quantitative	6020			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243425	Tyrosine levels	http://www.ebi.ac.uk/efo/EFO_0005058	tyrosine measurement	European	EUR	quantitative	7807			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243426	Lysine levels	http://purl.obolibrary.org/obo/OBA_2020005	lysine in blood amount	European	EUR	quantitative	7812			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243427	Methionine levels	http://www.ebi.ac.uk/efo/EFO_0009771	methionine measurement	European	EUR	quantitative	7795			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243428	Malate levels	http://www.ebi.ac.uk/efo/EFO_0010508	malate measurement	European	EUR	quantitative	7384			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243429	Palmitate 16:0 levels	http://www.ebi.ac.uk/efo/EFO_0021071	palmitate 16:0 measurement	European	EUR	quantitative	7800			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243430	Nonadecanoate 19:0 levels	http://www.ebi.ac.uk/efo/EFO_0021069	nonadecanoate 19:0 measurement	European	EUR	quantitative	7783			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243431	Stearate 18:0 levels	http://www.ebi.ac.uk/efo/EFO_0021074	stearate 18:0 measurement	European	EUR	quantitative	7803			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243432	Oleate 18:1n9 levels	http://www.ebi.ac.uk/efo/EFO_0021070	oleate 18:1n9 measurement	European	EUR	quantitative	7768			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243433	Pentadecanoate 15:0 levels	http://www.ebi.ac.uk/efo/EFO_0021073	pentadecanoate 15:0 measurement	European	EUR	quantitative	7502			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243434	Myristate 14:0 levels	http://www.ebi.ac.uk/efo/EFO_0021067	myristate 14:0 measurement	European	EUR	quantitative	7811			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243435	Pipecolate levels	http://www.ebi.ac.uk/efo/EFO_0021006	pipecolate measurement	European	EUR	quantitative	7792			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243436	Ornithine levels	http://www.ebi.ac.uk/efo/EFO_0009776	ornithine measurement	European	EUR	quantitative	7746			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243437	5-oxoproline levels	http://www.ebi.ac.uk/efo/EFO_0010988	5-oxoproline measurement	European	EUR	quantitative	7802			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243438	Pantothenate levels	http://www.ebi.ac.uk/efo/EFO_0021034	pantothenate measurement	European	EUR	quantitative	7604			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243439	Salicylate levels	http://www.ebi.ac.uk/efo/EFO_0021161	salicylate measurement	European	EUR	quantitative	2374			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243440	4-acetamidobutanoate levels	http://www.ebi.ac.uk/efo/EFO_0021003	4-acetamidobutanoate measurement	European	EUR	quantitative	6930			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243441	Alpha-tocopherol levels	http://www.ebi.ac.uk/efo/EFO_0007898	alpha-tocopherol measurement	European	EUR	quantitative	7725			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243442	Citrate levels	http://www.ebi.ac.uk/efo/EFO_0010114	citrate measurement	European	EUR	quantitative	7813			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243443	Glycerate levels	http://www.ebi.ac.uk/efo/EFO_0021029	glycerate measurement	European	EUR	quantitative	7778			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243444	Guanosine levels	http://www.ebi.ac.uk/efo/EFO_0021124	guanosine measurement	European	EUR	quantitative	2343			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243445	N-acetylalanine levels	http://www.ebi.ac.uk/efo/EFO_0800118	N-acetylalanine measurement	European	EUR	quantitative	7720			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243446	Urate levels	http://www.ebi.ac.uk/efo/EFO_0004531	urate measurement	European	EUR	quantitative	7819			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243447	Ursodeoxycholate levels	http://www.ebi.ac.uk/efo/EFO_0010547	ursodeoxycholate measurement	European	EUR	quantitative	5477			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243448	Arginine levels	http://www.ebi.ac.uk/efo/EFO_0006524	L-arginine measurement	European	EUR	quantitative	7528			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243449	Ascorbate (vitamin c) levels	http://www.ebi.ac.uk/efo/EFO_0600003	vitamin C measurement	European	EUR	quantitative	2085			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243450	Caprate 10:0 levels	http://www.ebi.ac.uk/efo/EFO_0021101	caprate 10:0 measurement	European	EUR	quantitative	7799			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243451	Heptanoate 7:0 levels	http://www.ebi.ac.uk/efo/EFO_0021104	heptanoate 7:0 measurement	European	EUR	quantitative	7802			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243452	Laurate (12:0) levels	http://www.ebi.ac.uk/efo/EFO_0021105	laurate 12:0 measurement	European	EUR	quantitative	7793			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243453	Valine levels	http://www.ebi.ac.uk/efo/EFO_0009792	valine measurement	European	EUR	quantitative	7808			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243454	Urea levels	http://www.ebi.ac.uk/efo/EFO_0011005	urea measurement	European	EUR	quantitative	7796			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243455	Cortisol levels	http://www.ebi.ac.uk/efo/EFO_0005843	cortisol measurement	European	EUR	quantitative	7795			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243456	Cortisone levels	http://www.ebi.ac.uk/efo/EFO_0021118	cortisone measurement	European	EUR	quantitative	7575			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243457	Proline levels	http://purl.obolibrary.org/obo/OBA_1000954	proline level	European	EUR	quantitative	7816			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243458	Citrulline levels	http://www.ebi.ac.uk/efo/EFO_0009777	citrulline measurement	European	EUR	quantitative	7773			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243459	Biliverdin levels	http://www.ebi.ac.uk/efo/EFO_0021033	biliverdin measurement	European	EUR	quantitative	6686			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243460	Serotonin 5HT levels	http://purl.obolibrary.org/obo/OBA_1000977	serotonin level	European	EUR	quantitative	6139			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243461	Gamma-glutamylglutamine levels	http://www.ebi.ac.uk/efo/EFO_0021138	gamma-glutamylglutamine measurement	European	EUR	quantitative	7662			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243462	Gamma-glutamyltyrosine levels	http://www.ebi.ac.uk/efo/EFO_0021144	gamma-glutamyltyrosine measurement	European	EUR	quantitative	7468			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243463	Hypoxanthine levels	http://www.ebi.ac.uk/efo/EFO_0021604	hypoxanthine measurement	European	EUR	quantitative	7287			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243464	Betaine levels	http://www.ebi.ac.uk/efo/EFO_0007787	plasma betaine measurement	European	EUR	quantitative	7806			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243465	Xanthine levels	http://www.ebi.ac.uk/efo/EFO_0010548	xanthine measurement	European	EUR	quantitative	6845			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243466	Phosphate levels	http://www.ebi.ac.uk/efo/EFO_0010968	phosphate measurement	European	EUR	quantitative	7789			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243467	3-methoxytyrosine levels	http://www.ebi.ac.uk/efo/EFO_0021009	3-methoxytyrosine measurement	European	EUR	quantitative	5997			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243468	Pelargonate 9:0 levels	http://www.ebi.ac.uk/efo/EFO_0021106	pelargonate 9:0 measurement	European	EUR	quantitative	7803			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243469	Undecanoate 11:0 levels	http://www.ebi.ac.uk/efo/EFO_0021107	undecanoate 11:0 measurement	European	EUR	quantitative	7500			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243470	Beta-hydroxyisovalerate levels	http://www.ebi.ac.uk/efo/EFO_0010984	3-hydroxyisovalerate measurement	European	EUR	quantitative	7283			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243471	Taurodeoxycholate levels	http://www.ebi.ac.uk/efo/EFO_0010539	taurodeoxycholate measurement	European	EUR	quantitative	1564			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243472	X-02973 levels	http://www.ebi.ac.uk/efo/EFO_0021184	X-02973 measurement	European	EUR	quantitative	7759			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243473	X-03003 levels	http://www.ebi.ac.uk/efo/EFO_0021185	X-03003 measurement	European	EUR	quantitative	7689			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243474	X-03088 levels	http://www.ebi.ac.uk/efo/EFO_0021187	X-03088 measurement	European	EUR	quantitative	7474			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243475	X-03094 levels	http://www.ebi.ac.uk/efo/EFO_0021188	X-03094 measurement	European	EUR	quantitative	7804			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243476	Glycerol levels	http://purl.obolibrary.org/obo/OBA_1000966	Glycerin level	European	EUR	quantitative	7800			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243477	Kynurenine levels	http://www.ebi.ac.uk/efo/EFO_0008529	kynurenine measurement	European	EUR	quantitative	7816			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243478	Mannitol levels	http://www.ebi.ac.uk/efo/EFO_0021027	mannitol measurement	European	EUR	quantitative	5917			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243479	Glycerol 3-phosphate levels	http://www.ebi.ac.uk/efo/EFO_0010488	glycerol-3-phosphate measurement	European	EUR	quantitative	7781			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243480	Acetylphosphate levels	http://www.ebi.ac.uk/efo/EFO_0021035	acetylphosphate measurement	European	EUR	quantitative	7789			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243481	Carnitine levels	http://www.ebi.ac.uk/efo/EFO_0010469	carnitine measurement	European	EUR	quantitative	7797			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243482	Choline levels	http://www.ebi.ac.uk/efo/EFO_0010116	choline measurement	European	EUR	quantitative	7750			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243483	N-acetylornithine levels	http://www.ebi.ac.uk/efo/EFO_0021538	N-acetylornithine measurement	European	EUR	quantitative	7574			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243484	N1-methyladenosine levels	http://www.ebi.ac.uk/efo/EFO_0021122	N1-methyladenosine measurement	European	EUR	quantitative	7813			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243485	3-methyl-2-oxovalerate levels	http://www.ebi.ac.uk/efo/EFO_0021021	3-methyl-2-oxovalerate measurement	European	EUR	quantitative	7779			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243486	3-methylhistidine levels	http://www.ebi.ac.uk/efo/EFO_0021004	3-methylhistidine measurement	European	EUR	quantitative	5885			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243487	3-phenylpropionate hydrocinnamate levels	http://www.ebi.ac.uk/efo/EFO_0021010	3-phenylpropionate hydrocinnamate measurement	European	EUR	quantitative	6182			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243488	Hippurate levels	http://www.ebi.ac.uk/efo/EFO_0010992	hippurate measurement	European	EUR	quantitative	7806			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243489	Benzoate levels	http://www.ebi.ac.uk/efo/EFO_0021150	benzoate measurement	European	EUR	quantitative	7756			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243490	Phenylacetate levels	http://www.ebi.ac.uk/efo/EFO_0021012	phenylacetate measurement	European	EUR	quantitative	4754			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243491	Glycerophosphorylcholine GPC levels	http://www.ebi.ac.uk/efo/EFO_0020018	glycerophosphorylcholine measurement	European	EUR	quantitative	7156			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243492	Aspartate levels	http://www.ebi.ac.uk/efo/EFO_0010462	aspartate measurement	European	EUR	quantitative	7721			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243493	X-04357 levels	http://www.ebi.ac.uk/efo/EFO_0021189	X-04357 measurement	European	EUR	quantitative	7502			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243494	X-04494 levels	http://www.ebi.ac.uk/efo/EFO_0021190	X-04494 measurement	European	EUR	quantitative	5007			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243495	X-04495 levels	http://www.ebi.ac.uk/efo/EFO_0021191	X-04495 measurement	European	EUR	quantitative	7490			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243496	X-04498 levels	http://www.ebi.ac.uk/efo/EFO_0021192	X-04498 measurement	European	EUR	quantitative	7160			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243497	X-04499--3,4-dihydroxybutyrate levels	http://www.ebi.ac.uk/efo/EFO_0021193	X-04499--3,4-dihydroxybutyrate measurement	European	EUR	quantitative	6948			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243498	X-04500 levels	http://www.ebi.ac.uk/efo/EFO_0021194	X-04500 measurement	European	EUR	quantitative	3647			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243499	Ibuprofen levels	http://www.ebi.ac.uk/efo/EFO_0021158	ibuprofen measurement	European	EUR	quantitative	1976			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243500	Dihomo-linoleate 20:2n6 levels	http://www.ebi.ac.uk/efo/EFO_0021064	dihomo-linoleate 20:2n6 measurement	European	EUR	quantitative	7800			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243501	X-18601 levels	http://www.ebi.ac.uk/efo/EFO_0021380	X-18601 measurement	European	EUR	quantitative	7663			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243502	2-hydroxystearate levels	http://www.ebi.ac.uk/efo/EFO_0021059	2-hydroxystearate measurement	European	EUR	quantitative	7763			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243503	Paraxanthine levels	http://www.ebi.ac.uk/efo/EFO_0021178	paraxanthine measurement	European	EUR	quantitative	7504			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243504	2-hydroxyhippurate salicylurate levels	http://www.ebi.ac.uk/efo/EFO_0010532	salicylurate measurement	European	EUR	quantitative	2592			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243505	X-05426 levels	http://www.ebi.ac.uk/efo/EFO_0021195	X-05426 measurement	European	EUR	quantitative	6357			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243506	Quinate levels	http://www.ebi.ac.uk/efo/EFO_0021167	quinate measurement	European	EUR	quantitative	6265			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243507	Indolelactate levels	http://www.ebi.ac.uk/efo/EFO_0020012	indolelactate measurement	European	EUR	quantitative	7378			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243508	Glycylvaline levels	http://www.ebi.ac.uk/efo/EFO_0021129	glycylvaline measurement	European	EUR	quantitative	2108			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243509	Gamma-glutamylleucine levels	http://www.ebi.ac.uk/efo/EFO_0021140	gamma-glutamylleucine measurement	European	EUR	quantitative	7802			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243510	Theobromine levels	http://www.ebi.ac.uk/efo/EFO_0021179	theobromine measurement	European	EUR	quantitative	7768			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243511	Theophylline levels	http://www.ebi.ac.uk/efo/EFO_0021180	theophylline measurement	European	EUR	quantitative	7393			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243512	Eicosapentaenoate EPA; 20:5n3 levels	http://www.ebi.ac.uk/efo/EFO_0021049	obsolete_eicosapentaenoate EPA; 20:5n3 measurement	European	EUR	quantitative	7816			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243513	Estrone 3-sulfate levels	http://www.ebi.ac.uk/efo/EFO_0007971	estrone conjugate measurement	European	EUR	quantitative	957			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243514	Glycocholate levels	http://www.ebi.ac.uk/efo/EFO_0010491	glycocholate measurement	European	EUR	quantitative	5995			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243515	Glycodeoxycholate levels	http://www.ebi.ac.uk/efo/EFO_0010493	glycodeoxycholate measurement	European	EUR	quantitative	1477			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243516	Taurochenodeoxycholate levels	http://www.ebi.ac.uk/efo/EFO_0010537	taurochenodeoxycholate measurement	European	EUR	quantitative	5716			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243517	Taurocholate levels	http://www.ebi.ac.uk/efo/EFO_0010538	taurocholate measurement	European	EUR	quantitative	4032			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243518	X-05907 levels	http://www.ebi.ac.uk/efo/EFO_0021196	X-05907 measurement	European	EUR	quantitative	7734			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243519	Docosahexaenoate DHA; 22:6n3 levels	http://www.ebi.ac.uk/efo/EFO_0021047	docosahexaenoate DHA; 22:6n3 measurement	European	EUR	quantitative	7818			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243520	1-stearoylglycerophosphoinositol levels	http://www.ebi.ac.uk/efo/EFO_0021094	1-stearoylglycerophosphoinositol measurement	European	EUR	quantitative	7694			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243521	X-06226 levels	http://www.ebi.ac.uk/efo/EFO_0021198	X-06226 measurement	European	EUR	quantitative	7623			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243522	X-06246 levels	http://www.ebi.ac.uk/efo/EFO_0021199	X-06246 measurement	European	EUR	quantitative	7358			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243523	X-06267 levels	http://www.ebi.ac.uk/efo/EFO_0021200	X-06267 measurement	European	EUR	quantitative	7075			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243524	X-06307 levels	http://www.ebi.ac.uk/efo/EFO_0021201	X-06307 measurement	European	EUR	quantitative	6774			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243525	X-06350 levels	http://www.ebi.ac.uk/efo/EFO_0021202	X-06350 measurement	European	EUR	quantitative	5161			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243526	X-06351 levels	http://www.ebi.ac.uk/efo/EFO_0021203	X-06351 measurement	European	EUR	quantitative	4791			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243527	Myo-inositol levels	http://www.ebi.ac.uk/efo/EFO_0010504	inositol measurement	European	EUR	quantitative	7803			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243528	Glucose levels	http://www.ebi.ac.uk/efo/EFO_0004468	glucose measurement	European	EUR	quantitative	7773			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243529	1,5-anhydroglucitol (1,5-ag) levels	http://www.ebi.ac.uk/efo/EFO_0008009	1,5 anhydroglucitol measurement	European	EUR	quantitative	7746			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243530	Erythritol levels	http://www.ebi.ac.uk/efo/EFO_0021171	erythritol measurement	European	EUR	quantitative	7776			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243531	2-hydroxybutyrate AHB levels	http://www.ebi.ac.uk/efo/EFO_0020999	2-hydroxybutyrate measurement	European	EUR	quantitative	7815			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243532	3-methyl-2-oxobutyrate levels	http://www.ebi.ac.uk/efo/EFO_0021020	3-methyl-2-oxobutyrate measurement	European	EUR	quantitative	7648			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243533	1,6-anhydroglucose levels	http://www.ebi.ac.uk/efo/EFO_0021028	1,6-anhydroglucose measurement	European	EUR	quantitative	3663			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243534	1-palmitoylglycerol 1-monopalmitin levels	http://www.ebi.ac.uk/efo/EFO_0021110	1-palmitoylglycerol 1-monopalmitin measurement	European	EUR	quantitative	7429			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243535	Saccharin levels	http://www.ebi.ac.uk/efo/EFO_0021168	saccharin measurement	European	EUR	quantitative	2449			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243536	1-oleoylglycerol 1-monoolein levels	http://www.ebi.ac.uk/efo/EFO_0021109	1-oleoylglycerol 1-monoolein measurement	European	EUR	quantitative	5717			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243537	1-stearoylglycerol (1-monostearin) levels	http://www.ebi.ac.uk/efo/EFO_0021111	1-stearoylglycerol 1-monostearin measurement	European	EUR	quantitative	6965			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243538	X-08402 levels	http://www.ebi.ac.uk/efo/EFO_0021205	X-08402 measurement	European	EUR	quantitative	7726			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243539	2-hydroxyisobutyrate levels	http://www.ebi.ac.uk/efo/EFO_0010979	2-hydroxyisobutyrate measurement	European	EUR	quantitative	6539			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243540	X-08766 levels	http://www.ebi.ac.uk/efo/EFO_0021206	X-08766 measurement	European	EUR	quantitative	6050			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243541	4-methyl-2-oxopentanoate levels	http://www.ebi.ac.uk/efo/EFO_0021022	4-methyl-2-oxopentanoate measurement	European	EUR	quantitative	7776			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243542	Phenyllactate (pla) levels	http://www.ebi.ac.uk/efo/EFO_0021511	phenyllactate measurement	European	EUR	quantitative	6064			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243543	Homocitrulline levels	http://www.ebi.ac.uk/efo/EFO_0021018	homocitrulline measurement	European	EUR	quantitative	4135			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243544	Aspartylphenylalanine levels	http://www.ebi.ac.uk/efo/EFO_0021127	aspartylphenylalanine measurement	European	EUR	quantitative	3948			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243545	Levulinate 4-oxovalerate levels	http://www.ebi.ac.uk/efo/EFO_0021024	levulinate 4-oxovalerate measurement	European	EUR	quantitative	6982			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243546	Palmitoylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0021044	palmitoylcarnitine measurement	European	EUR	quantitative	7701			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243547	X-08988 levels	http://www.ebi.ac.uk/efo/EFO_0021207	X-08988 measurement	European	EUR	quantitative	7776			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243548	X-09026 levels	http://www.ebi.ac.uk/efo/EFO_0021208	X-09026 measurement	European	EUR	quantitative	7627			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243549	X-09108 levels	http://www.ebi.ac.uk/efo/EFO_0021209	X-09108 measurement	European	EUR	quantitative	6910			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243550	Cholate levels	http://www.ebi.ac.uk/efo/EFO_0021509	cholate measurement	European	EUR	quantitative	5929			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243551	X-09706 levels	http://www.ebi.ac.uk/efo/EFO_0021210	X-09706 measurement	European	EUR	quantitative	7697			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243552	X-10395 levels	http://www.ebi.ac.uk/efo/EFO_0021213	X-10395 measurement	European	EUR	quantitative	7784			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243553	X-10429 levels	http://www.ebi.ac.uk/efo/EFO_0021214	X-10429 measurement	European	EUR	quantitative	6807			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243554	X-10500 levels	http://www.ebi.ac.uk/efo/EFO_0021215	X-10500 measurement	European	EUR	quantitative	7751			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243555	X-10506 levels	http://www.ebi.ac.uk/efo/EFO_0021216	X-10506 measurement	European	EUR	quantitative	7710			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243556	X-10510 levels	http://www.ebi.ac.uk/efo/EFO_0021217	X-10510 measurement	European	EUR	quantitative	7792			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243557	1-linoleoylglycerol 1-monolinolein levels	http://www.ebi.ac.uk/efo/EFO_0021108	1-linoleoylglycerol 1-monolinolein measurement	European	EUR	quantitative	2797			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243558	Indoleacetate levels	http://www.ebi.ac.uk/efo/EFO_0021015	indoleacetate measurement	European	EUR	quantitative	7618			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243559	Hyodeoxycholate levels	http://www.ebi.ac.uk/efo/EFO_0010499	hyodeoxycholate measurement	European	EUR	quantitative	6025			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243560	3-indoxyl sulfate levels	http://www.ebi.ac.uk/efo/EFO_0010502	indoxyl sulfate measurement	European	EUR	quantitative	7787			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243561	N-acetylglycine levels	http://www.ebi.ac.uk/efo/EFO_0021002	N-acetylglycine measurement	European	EUR	quantitative	7135			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243562	Bilirubin (z,z) levels	http://www.ebi.ac.uk/efo/EFO_0004570	bilirubin measurement	European	EUR	quantitative	6812			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243563	Creatine levels	http://purl.obolibrary.org/obo/OBA_1001005	creatine level	European	EUR	quantitative	7822			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243564	Erythrose levels	http://www.ebi.ac.uk/efo/EFO_0021026	erythrose measurement	European	EUR	quantitative	7263			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243565	Glycerol 2-phosphate levels	http://www.ebi.ac.uk/efo/EFO_0021152	glycerol 2-phosphate measurement	European	EUR	quantitative	5912			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243566	Threonate levels	http://www.ebi.ac.uk/efo/EFO_0021032	threonate measurement	European	EUR	quantitative	7782			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243567	X-10810 levels	http://www.ebi.ac.uk/efo/EFO_0021218	X-10810 measurement	European	EUR	quantitative	7232			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243568	Cysteine levels	http://www.ebi.ac.uk/efo/EFO_0021000	cysteine measurement	European	EUR	quantitative	7692			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243569	Pyroglutamylglycine levels	http://www.ebi.ac.uk/efo/EFO_0021133	pyroglutamylglycine measurement	European	EUR	quantitative	1586			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243570	N-(2-furoyl)glycine levels	http://www.ebi.ac.uk/efo/EFO_0021165	N-2-furoylglycine measurement	European	EUR	quantitative	604			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243571	DSGEGDFXAEGGGVR levels	http://www.ebi.ac.uk/efo/EFO_0021136	DSGEGDFXAEGGGVR measurement	European	EUR	quantitative	5371			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243572	Pyridoxate levels	http://www.ebi.ac.uk/efo/EFO_0010527	pyridoxate measurement	European	EUR	quantitative	7703			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243573	Androsterone sulfate levels	http://www.ebi.ac.uk/efo/EFO_0021117	androsterone sulfate measurement	European	EUR	quantitative	7785			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243574	3-carboxy-4-methyl-5-propyl-2-furanpropanoate (cmpf) levels	http://www.ebi.ac.uk/efo/EFO_0021053	3-carboxy-4-methyl-5-propyl-2-furanpropanoate CMPF measurement	European	EUR	quantitative	7812			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243575	3-(4-hydroxyphenyl)lactate levels	http://www.ebi.ac.uk/efo/EFO_0021008	3- 4-hydroxyphenyl lactate measurement	European	EUR	quantitative	7795			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243576	Acetylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0021038	acetylcarnitine measurement	European	EUR	quantitative	7805			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243577	Serine levels	http://www.ebi.ac.uk/efo/EFO_0009774	serine measurement	European	EUR	quantitative	7796			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243578	Trans-4-hydroxyproline levels	http://www.ebi.ac.uk/efo/EFO_0010498	hydroxyproline measurement	European	EUR	quantitative	7802			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243579	Glutamate levels	http://www.ebi.ac.uk/efo/EFO_0010487	glutamate measurement	European	EUR	quantitative	7804			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243580	Hexanoylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0021040	hexanoylcarnitine measurement	European	EUR	quantitative	7786			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243581	Glycine levels	http://www.ebi.ac.uk/efo/EFO_0009767	glycine measurement	European	EUR	quantitative	7802			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243582	Alanine levels	http://www.ebi.ac.uk/efo/EFO_0009765	alanine measurement	European	EUR	quantitative	7788			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243583	Glycochenodeoxycholate levels	http://www.ebi.ac.uk/efo/EFO_0010490	glycochenodeoxycholate measurement	European	EUR	quantitative	7087			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243584	2-aminobutyrate levels	http://www.ebi.ac.uk/efo/EFO_0020017	2-aminobutyrate measurement	European	EUR	quantitative	7814			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243585	Scyllo-inositol levels	http://www.ebi.ac.uk/efo/EFO_0011001	scyllo-inositol measurement	European	EUR	quantitative	6500			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243586	Dodecanedioate levels	http://www.ebi.ac.uk/efo/EFO_0021054	dodecanedioate measurement	European	EUR	quantitative	6478			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243587	Gamma-glutamylvaline levels	http://www.ebi.ac.uk/efo/EFO_0021145	gamma-glutamylvaline measurement	European	EUR	quantitative	7753			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243588	Indolepropionate levels	http://www.ebi.ac.uk/efo/EFO_0021016	indolepropionate measurement	European	EUR	quantitative	7803			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243589	Butyrylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0020010	butyrylcarnitine measurement	European	EUR	quantitative	7796			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243590	Myristoleate 14:1n5 levels	http://www.ebi.ac.uk/efo/EFO_0021068	myristoleate 14:1n5 measurement	European	EUR	quantitative	7804			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243591	Dehydroisoandrosterone sulfate DHEA-S levels	http://www.ebi.ac.uk/efo/EFO_0021119	dehydroisoandrosterone sulfate DHEA-S measurement	European	EUR	quantitative	7793			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243592	3-methylxanthine levels	http://www.ebi.ac.uk/efo/EFO_0021175	3-methylxanthine measurement	European	EUR	quantitative	5396			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243593	Propionylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0020942	propionylcarnitine measurement	European	EUR	quantitative	7813			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243594	Caproate 6:0 levels	http://www.ebi.ac.uk/efo/EFO_0021102	caproate 6:0 measurement	European	EUR	quantitative	7811			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243595	Caprylate 8:0 levels	http://www.ebi.ac.uk/efo/EFO_0021103	caprylate 8:0 measurement	European	EUR	quantitative	7802			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243596	10-undecenoate (11:1n1) levels	http://www.ebi.ac.uk/efo/EFO_0021099	10-undecenoate 11:1n1 measurement	European	EUR	quantitative	7806			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243597	Docosapentaenoate n3 DPA; 22:5n3 levels	http://www.ebi.ac.uk/efo/EFO_0021048	docosapentaenoate n3 DPA; 22:5n3 measurement	European	EUR	quantitative	7821			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243598	X-11204 levels	http://www.ebi.ac.uk/efo/EFO_0021219	X-11204 measurement	European	EUR	quantitative	7799			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243599	X-02269 levels	http://www.ebi.ac.uk/efo/EFO_0021183	X-02269 measurement	European	EUR	quantitative	7701			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243600	Phenol sulfate levels	http://www.ebi.ac.uk/efo/EFO_0021011	phenol sulfate measurement	European	EUR	quantitative	7810			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243601	X-06126 levels	http://www.ebi.ac.uk/efo/EFO_0021197	X-06126 measurement	European	EUR	quantitative	7785			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243602	X-07765 levels	http://www.ebi.ac.uk/efo/EFO_0021204	X-07765 measurement	European	EUR	quantitative	2170			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243603	X-11247 levels	http://www.ebi.ac.uk/efo/EFO_0021220	X-11247 measurement	European	EUR	quantitative	7403			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243604	X-11261 levels	http://www.ebi.ac.uk/efo/EFO_0021221	X-11261 measurement	European	EUR	quantitative	7771			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243605	Bilirubin (E,E) levels	http://www.ebi.ac.uk/efo/EFO_0004570	bilirubin measurement	European	EUR	quantitative	7748			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243606	X-02249 levels	http://www.ebi.ac.uk/efo/EFO_0021182	X-02249 measurement	European	EUR	quantitative	7818			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243607	Heme levels	http://www.ebi.ac.uk/efo/EFO_0800158	heme measurement	European	EUR	quantitative	6380			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243608	X-11299 levels	http://www.ebi.ac.uk/efo/EFO_0021222	X-11299 measurement	European	EUR	quantitative	7347			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243609	X-11315 levels	http://www.ebi.ac.uk/efo/EFO_0021223	X-11315 measurement	European	EUR	quantitative	7785			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243610	X-11317 levels	http://www.ebi.ac.uk/efo/EFO_0021224	X-11317 measurement	European	EUR	quantitative	7811			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243611	1-linoleoylglycerophosphoethanolamine levels	http://www.ebi.ac.uk/efo/EFO_0021084	1-linoleoylglycerophosphoethanolamine measurement	European	EUR	quantitative	7817			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243612	X-11327 levels	http://www.ebi.ac.uk/efo/EFO_0021225	X-11327 measurement	European	EUR	quantitative	7671			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243613	X-11334 levels	http://www.ebi.ac.uk/efo/EFO_0021226	X-11334 measurement	European	EUR	quantitative	5462			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243614	3-dehydrocarnitine levels	http://www.ebi.ac.uk/efo/EFO_0021037	3-dehydrocarnitine measurement	European	EUR	quantitative	7809			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243615	Pyroglutamine levels	http://www.ebi.ac.uk/efo/EFO_0005408	pyroglutamine measurement	European	EUR	quantitative	7800			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243616	C-glycosyltryptophan levels	http://www.ebi.ac.uk/efo/EFO_0021014	C-glycosyltryptophan measurement	European	EUR	quantitative	7786			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243617	X-11374 levels	http://www.ebi.ac.uk/efo/EFO_0021227	X-11374 measurement	European	EUR	quantitative	2609			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243618	X-11381 levels	http://www.ebi.ac.uk/efo/EFO_0021228	X-11381 measurement	European	EUR	quantitative	7753			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243619	X-03056--N-[3- 2-Oxopyrrolidin-1-yl propyl]acetamide levels	http://www.ebi.ac.uk/efo/EFO_0021186	X-03056--N-[3- 2-Oxopyrrolidin-1-yl propyl]acetamide measurement	European	EUR	quantitative	7812			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243620	X-11412 levels	http://www.ebi.ac.uk/efo/EFO_0021229	X-11412 measurement	European	EUR	quantitative	6935			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243621	X-01911 levels	http://www.ebi.ac.uk/efo/EFO_0021181	X-01911 measurement	European	EUR	quantitative	6360			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243622	X-11422--xanthine levels	http://www.ebi.ac.uk/efo/EFO_0021230	X-11422--xanthine measurement	European	EUR	quantitative	6346			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243623	O-sulfo-l-tyrosine levels	http://www.ebi.ac.uk/efo/EFO_0021231	X-11423--O-sulfo-L-tyrosine measurement	European	EUR	quantitative	7765			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243624	X-09789 levels	http://www.ebi.ac.uk/efo/EFO_0021211	X-09789 measurement	European	EUR	quantitative	7805			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243625	X-11437 levels	http://www.ebi.ac.uk/efo/EFO_0021232	X-11437 measurement	European	EUR	quantitative	6782			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243626	X-11438 levels	http://www.ebi.ac.uk/efo/EFO_0021233	X-11438 measurement	European	EUR	quantitative	7084			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243627	X-11440 levels	http://www.ebi.ac.uk/efo/EFO_0021234	X-11440 measurement	European	EUR	quantitative	7686			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243628	X-11441 levels	http://www.ebi.ac.uk/efo/EFO_0021235	X-11441 measurement	European	EUR	quantitative	7072			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243629	X-11442 levels	http://www.ebi.ac.uk/efo/EFO_0021236	X-11442 measurement	European	EUR	quantitative	7142			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243630	X-11444 levels	http://www.ebi.ac.uk/efo/EFO_0021237	X-11444 measurement	European	EUR	quantitative	7758			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243631	X-11445--5-alpha-pregnan-3beta,20alpha-disulfate levels	http://www.ebi.ac.uk/efo/EFO_0021238	X-11445--5-alpha-pregnan-3beta,20alpha-disulfate measurement	European	EUR	quantitative	2570			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243632	X-11452 levels	http://www.ebi.ac.uk/efo/EFO_0021239	X-11452 measurement	European	EUR	quantitative	6519			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243633	X-11469 levels	http://www.ebi.ac.uk/efo/EFO_0021240	X-11469 measurement	European	EUR	quantitative	7779			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243634	X-11470 levels	http://www.ebi.ac.uk/efo/EFO_0021241	X-11470 measurement	European	EUR	quantitative	7271			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243635	X-11478 levels	http://www.ebi.ac.uk/efo/EFO_0021242	X-11478 measurement	European	EUR	quantitative	6593			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243636	X-11483 levels	http://www.ebi.ac.uk/efo/EFO_0021243	X-11483 measurement	European	EUR	quantitative	4608			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243637	X-11485 levels	http://www.ebi.ac.uk/efo/EFO_0021244	X-11485 measurement	European	EUR	quantitative	4544			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243638	X-11491 levels	http://www.ebi.ac.uk/efo/EFO_0021245	X-11491 measurement	European	EUR	quantitative	6584			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243639	X-11497 levels	http://www.ebi.ac.uk/efo/EFO_0021246	X-11497 measurement	European	EUR	quantitative	7481			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243640	HWESASXX levels	http://www.ebi.ac.uk/efo/EFO_0021147	HWESASXX measurement	European	EUR	quantitative	7700			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243641	X-11521 levels	http://www.ebi.ac.uk/efo/EFO_0021247	X-11521 measurement	European	EUR	quantitative	7193			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243642	X-11529 levels	http://www.ebi.ac.uk/efo/EFO_0021248	X-11529 measurement	European	EUR	quantitative	6664			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243643	X-11530 levels	http://www.ebi.ac.uk/efo/EFO_0021249	X-11530 measurement	European	EUR	quantitative	7409			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243644	X-11537 levels	http://www.ebi.ac.uk/efo/EFO_0021250	X-11537 measurement	European	EUR	quantitative	2719			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243645	X-11538 levels	http://www.ebi.ac.uk/efo/EFO_0021251	X-11538 measurement	European	EUR	quantitative	7804			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243646	X-11540 levels	http://www.ebi.ac.uk/efo/EFO_0021252	X-11540 measurement	European	EUR	quantitative	2688			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243647	X-11546 levels	http://www.ebi.ac.uk/efo/EFO_0021253	X-11546 measurement	European	EUR	quantitative	2015			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243648	X-11550 levels	http://www.ebi.ac.uk/efo/EFO_0021254	X-11550 measurement	European	EUR	quantitative	7776			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243649	X-11552 levels	http://www.ebi.ac.uk/efo/EFO_0021255	X-11552 measurement	European	EUR	quantitative	2170			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243650	X-11593--O-methylascorbate levels	http://www.ebi.ac.uk/efo/EFO_0020015	X-11593 measurement	European	EUR	quantitative	7788			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243651	Adrenate 22:4n6 levels	http://www.ebi.ac.uk/efo/EFO_0021062	adrenate 22:4n6 measurement	European	EUR	quantitative	7778			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243652	Homostachydrine levels	http://www.ebi.ac.uk/efo/EFO_0021164	homostachydrine measurement	European	EUR	quantitative	3003			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243653	ADSGEGDFXAEGGGVR levels	http://www.ebi.ac.uk/efo/EFO_0021135	ADSGEGDFXAEGGGVR measurement	European	EUR	quantitative	5588			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243654	X-11786--methylcysteine levels	http://www.ebi.ac.uk/efo/EFO_0021257	X-11786--methylcysteine measurement	European	EUR	quantitative	2811			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243655	X-11787 levels	http://www.ebi.ac.uk/efo/EFO_0021258	X-11787 measurement	European	EUR	quantitative	7811			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243656	X-11792 levels	http://www.ebi.ac.uk/efo/EFO_0021259	X-11792 measurement	European	EUR	quantitative	2442			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243657	X-11793--oxidized bilirubin levels	http://www.ebi.ac.uk/efo/EFO_0021260	X-11793--oxidized bilirubin measurement	European	EUR	quantitative	7611			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243658	X-11795 levels	http://www.ebi.ac.uk/efo/EFO_0021261	X-11795 measurement	European	EUR	quantitative	7763			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243659	X-11799 levels	http://www.ebi.ac.uk/efo/EFO_0021262	X-11799 measurement	European	EUR	quantitative	5038			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243660	X-11805 levels	http://www.ebi.ac.uk/efo/EFO_0021263	X-11805 measurement	European	EUR	quantitative	2814			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243661	X-11818 levels	http://www.ebi.ac.uk/efo/EFO_0021264	X-11818 measurement	European	EUR	quantitative	6790			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243662	X-11820 levels	http://www.ebi.ac.uk/efo/EFO_0021265	X-11820 measurement	European	EUR	quantitative	7710			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243663	2-hydroxyacetaminophen sulfate levels	http://www.ebi.ac.uk/efo/EFO_0021153	2-hydroxyacetaminophen sulfate measurement	European	EUR	quantitative	1688			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243664	2-methoxyacetaminophen sulfate levels	http://www.ebi.ac.uk/efo/EFO_0021154	2-methoxyacetaminophen sulfate measurement	European	EUR	quantitative	1086			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243665	X-11843 levels	http://www.ebi.ac.uk/efo/EFO_0021266	X-11843 measurement	European	EUR	quantitative	3938			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243666	X-11845 levels	http://www.ebi.ac.uk/efo/EFO_0021267	X-11845 measurement	European	EUR	quantitative	2741			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243667	X-11847 levels	http://www.ebi.ac.uk/efo/EFO_0021268	X-11847 measurement	European	EUR	quantitative	6059			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243668	X-11849 levels	http://www.ebi.ac.uk/efo/EFO_0021269	X-11849 measurement	European	EUR	quantitative	5350			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243669	X-11850 levels	http://www.ebi.ac.uk/efo/EFO_0021270	X-11850 measurement	European	EUR	quantitative	4868			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243670	X-11852 levels	http://www.ebi.ac.uk/efo/EFO_0021271	X-11852 measurement	European	EUR	quantitative	2974			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243671	X-11858 levels	http://www.ebi.ac.uk/efo/EFO_0021272	X-11858 measurement	European	EUR	quantitative	3427			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243672	X-11859 levels	http://www.ebi.ac.uk/efo/EFO_0021273	X-11859 measurement	European	EUR	quantitative	2721			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243673	X-11876 levels	http://www.ebi.ac.uk/efo/EFO_0021274	X-11876 measurement	European	EUR	quantitative	4965			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243674	1-arachidonoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021076	1-arachidonoylglycerophosphocholine measurement	European	EUR	quantitative	7507			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243675	1-palmitoleoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021088	1-palmitoleoylglycerophosphocholine measurement	European	EUR	quantitative	7812			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243676	X-11905 levels	http://www.ebi.ac.uk/efo/EFO_0021275	X-11905 measurement	European	EUR	quantitative	4761			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243677	X-12007 levels	http://www.ebi.ac.uk/efo/EFO_0021276	X-12007 measurement	European	EUR	quantitative	1362			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243678	X-12013 levels	http://www.ebi.ac.uk/efo/EFO_0021277	X-12013 measurement	European	EUR	quantitative	1948			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243679	Gamma-glutamylmethionine levels	http://www.ebi.ac.uk/efo/EFO_0021141	gamma-glutamylmethionine measurement	European	EUR	quantitative	2240			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243680	Gamma-glutamylthreonine levels	http://www.ebi.ac.uk/efo/EFO_0021143	gamma-glutamylthreonine measurement	European	EUR	quantitative	4016			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243681	X-12029 levels	http://www.ebi.ac.uk/efo/EFO_0021278	X-12029 measurement	European	EUR	quantitative	7564			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243682	Salicyluric glucuronide levels	http://www.ebi.ac.uk/efo/EFO_0021162	salicyluric glucuronide measurement	European	EUR	quantitative	832			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243683	X-12038 levels	http://www.ebi.ac.uk/efo/EFO_0021279	X-12038 measurement	European	EUR	quantitative	7758			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243684	X-12039 levels	http://www.ebi.ac.uk/efo/EFO_0021280	X-12039 measurement	European	EUR	quantitative	5461			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243685	X-12040 levels	http://www.ebi.ac.uk/efo/EFO_0021281	X-12040 measurement	European	EUR	quantitative	559			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243686	X-12056 levels	http://www.ebi.ac.uk/efo/EFO_0021282	X-12056 measurement	European	EUR	quantitative	4130			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243687	X-12063 levels	http://www.ebi.ac.uk/efo/EFO_0021283	X-12063 measurement	European	EUR	quantitative	7197			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243688	Gamma-tocopherol levels	http://www.ebi.ac.uk/efo/EFO_0007899	gamma-tocopherol measurement	European	EUR	quantitative	6226			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243689	Gamma-glutamylphenylalanine levels	http://www.ebi.ac.uk/efo/EFO_0021142	gamma-glutamylphenylalanine measurement	European	EUR	quantitative	7753			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243690	P-acetamidophenylglucuronide levels	http://www.ebi.ac.uk/efo/EFO_0021160	p-acetamidophenylglucuronide measurement	European	EUR	quantitative	1494			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243691	Isobutyrylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0021023	isobutyrylcarnitine measurement	European	EUR	quantitative	7812			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243692	Pseudouridine levels	http://www.ebi.ac.uk/efo/EFO_0021126	pseudouridine measurement	European	EUR	quantitative	7785			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243693	Valerate levels	http://www.ebi.ac.uk/efo/EFO_0021112	valerate measurement	European	EUR	quantitative	4102			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243694	Palmitoleate 16:1n7 levels	http://www.ebi.ac.uk/efo/EFO_0021072	palmitoleate 16:1n7 measurement	European	EUR	quantitative	7776			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243695	Alpha-ketoglutarate levels	http://www.ebi.ac.uk/efo/EFO_0010457	Alpha ketoglutarate measurement	European	EUR	quantitative	6130			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243696	Erythronate levels	http://www.ebi.ac.uk/efo/EFO_0021025	erythronate measurement	European	EUR	quantitative	7752			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243697	Lathosterol levels	http://www.ebi.ac.uk/efo/EFO_0021121	lathosterol measurement	European	EUR	quantitative	5457			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243698	X-12092 levels	http://www.ebi.ac.uk/efo/EFO_0021284	X-12092 measurement	European	EUR	quantitative	7500			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243699	X-12093 levels	http://www.ebi.ac.uk/efo/EFO_0021285	X-12093 measurement	European	EUR	quantitative	2854			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243700	X-12094 levels	http://www.ebi.ac.uk/efo/EFO_0021286	X-12094 measurement	European	EUR	quantitative	7467			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243701	X-12095--N1-methyl-3-pyridone-4-carboxamide levels	http://www.ebi.ac.uk/efo/EFO_0021287	X-12095--N1-methyl-3-pyridone-4-carboxamide measurement	European	EUR	quantitative	7711			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243702	X-12100--hydroxytryptophan levels	http://www.ebi.ac.uk/efo/EFO_0021288	X-12100--hydroxytryptophan measurement	European	EUR	quantitative	7499			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243703	X-12116 levels	http://www.ebi.ac.uk/efo/EFO_0021289	X-12116 measurement	European	EUR	quantitative	3039			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243704	Eicosenoate 20:1n9 or 11 levels	http://www.ebi.ac.uk/efo/EFO_0021065	eicosenoate 20:1n9 or 11 measurement	European	EUR	quantitative	7799			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243705	X-12188 levels	http://www.ebi.ac.uk/efo/EFO_0021290	X-12188 measurement	European	EUR	quantitative	832			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243706	X-12189 levels	http://www.ebi.ac.uk/efo/EFO_0021291	X-12189 measurement	European	EUR	quantitative	481			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243707	X-12206 levels	http://www.ebi.ac.uk/efo/EFO_0021292	X-12206 measurement	European	EUR	quantitative	2795			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243708	X-12212 levels	http://www.ebi.ac.uk/efo/EFO_0021293	X-12212 measurement	European	EUR	quantitative	4566			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243709	X-12216 levels	http://www.ebi.ac.uk/efo/EFO_0021294	X-12216 measurement	European	EUR	quantitative	5369			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243710	X-12217 levels	http://www.ebi.ac.uk/efo/EFO_0021295	X-12217 measurement	European	EUR	quantitative	6469			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243711	X-12230 levels	http://www.ebi.ac.uk/efo/EFO_0021296	X-12230 measurement	European	EUR	quantitative	5649			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243712	X-12231 levels	http://www.ebi.ac.uk/efo/EFO_0021297	X-12231 measurement	European	EUR	quantitative	5111			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243713	X-12236 levels	http://www.ebi.ac.uk/efo/EFO_0021298	X-12236 measurement	European	EUR	quantitative	1924			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243714	X-12244--N-acetylcarnosine levels	http://www.ebi.ac.uk/efo/EFO_0021299	X-12244--N-acetylcarnosine measurement	European	EUR	quantitative	6608			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243715	X-12253 levels	http://www.ebi.ac.uk/efo/EFO_0021300	X-12253 measurement	European	EUR	quantitative	6004			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243716	X-12261 levels	http://www.ebi.ac.uk/efo/EFO_0021301	X-12261 measurement	European	EUR	quantitative	1050			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243717	X-12329 levels	http://www.ebi.ac.uk/efo/EFO_0021302	X-12329 measurement	European	EUR	quantitative	867			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243718	X-10346 levels	http://www.ebi.ac.uk/efo/EFO_0021212	X-10346 measurement	European	EUR	quantitative	4207			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243719	ADpSGEGDFXAEGGGVR levels	http://www.ebi.ac.uk/efo/EFO_0021134	ADpSGEGDFXAEGGGVR measurement	European	EUR	quantitative	3939			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243720	1-eicosatrienoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021081	1-eicosatrienoylglycerophosphocholine measurement	European	EUR	quantitative	7809			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243721	1-docosahexaenoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021079	1-docosahexaenoylglycerophosphocholine measurement	European	EUR	quantitative	7798			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243722	X-12405 levels	http://www.ebi.ac.uk/efo/EFO_0021303	X-12405 measurement	European	EUR	quantitative	6676			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243723	X-12407 levels	http://www.ebi.ac.uk/efo/EFO_0021304	X-12407 measurement	European	EUR	quantitative	2814			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243724	X-12428 levels	http://www.ebi.ac.uk/efo/EFO_0021305	X-12428 measurement	European	EUR	quantitative	1439			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243725	1-eicosadienoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021080	1-eicosadienoylglycerophosphocholine measurement	European	EUR	quantitative	6892			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243726	X-12435 levels	http://www.ebi.ac.uk/efo/EFO_0021306	X-12435 measurement	European	EUR	quantitative	231			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243727	X-12441--12-hydroxyeicosatetraenoate 12-HETE levels	http://www.ebi.ac.uk/efo/EFO_0021307	X-12441--12-hydroxyeicosatetraenoate 12-HETE measurement	European	EUR	quantitative	2761			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243728	X-12442--5,8-tetradecadienoate levels	http://www.ebi.ac.uk/efo/EFO_0021308	X12442--5,8-tetradecadienoate measurement	European	EUR	quantitative	7780			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243729	X-12443 levels	http://www.ebi.ac.uk/efo/EFO_0021309	X-12443 measurement	European	EUR	quantitative	5357			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243730	X-12450 levels	http://www.ebi.ac.uk/efo/EFO_0021310	X-12450 measurement	European	EUR	quantitative	6432			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243731	X-12456 levels	http://www.ebi.ac.uk/efo/EFO_0021311	X-12456 measurement	European	EUR	quantitative	4774			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243732	X-12465 levels	http://www.ebi.ac.uk/efo/EFO_0021312	X-12465 measurement	European	EUR	quantitative	5883			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243733	Piperine levels	http://www.ebi.ac.uk/efo/EFO_0021166	piperine measurement	European	EUR	quantitative	7173			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243734	Octanoylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0021042	octanoylcarnitine measurement	European	EUR	quantitative	7790			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243735	Alpha-hydroxyisovalerate levels	http://www.ebi.ac.uk/efo/EFO_0010984	3-hydroxyisovalerate measurement	European	EUR	quantitative	7668			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243736	N-acetylthreonine levels	http://www.ebi.ac.uk/efo/EFO_0800020	N-acetylthreonine measurement	European	EUR	quantitative	6909			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243737	Decanoylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0021039	decanoylcarnitine measurement	European	EUR	quantitative	7766			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243738	1-palmitoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021089	1-palmitoylglycerophosphocholine measurement	European	EUR	quantitative	7803			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243739	1-heptadecanoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021082	1-heptadecanoylglycerophosphocholine measurement	European	EUR	quantitative	7422			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243740	1-oleoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021086	1-oleoylglycerophosphocholine measurement	European	EUR	quantitative	7812			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243741	1-stearoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021092	1-stearoylglycerophosphocholine measurement	European	EUR	quantitative	7817			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243742	5-dodecenoate 12:1n7 levels	http://www.ebi.ac.uk/efo/EFO_0021100	5-dodecenoate 12:1n7 measurement	European	EUR	quantitative	7770			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243743	Stearidonate 18:4n3 levels	http://www.ebi.ac.uk/efo/EFO_0021075	stearidonate 18:4n3 measurement	European	EUR	quantitative	7775			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243744	10-heptadecenoate 17:1n7 levels	http://www.ebi.ac.uk/efo/EFO_0021060	10-heptadecenoate 17:1n7 measurement	European	EUR	quantitative	7795			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243745	10-nonadecenoate 19:1n9 levels	http://www.ebi.ac.uk/efo/EFO_0021061	10-nonadecenoate 19:1n9 measurement	European	EUR	quantitative	7789			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243746	Epiandrosterone sulfate levels	http://www.ebi.ac.uk/efo/EFO_0021120	epiandrosterone sulfate measurement	European	EUR	quantitative	7769			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243747	Linolenate [alpha or gamma; 18:3n3 or 6] levels	http://www.ebi.ac.uk/efo/EFO_0021050	linolenate [alpha or gamma; 18:3n3 or 6] measurement	European	EUR	quantitative	7786			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243748	X-12510--2-aminooctanoic acid levels	http://www.ebi.ac.uk/efo/EFO_0021313	X-12510--2-aminooctanoic acid measurement	European	EUR	quantitative	7566			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243749	X-12524 levels	http://www.ebi.ac.uk/efo/EFO_0021314	X-12524 measurement	European	EUR	quantitative	7809			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243750	Bilirubin (E,Z or Z,E) levels	http://www.ebi.ac.uk/efo/EFO_0004570	bilirubin measurement	European	EUR	quantitative	5295			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243751	Metoprolol acid metabolite levels	http://www.ebi.ac.uk/efo/EFO_0021159	metoprolol acid metabolite measurement	European	EUR	quantitative	286			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243752	X-12544 levels	http://www.ebi.ac.uk/efo/EFO_0021315	X-12544 measurement	European	EUR	quantitative	5893			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243753	X-12556 levels	http://www.ebi.ac.uk/efo/EFO_0021316	X-12556 measurement	European	EUR	quantitative	7483			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243754	1-arachidonoylglycerophosphoinositol levels	http://www.ebi.ac.uk/efo/EFO_0021078	1-arachidonoylglycerophosphoinositol measurement	European	EUR	quantitative	7797			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243755	X-12627 levels	http://www.ebi.ac.uk/efo/EFO_0021317	X-12627 measurement	European	EUR	quantitative	7419			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243756	X-12644 levels	http://www.ebi.ac.uk/efo/EFO_0021318	X-12644 measurement	European	EUR	quantitative	7795			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243757	X-12645 levels	http://www.ebi.ac.uk/efo/EFO_0021319	X-12645 measurement	European	EUR	quantitative	5254			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243758	Asparagine levels	http://www.ebi.ac.uk/efo/EFO_0009766	asparagine measurement	European	EUR	quantitative	7761			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243759	X-12680 levels	http://www.ebi.ac.uk/efo/EFO_0021320	X-12680 measurement	European	EUR	quantitative	2311			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243760	X-12696 levels	http://www.ebi.ac.uk/efo/EFO_0021321	X-12696 measurement	European	EUR	quantitative	7409			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243761	X-12704 levels	http://www.ebi.ac.uk/efo/EFO_0021322	X-12704 measurement	European	EUR	quantitative	1813			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243762	X-12712 levels	http://www.ebi.ac.uk/efo/EFO_0021323	X-12712 measurement	European	EUR	quantitative	260			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243763	X-12717 levels	http://www.ebi.ac.uk/efo/EFO_0021324	X-12717 measurement	European	EUR	quantitative	1632			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243764	X-12719 levels	http://www.ebi.ac.uk/efo/EFO_0021325	X-12719 measurement	European	EUR	quantitative	1539			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243765	X-12726 levels	http://www.ebi.ac.uk/efo/EFO_0021326	X-12726 measurement	European	EUR	quantitative	5495			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243766	X-12728 levels	http://www.ebi.ac.uk/efo/EFO_0021327	X-12728 measurement	European	EUR	quantitative	537			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243767	X-12729 levels	http://www.ebi.ac.uk/efo/EFO_0021328	X-12729 measurement	European	EUR	quantitative	1753			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243768	X-12734 levels	http://www.ebi.ac.uk/efo/EFO_0021329	X-12734 measurement	European	EUR	quantitative	5616			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243769	X-12740 levels	http://www.ebi.ac.uk/efo/EFO_0021330	X-12740 measurement	European	EUR	quantitative	3731			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243770	X-12749 levels	http://www.ebi.ac.uk/efo/EFO_0021331	X-12749 measurement	European	EUR	quantitative	7178			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243771	3-(cystein-S-yl)acetaminophen levels	http://www.ebi.ac.uk/efo/EFO_0021155	3-cystein-S-ylacetaminophen measurement	European	EUR	quantitative	1024			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243772	Stachydrine levels	http://www.ebi.ac.uk/efo/EFO_0021169	stachydrine measurement	European	EUR	quantitative	6745			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243773	1-methylxanthine levels	http://www.ebi.ac.uk/efo/EFO_0021174	1-methylxanthine measurement	European	EUR	quantitative	5504			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243774	7-methylxanthine levels	http://www.ebi.ac.uk/efo/EFO_0021176	7-methylxanthine measurement	European	EUR	quantitative	5901			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243775	1-methylurate levels	http://www.ebi.ac.uk/efo/EFO_0021173	1-methylurate measurement	European	EUR	quantitative	5520			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243776	1,7-dimethylurate levels	http://www.ebi.ac.uk/efo/EFO_0021512	1,7-dimethylurate measurement	European	EUR	quantitative	6057			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243777	1,3,7-trimethylurate levels	http://www.ebi.ac.uk/efo/EFO_0021172	1,3,7-trimethylurate measurement	European	EUR	quantitative	796			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243778	Isovalerylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0020019	isovalerylcarnitine measurement	European	EUR	quantitative	7789			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243779	Stearoylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0021045	stearoylcarnitine measurement	European	EUR	quantitative	7183			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243780	1-stearoylglycerophosphoethanolamine levels	http://www.ebi.ac.uk/efo/EFO_0021093	1-stearoylglycerophosphoethanolamine measurement	European	EUR	quantitative	7369			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243781	1-linoleoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021083	1-linoleoylglycerophosphocholine measurement	European	EUR	quantitative	7795			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243782	Bradykinin, des-arg 9 levels	http://www.ebi.ac.uk/efo/EFO_0021146	bradykinin, des-arg 9 measurement	European	EUR	quantitative	4570			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243783	X-12771 levels	http://www.ebi.ac.uk/efo/EFO_0021332	X-12771 measurement	European	EUR	quantitative	4734			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243784	X-12776 levels	http://www.ebi.ac.uk/efo/EFO_0021333	X-12776 measurement	European	EUR	quantitative	7764			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243785	Gamma-glutamylisoleucine levels	http://www.ebi.ac.uk/efo/EFO_0021139	gamma-glutamylisoleucine measurement	European	EUR	quantitative	5522			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243786	X-12786 levels	http://www.ebi.ac.uk/efo/EFO_0021334	X-12786 measurement	European	EUR	quantitative	6566			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243787	X-12798 levels	http://www.ebi.ac.uk/efo/EFO_0021335	X-12798 measurement	European	EUR	quantitative	7552			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243788	X-12816 levels	http://www.ebi.ac.uk/efo/EFO_0021336	X-12816 measurement	European	EUR	quantitative	4524			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243789	X-12830 levels	http://www.ebi.ac.uk/efo/EFO_0021337	X-12830 measurement	European	EUR	quantitative	3415			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243790	X-12833 levels	http://www.ebi.ac.uk/efo/EFO_0021338	X-12833 measurement	European	EUR	quantitative	243			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243791	X-12844 levels	http://www.ebi.ac.uk/efo/EFO_0021339	X-12844 measurement	European	EUR	quantitative	7768			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243792	X-12847 levels	http://www.ebi.ac.uk/efo/EFO_0021340	X-12847 measurement	European	EUR	quantitative	4036			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243793	X-12850 levels	http://www.ebi.ac.uk/efo/EFO_0021341	X-12850 measurement	European	EUR	quantitative	6251			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243794	Laurylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0021041	laurylcarnitine measurement	European	EUR	quantitative	5170			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243795	X-12851 levels	http://www.ebi.ac.uk/efo/EFO_0021342	X-12851 measurement	European	EUR	quantitative	4808			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243796	X-12855 levels	http://www.ebi.ac.uk/efo/EFO_0021343	X-12855 measurement	European	EUR	quantitative	5120			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243797	X-12990--docosapentaenoic acid n6-DPA levels	http://www.ebi.ac.uk/efo/EFO_0021344	X-12990--docosapentaenoic acid n6-DPA measurement	European	EUR	quantitative	2581			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243798	Isovalerate levels	http://www.ebi.ac.uk/efo/EFO_0021051	isovalerate measurement	European	EUR	quantitative	7080			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243799	X-13069 levels	http://www.ebi.ac.uk/efo/EFO_0021345	X-13069 measurement	European	EUR	quantitative	6770			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243800	X-13183--stearamide levels	http://www.ebi.ac.uk/efo/EFO_0021346	X-13183--stearamide measurement	European	EUR	quantitative	2503			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243801	X-13215 levels	http://www.ebi.ac.uk/efo/EFO_0021347	X-13215 measurement	European	EUR	quantitative	6305			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243802	7-methylguanine levels	http://www.ebi.ac.uk/efo/EFO_0021123	7-methylguanine measurement	European	EUR	quantitative	6091			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243803	Phenylacetylglutamine levels	http://www.ebi.ac.uk/efo/EFO_0021013	phenylacetylglutamine measurement	European	EUR	quantitative	7812			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243804	Pro-hydroxy-pro levels	http://www.ebi.ac.uk/efo/EFO_0021132	pro-hydroxy-pro measurement	European	EUR	quantitative	7787			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243805	N2,n2-dimethylguanosine levels	http://www.ebi.ac.uk/efo/EFO_0021125	N2,N2-dimethylguanosine measurement	European	EUR	quantitative	5228			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243806	Cysteine-glutathione disulfide levels	http://www.ebi.ac.uk/efo/EFO_0021001	cysteine-glutathione disulfide measurement	European	EUR	quantitative	1997			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243807	Oleoylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0021043	oleoylcarnitine measurement	European	EUR	quantitative	7708			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243808	1-arachidonoylglycerophosphoethanolamine levels	http://www.ebi.ac.uk/efo/EFO_0021077	1-arachidonoylglycerophosphoethanolamine measurement	European	EUR	quantitative	7798			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243809	X-13429 levels	http://www.ebi.ac.uk/efo/EFO_0021348	X-13429 measurement	European	EUR	quantitative	6344			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243810	X-13431--nonanoylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0021349	X-13431--nonanoylcarnitine measurement	European	EUR	quantitative	6591			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243811	X-13435 levels	http://www.ebi.ac.uk/efo/EFO_0021350	X-13435 measurement	European	EUR	quantitative	6970			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243812	X-13477 levels	http://www.ebi.ac.uk/efo/EFO_0021351	X-13477 measurement	European	EUR	quantitative	5952			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243813	2-palmitoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021097	2-palmitoylglycerophosphocholine measurement	European	EUR	quantitative	7695			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243814	2-oleoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021096	2-oleoylglycerophosphocholine measurement	European	EUR	quantitative	7524			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243815	2-stearoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021098	2-stearoylglycerophosphocholine measurement	European	EUR	quantitative	7730			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243816	2-linoleoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021095	2-linoleoylglycerophosphocholine measurement	European	EUR	quantitative	6894			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243817	X-13496 levels	http://www.ebi.ac.uk/efo/EFO_0021352	X-13496 measurement	European	EUR	quantitative	7656			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243818	1-palmitoylglycerophosphoinositol levels	http://www.ebi.ac.uk/efo/EFO_0021091	1-palmitoylglycerophosphoinositol measurement	European	EUR	quantitative	6282			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243819	Catechol sulfate levels	http://www.ebi.ac.uk/efo/EFO_0021151	catechol sulfate measurement	European	EUR	quantitative	7807			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243820	Hydroquinone sulfate levels	http://www.ebi.ac.uk/efo/EFO_0021157	hydroquinone sulfate measurement	European	EUR	quantitative	451			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243821	X-13548 levels	http://www.ebi.ac.uk/efo/EFO_0021353	X-13548 measurement	European	EUR	quantitative	6022			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243822	X-13549 levels	http://www.ebi.ac.uk/efo/EFO_0021354	X-13549 measurement	European	EUR	quantitative	7330			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243823	X-13553 levels	http://www.ebi.ac.uk/efo/EFO_0021355	X-13553 measurement	European	EUR	quantitative	3085			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243824	X-13619 levels	http://www.ebi.ac.uk/efo/EFO_0021356	X-13619 measurement	European	EUR	quantitative	7791			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243825	2-methylbutyroylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0021019	2-methylbutyroylcarnitine measurement	European	EUR	quantitative	7420			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243826	Hydroxyisovaleroyl carnitine levels	http://www.ebi.ac.uk/efo/EFO_0010469	carnitine measurement	European	EUR	quantitative	5588			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243827	Glutaroyl carnitine levels	http://www.ebi.ac.uk/efo/EFO_0021005	glutaroyl carnitine measurement	European	EUR	quantitative	7701			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243828	X-13658 levels	http://www.ebi.ac.uk/efo/EFO_0021357	X-13658 measurement	European	EUR	quantitative	1412			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243829	X-13671 levels	http://www.ebi.ac.uk/efo/EFO_0021358	X-13671 measurement	European	EUR	quantitative	7311			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243830	2-tetradecenoyl carnitine levels	http://www.ebi.ac.uk/efo/EFO_0010469	carnitine measurement	European	EUR	quantitative	6998			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243831	4-hydroxyhippurate levels	http://www.ebi.ac.uk/efo/EFO_0021508	4-hydroxyhippurate measurement	European	EUR	quantitative	4368			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243832	X-13741 levels	http://www.ebi.ac.uk/efo/EFO_0021359	X-13741 measurement	European	EUR	quantitative	5325			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243833	1-myristoylglycerophosphocholine levels	http://www.ebi.ac.uk/efo/EFO_0021085	1-myristoylglycerophosphocholine measurement	European	EUR	quantitative	7812			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243834	1-oleoylglycerophosphoethanolamine levels	http://www.ebi.ac.uk/efo/EFO_0021087	1-oleoylglycerophosphoethanolamine measurement	European	EUR	quantitative	7749			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243835	1-palmitoylglycerophosphoethanolamine levels	http://www.ebi.ac.uk/efo/EFO_0021090	1-palmitoylglycerophosphoethanolamine measurement	European	EUR	quantitative	7763			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243836	3-3-hydroxyphenylpropionate levels	http://www.ebi.ac.uk/efo/EFO_0021007	3-3-hydroxyphenylpropionate measurement	European	EUR	quantitative	1163			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243837	Tetradecanedioate levels	http://www.ebi.ac.uk/efo/EFO_0021057	tetradecanedioate measurement	European	EUR	quantitative	6046			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243838	2-hydroxypalmitate levels	http://www.ebi.ac.uk/efo/EFO_0021507	2-hydroxypalmitate measurement	European	EUR	quantitative	7797			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243839	Hexadecanedioate levels	http://www.ebi.ac.uk/efo/EFO_0021055	hexadecanedioate measurement	European	EUR	quantitative	6887			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243840	Dihomo-linolenate 20:3n3 or n6 levels	http://www.ebi.ac.uk/efo/EFO_0021046	dihomo-linolenate 20:3n3 or n6 measurement	European	EUR	quantitative	7805			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243841	X-13859 levels	http://www.ebi.ac.uk/efo/EFO_0021360	X-13859 measurement	European	EUR	quantitative	7002			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243842	Threitol levels	http://www.ebi.ac.uk/efo/EFO_0021031	threitol measurement	European	EUR	quantitative	7381			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243843	X-14056 levels	http://www.ebi.ac.uk/efo/EFO_0021361	X-14056 measurement	European	EUR	quantitative	7259			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243844	X-14057 levels	http://www.ebi.ac.uk/efo/EFO_0021362	X-14057 measurement	European	EUR	quantitative	4716			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243845	X-14086 levels	http://www.ebi.ac.uk/efo/EFO_0021363	X-14086 measurement	European	EUR	quantitative	2686			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243846	Thymol sulfate levels	http://www.ebi.ac.uk/efo/EFO_0021170	thymol sulfate measurement	European	EUR	quantitative	4172			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243847	4-acetaminophen sulfate levels	http://www.ebi.ac.uk/efo/EFO_0021156	4-acetaminophen sulfate measurement	European	EUR	quantitative	498			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243848	4-vinylphenol sulfate levels	http://www.ebi.ac.uk/efo/EFO_0021149	4-vinylphenol sulfate measurement	European	EUR	quantitative	7483			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243849	4-ethylphenylsulfate levels	http://www.ebi.ac.uk/efo/EFO_0021148	4-ethylphenylsulfate measurement	European	EUR	quantitative	6012			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243850	P-cresol sulfate levels	http://www.ebi.ac.uk/efo/EFO_0010998	p-cresol sulfate measurement	European	EUR	quantitative	7758			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243851	X-14189--leucylalanine levels	http://www.ebi.ac.uk/efo/EFO_0021364	X-14189--leucylalanine measurement	European	EUR	quantitative	2745			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243852	X-14205--alpha-glutamyltyrosine levels	http://www.ebi.ac.uk/efo/EFO_0021365	X-14205--alpha-glutamyltyrosine measurement	European	EUR	quantitative	1789			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243853	X-14208--phenylalanylserine levels	http://www.ebi.ac.uk/efo/EFO_0021366	X-14208--phenylalanylserine measurement	European	EUR	quantitative	2455			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243854	X-14304--leucylalanine levels	http://www.ebi.ac.uk/efo/EFO_0021367	X-14304--leucylalanine measurement	European	EUR	quantitative	2434			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243855	X-14374 levels	http://www.ebi.ac.uk/efo/EFO_0021368	X-14374 measurement	European	EUR	quantitative	7627			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243856	X-14450--phenylalanylleucine levels	http://www.ebi.ac.uk/efo/EFO_0021369	X-14450--phenylalanylleucine measurement	European	EUR	quantitative	2555			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243857	X-14473 levels	http://www.ebi.ac.uk/efo/EFO_0021370	X-14473 measurement	European	EUR	quantitative	6884			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243858	X-14541 levels	http://www.ebi.ac.uk/efo/EFO_0021371	X-14541 measurement	European	EUR	quantitative	1941			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243859	X-14588 levels	http://www.ebi.ac.uk/efo/EFO_0021372	X-14588 measurement	European	EUR	quantitative	7777			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243860	X-14625 levels	http://www.ebi.ac.uk/efo/EFO_0021373	X-14625 measurement	European	EUR	quantitative	7511			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243861	X-14626 levels	http://www.ebi.ac.uk/efo/EFO_0021374	X-14626 measurement	European	EUR	quantitative	6904			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243862	X-14632 levels	http://www.ebi.ac.uk/efo/EFO_0021375	X-14632 measurement	European	EUR	quantitative	1703			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243863	X-14658 levels	http://www.ebi.ac.uk/efo/EFO_0021376	X-14658 measurement	European	EUR	quantitative	3533			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243864	X-14662 levels	http://www.ebi.ac.uk/efo/EFO_0021377	X-14662 measurement	European	EUR	quantitative	4212			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243865	X-14745 levels	http://www.ebi.ac.uk/efo/EFO_0021378	X-14745 measurement	European	EUR	quantitative	5602			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243866	Gamma-glutamylglutamate levels	http://www.ebi.ac.uk/efo/EFO_0021137	gamma-glutamylglutamate measurement	European	EUR	quantitative	931			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243867	Octadecanedioate levels	http://www.ebi.ac.uk/efo/EFO_0021056	octadecanedioate measurement	European	EUR	quantitative	7300			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243868	Leucylleucine levels	http://www.ebi.ac.uk/efo/EFO_0021130	leucylleucine measurement	European	EUR	quantitative	3386			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243869	7-alpha-hydroxy-3-oxo-4-cholestenoate (7-hoca) levels	http://www.ebi.ac.uk/efo/EFO_0021116	7-alpha-hydroxy-3-oxo-4-cholestenoate 7-Hoca measurement	European	EUR	quantitative	7784			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243870	N-Butyl Oleate levels	http://www.ebi.ac.uk/efo/EFO_0021058	n-Butyl Oleate measurement	European	EUR	quantitative	4542			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243871	Dimethylarginine (sdma + adma) levels	http://purl.obolibrary.org/obo/OBA_2050060	serum dimethylarginine amount	European	EUR	quantitative	7347			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243872	Taurolithocholate 3-sulfate levels	http://www.ebi.ac.uk/efo/EFO_0021036	taurolithocholate 3-sulfate measurement	European	EUR	quantitative	6904			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243873	X-14977--vanillin levels	http://www.ebi.ac.uk/efo/EFO_0021379	X-14977--vanillin measurement	European	EUR	quantitative	1789			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243874	Succinylcarnitine levels	http://www.ebi.ac.uk/efo/EFO_0020020	succinylcarnitine measurement	European	EUR	quantitative	6948			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243875	Tryptophan betaine levels	http://www.ebi.ac.uk/efo/EFO_0021017	tryptophan betaine measurement	European	EUR	quantitative	7439			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243876	Cycloleu-pro levels	http://www.ebi.ac.uk/efo/EFO_0021128	cycloleu-pro measurement	European	EUR	quantitative	4833			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243877	Chiro-inositol levels	http://www.ebi.ac.uk/efo/EFO_0010504	inositol measurement	European	EUR	quantitative	2729			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243878	5alpha-androstan-3beta,17beta-diol disulfate levels	http://www.ebi.ac.uk/efo/EFO_0021115	5alpha-androstan-3beta,17beta-diol disulfate measurement	European	EUR	quantitative	7345			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243879	4-androsten-3beta,17beta-diol disulfate 1 levels	http://www.ebi.ac.uk/efo/EFO_0021113	4-androsten-3beta,17beta-diol disulfate 1 measurement	European	EUR	quantitative	7804			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243880	4-androsten-3beta,17beta-diol disulfate 2 levels	http://www.ebi.ac.uk/efo/EFO_0021114	4-androsten-3beta,17beta-diol disulfate 2 measurement	European	EUR	quantitative	7776			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243881	2-hydroxyglutarate levels	http://www.ebi.ac.uk/efo/EFO_0021506	2-hydroxyglutarate measurement	European	EUR	quantitative	6287			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243882	Ergothioneine levels	http://www.ebi.ac.uk/efo/EFO_0021163	ergothioneine measurement	European	EUR	quantitative	4453			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243883	Palmitoyl sphingomyelin levels	http://www.ebi.ac.uk/efo/EFO_0010118	sphingomyelin measurement	European	EUR	quantitative	7814			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243884	Phenylalanylphenylalanine levels	http://www.ebi.ac.uk/efo/EFO_0021131	phenylalanylphenylalanine measurement	European	EUR	quantitative	4961			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243885	Cis-4-decenoyl carnitine levels	http://www.ebi.ac.uk/efo/EFO_0010469	carnitine measurement	European	EUR	quantitative	7660			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243886	15-methylpalmitate isobar with 2-methylpalmitate levels	http://www.ebi.ac.uk/efo/EFO_0021052	15-methylpalmitate isobar with 2-methylpalmitate measurement	European	EUR	quantitative	7371			24816252	Shin SY	ragged__pmid-24816252__European
+GCST90243887	Cotinine levels	http://www.ebi.ac.uk/efo/EFO_0007813	cotinine measurement	European	EUR	quantitative	1270			24816252	Shin SY	ragged__pmid-24816252__European

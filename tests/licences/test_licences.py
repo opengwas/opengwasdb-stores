@@ -72,7 +72,7 @@ class CommittedTablesTest(unittest.TestCase):
 
     def test_the_gwas_catalog_table_is_the_reads_of_28_and_30_december_and_1_and_2_january(self) -> None:
         self.assertEqual(self.counts("gwas-catalog-ssf"), Counter({
-            ("CC0-1.0", "yes"): 4637, ("EMBL-EBI-Terms-of-Use", "unclear"): 6863,
+            ("CC0-1.0", "yes"): 4637, ("EMBL-EBI-Terms-of-Use", "unclear"): 10622,
             ("CORECT-academic", "no"): 7, ("CC-BY-NC-ND-4.0", "no"): 2, ("not-stated", "unclear"): 1,
             ("not-listed", "unclear"): 23,
         }))
@@ -377,7 +377,7 @@ class RefreshTest(unittest.TestCase):
     def test_the_committed_evidence_reproduces_the_committed_table(self) -> None:
         """A refresh over the answers of 28 December, of 30 December for the 356 studies OGS-00009
         was to take, of 1 January for OGS-00036's 469 and of 2 January for
-        OGS-00039's 731, changes nothing (the evidence is outside git).
+        OGS-00039's 731, OGS-00040's and OGS-00041's, changes nothing (the evidence is outside git).
 
         The 27 December answers were read before a record was checked to be its study's own,
         so they were read again: a refresh trusts no answer it cannot check.

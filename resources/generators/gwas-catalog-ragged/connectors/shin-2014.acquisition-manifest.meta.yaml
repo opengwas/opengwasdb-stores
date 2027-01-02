@@ -1,0 +1,25 @@
+acquisition_manifest: resources/generators/gwas-catalog-ragged/connectors/shin-2014.acquisition-manifest.tsv
+written_by: manifest_generation.region_filtered_acquisition
+originals:
+  path: resources/generators/gwas-catalog-ragged/connectors/shin-2014.originals.acquisition-manifest.tsv
+  sha256: 16f8a587c2f4f5e91ed22dfdae5b83adc503d66354c62b77bf5a4bc76f3338ae
+filter_tool: manifest_generation.region_filter sha256:7c31e09f62d4c99af4f9e40f52506623a17cd97dc97c7794a9831d9fd11e68f1
+region_policy:
+  region_policy_id: sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
+  association_coverage: signals_only
+  trans_flank_bp: 1000000
+  significant_p: 5.0e-08
+  suggestive_p: 1.0e-05
+  suggestive_lead_min_distance_bp: 100000
+  qc_panel:
+    resource_id: qc-panel-hg38
+    sha256: 0bfe49c9f8083b7f8a3c9bb79b40b7540e8eb47f3e5e9524dbd0d591dc5bca88
+  suggestive_flank_bp: 1000000
+  suggestive_min_maf: 0.01
+evidence:
+  filter_summary:
+    path: resources/generators/gwas-catalog-ragged/connectors/shin-2014.acquisition-manifest.filter-summary.tsv
+    sha256: ea1891db33bee95f10b6a107ef073e793e6ee2b2da8f5ec4fbdb6bbdef9e5345
+  sparse_regions:
+    path: resources/generators/gwas-catalog-ragged/connectors/shin-2014.acquisition-manifest.sparse-regions.tsv
+    sha256: 4244920cd91ebbff2b00818fcaee602a4f1b6aaf2f37a80a09ed8f20c2886de3

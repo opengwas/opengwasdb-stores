@@ -1,0 +1,142 @@
+# Release config for Shin et al. 2014, blood metabolites in KORA and TwinsUK
+# (PMID 24816252): all 486 Analyses the GWAS Catalog holds. The schema is
+# docs/spec/release-config.md.
+#
+# EBI's harmonised copies are read, not the authors' files, which are on NCBI36: no
+# engine reader lifts from that build. They carry allele frequencies.
+
+release_config_version: 1
+
+label: 2014-shin-blood-metabolites
+association_coverage: signals_only
+access_posture: public
+description: >
+  Genome-wide association studies of 486 blood metabolites in up to 7,824 European
+  individuals of the KORA and TwinsUK cohorts (Shin et al. 2014, PMID 24816252), as a
+  signals-only ragged release. Each source file is filtered at acquisition to 1 Mb either
+  side of every association at P <= 5e-8 and, outside those regions, of every one at
+  P <= 1e-5 whose minor allele frequency is at least 1%; of the rarer ones at P <= 1e-5,
+  only lead variants more than 100 kb apart are kept. The QC panel is kept too.
+notes: >
+  The files hold about 2.5 million variants, genotyped or imputed from HapMap 2, so regions hold fewer
+  variants than in a later study. Standard errors were adjusted for genomic control, which
+  enlarges them, and with them the phenotype SD estimated from them, so effects per SD are
+  somewhat too small; z-scores are the study's. Sample sizes differ by
+  metabolite, from 231 to 7,822. Chen et al. 2023 (OGS-00006) holds observed associations
+  for 71 metabolites of the same name and ontology term: in 6,224 of 6,225 comparisons of a
+  variant and metabolite with P < 5e-8 here and an absolute z-score over 2 there, the effect
+  has the same direction. Ontology terms are
+  the GWAS Catalog's, and some are broad: three acylcarnitines have
+  carnitine's, and nine terms are classed as urinary though these are blood levels. One is
+  another metabolite's: GCST90243735, alpha-hydroxyisovalerate, has 3-hydroxyisovalerate's.
+
+source_collection:
+  source_collection_id: gwas-catalog-ssf
+  # Each study's licence, read from the Catalog (#647).
+  licences: resources/annotations/licences/gwas-catalog-ssf.tsv
+  connectors:
+    source_metadata_table: /data/opengwasdb/raw/ebi-gwas-catalog/connectors/2026-10-20/gwas-catalog-ssf.source-metadata.tsv
+    acquisition_manifest: resources/generators/gwas-catalog-ragged/connectors/shin-2014.acquisition-manifest.tsv
+  inventory:
+    snapshot_id: gwas-catalog-ssf-shin-2014-2027-01-02
+    directory: resources/inventories
+
+selection:
+  where:
+    store_key: ragged__pmid-24816252__European
+
+build:
+  layout: ragged
+  completion_state: observed_only
+  command: build-ragged-ssf
+  options:
+    n-workers: 16
+    byte-genome: /data/opengwasdb/reference/grch38/GRCh38.primary.bytes
+    dbsnp: /data/opengwasdb/reference/dbsnp/157/derived/cpra-rsids-v4b
+  post:
+    top_hits: false
+    overview: false
+
+defaults:
+  source_genome_build: GRCh38
+  license: EMBL-EBI-Terms-of-Use
+  publication_doi: 10.1038/ng.2982
+  consortium: KORA and TwinsUK
+  sample_size_scope: analysis_level
+  analysis_group_id: PMID24816252
+  tissue: blood
+  context: metabolites
+  by_study_design:
+    quantitative:
+      stored_effect_scale: sd
+      # The paper's main text and Methods do not give the metabolites' unit. The files'
+      # standard errors give phenotype SDs of 0.06 to 0.84, so effects are not in SD.
+      original_effect_scale: source_units
+      # Source allele frequencies (ADR 0019): OpenGWASDB estimates the SD from
+      # the filtered rows, the QC panel among them.
+      original_sd_method: estimated_from_source_maf
+      sample_size_kind: total
+
+release_policy:
+  selection_superpopulation: EUR
+
+region_policy:
+  region_policy_id: sig-trans-1mb_suggestive-maf01-1mb_suggestive-leads
+  association_coverage: signals_only
+  trans_flank_bp: 1000000
+  significant_p: 5.0e-8
+  suggestive_p: 1.0e-5
+  suggestive_flank_bp: 1000000
+  suggestive_min_maf: 0.01
+  suggestive_lead_min_distance_bp: 100000
+  qc_panel_resource_id: qc-panel-hg38
+
+reference_resources:
+  - resource_id: ukb-ancestry-mixture-hg38
+    kind: ancestry_mixture
+    ancestry: multi
+    super_populations: [AFR, AMR, EAS, EUR, MID, NAF, SAS]
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: /data/opengwasdb/reference/ancestry-mixture/ref_freqs.hg38.tsv.gz
+    location_kind: external_file
+    fine_group_map: /data/opengwasdb/reference/ancestry-mixture/ancestry_groups.tsv
+  - resource_id: qc-panel-hg38
+    kind: qc_panel
+    genome_build: GRCh38
+    variant_id_convention: "chr:pos:A1:A2 (A1 = min(allele1, allele2))"
+    location: resources/reference-resources/qc-panel-hg38/qc_panel.tsv
+    location_kind: tracked_file
+  - resource_id: canonical-trait-mapping-efo
+    kind: trait_ontology_mapping
+    location: resources/reference-resources/canonical-trait-mapping-efo
+    location_kind: tracked_directory
+    version: "4"
+
+ancestry_assignment:
+  reference_resource_id: ukb-ancestry-mixture-hg38
+  maf_floor: 0.01
+  extraction_panel: null
+  # The R generator's gates: a filtered file overlaps the reference at its QC
+  # panel and signal rows only, so the overlap floor is 200, not 5,000.
+  gates:
+    tau: 0.50
+    delta: 0.20
+    n_min: 200
+    residual_max: 0.06
+
+effect_scale_validation:
+  maf_min: 0.01
+  maf_max: 0.5
+  dispersion_max: 0.5
+  reference_resources: []
+
+trait_ontology_mapping:
+  reference_resource_id: canonical-trait-mapping-efo
+
+runtime:
+  cores: 32
+  min_free_gb: 10
+
+output:
+  work_root: /data/opengwasdb/work/gwas-catalog-ragged
