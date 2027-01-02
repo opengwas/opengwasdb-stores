@@ -51,7 +51,7 @@ notes: 'The cohort is Sardinian and its Assigned Ancestry is European. The store
 
   2027-01-02: accepted by the owner, built with opengwasdb 0.57.2 and validated. The Store holds
   315,954,569 of the 315,954,917 rows the region filter kept. The other 348 are in 120 analyses:
-  182 are pairs of GRCh37 variants that lift to one GRCh38 variant with different results, 36 repeat a
+  182 are rows of GRCh37 variants that lift to one GRCh38 variant with different results, 36 repeat a
   variant already held, 68 are variants the build could not place, and 62, in GCST90001695,
   GCST90001698 and GCST90001700, have standard errors larger than the Store''s format holds. Validation warns for 648 analyses that the orientation of
   effect allele frequency is unverified, because fewer than 500 of their variants fall in the 20,000-site

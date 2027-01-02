@@ -1,5 +1,5 @@
 status: passed_with_warnings
-validated_at: '2027-01-02T13:13:17Z'
+validated_at: '2027-01-02T13:20:20Z'
 validator:
   name: manifest_generation.generate_candidate
   version: null
@@ -149,8 +149,9 @@ reports:
   source_lifts: sidecars/source_lifts.tsv
   sparse_regions: sidecars/sparse_regions.tsv
 warnings:
-- '3280 included Analysis/Analyses come from files without allele frequencies, so their Assigned Ancestry
-  is the Source Metadata Table''s super-population (source_trusted_no_af, #287); see sidecars/quality_checks.tsv'
+- '3280 included Analysis/Analyses come from files that give no allele frequency for some or all variants,
+  so their Assigned Ancestry is the Source Metadata Table''s super-population (source_trusted_no_af, #287);
+  see sidecars/quality_checks.tsv'
 - 3 Analysis/Analyses excluded by ancestry policy (unassigned, non-target, or orientation failure); see
   sidecars/exclusions.tsv
 errors: []

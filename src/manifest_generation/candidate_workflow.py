@@ -5322,7 +5322,7 @@ def _derive_checks(
         )
     if source_trusted:
         warnings.append(
-            f"{source_trusted} included Analysis/Analyses come from files without allele frequencies, so their "
+            f"{source_trusted} included Analysis/Analyses come from files that give no allele frequency for some or all variants, so their "
             "Assigned Ancestry is the Source Metadata Table's super-population "
             f"({SOURCE_TRUSTED_NO_AF}, #287); see sidecars/quality_checks.tsv"
         )
