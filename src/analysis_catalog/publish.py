@@ -167,7 +167,7 @@ def compute_version(
         for source in _source_files(package):
             _feed_file(digest, f"source/{name}/{source.relative_to(package)}", source)
     _feed_file(digest, "summary_template", summary.SOURCE)
-    _feed_file(digest, "coverage_blocks", coverage.BLOCKS_TSV)
+    _feed(digest, "coverage_blocks", coverage.content())
     _feed_tree(digest, LD_DIRNAME, registry / LD_DIRNAME)
     # The `ld_panel` declarations the panel rows come from (#540), by their resource id.
     panels = resources_root_of(registry / LD_DIRNAME)

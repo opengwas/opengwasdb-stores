@@ -231,6 +231,47 @@ def code_counts(score: np.ndarray, bands: np.ndarray) -> np.ndarray:
     return np.stack([of(code) for code in part]).reshape(-1, n_bands, codes)
 
 
+def score_bands(component: Path, plane: zarr.Group, n_variants: int) -> np.ndarray:
+    """The band of each variant of a plane that holds scores, once its `r2_pred` and `eaf_reference` are as they must be."""
+    if "r2_pred" not in plane or "eaf_reference" not in plane:
+        raise CatalogError(f"{component}: it holds imputed associations, and no r2_pred or eaf_reference")
+    score, frequency = plane["r2_pred"], plane["eaf_reference"]
+    if score.dtype != np.uint8 or score.fill_value != imputation.R2_NONE:
+        raise CatalogError(f"{component}: its r2_pred is {score.dtype} filled with {score.fill_value}")
+    if frequency.shape[0] != n_variants:
+        raise CatalogError(f"{component}: it has {frequency.shape[0]} panel frequencies, not {n_variants}")
+    return imputation.band_of(frequency[:])
+
+
+def ragged_offsets(component: Path, plane: zarr.Group, n_analyses: int) -> np.ndarray:
+    """Where each Analysis's rows begin, once they fit a Ragged plane's arrays and none of `variant_index` is lost."""
+    offsets, variant_index, n = plane["offsets"][:].astype(np.int64), plane["variant_index"], plane["z"].shape[0]
+    if (len(offsets) != n_analyses + 1 or offsets[0] != 0 or np.any(np.diff(offsets) < 0) or not offsets[-1] == n == variant_index.shape[0]
+            or ("r2_pred" in plane and plane["r2_pred"].shape[0] != n)):
+        raise CatalogError(f"{component}: its offsets do not fit its associations")
+    # A lost part would read as the first variant.
+    if variant_index.nchunks_initialized < variant_index.nchunks:
+        raise CatalogError(f"{component}: part of its variant_index is lost")
+    return offsets
+
+
+def ragged_rows(component: Path, variant_index: zarr.Array, offsets: np.ndarray, n_variants: int, first: int, last: int) -> tuple[np.ndarray, np.ndarray]:
+    """The Analysis and the variant of each of these rows, once they are in order and on the axis."""
+    before = min(first, 1)  # the row before, so that the order is checked from one band to the next
+    variant = variant_index[first - before:last].astype(np.int64)
+    row = np.searchsorted(offsets, np.arange(first - before, last), side="right") - 1
+    if variant.min() < 0 or variant.max() >= n_variants or np.any((np.diff(variant) <= 0) & (np.diff(row) == 0)):
+        raise CatalogError(f"{component}: its variants are out of order, or not on its axis")
+    return row[before:], variant[before:]
+
+
+def ragged_code_counts(code: np.ndarray, row: np.ndarray, band: np.ndarray, n_analyses: int) -> np.ndarray:
+    """How many scores each Analysis has among these rows, by band and code."""
+    shape = n_analyses, imputation.N_BANDS + 1, imputation.R2_NONE + 1
+    scored = np.flatnonzero(code != imputation.R2_NONE)
+    return np.bincount((row[scored] * shape[1] + band[scored]) * shape[2] + code[scored], minlength=int(np.prod(shape))).reshape(shape)
+
+
 def score_counts(store: Path, layout: str, imputed: np.ndarray, workers: int, counted: np.ndarray | None = None) -> np.ndarray:
     """How many of each Analysis's imputed associations have each `r2_pred` code, by band of panel frequency.
 
@@ -239,33 +280,19 @@ def score_counts(store: Path, layout: str, imputed: np.ndarray, workers: int, co
     if counted is not None:
         return _checked_scores(store, counted, imputed)
     component, plane, ragged = scored_plane(store, layout)
-    if "r2_pred" not in plane or "eaf_reference" not in plane:
-        raise CatalogError(f"{component}: it holds imputed associations, and no r2_pred or eaf_reference")
+    bands = score_bands(component, plane, len(np.load(component / "variant_position.npy", mmap_mode="r")) if ragged else plane["z"].shape[0])
     score = plane["r2_pred"]
-    if score.dtype != np.uint8 or score.fill_value != imputation.R2_NONE:
-        raise CatalogError(f"{component}: its r2_pred is {score.dtype} filled with {score.fill_value}")
-    bands = imputation.band_of(plane["eaf_reference"][:])
     codes, n_bands = imputation.R2_NONE + 1, imputation.N_BANDS + 1  # the last of each is none
     found = np.zeros((len(imputed), n_bands, codes), dtype=np.int64)
     if ragged:
-        offsets, variant_index = plane["offsets"][:].astype(np.int64), plane["variant_index"]
-        if len(offsets) != len(imputed) + 1 or offsets[0] != 0 or not offsets[-1] == score.shape[0] == variant_index.shape[0]:
-            raise CatalogError(f"{component}: its offsets do not fit its associations")
+        offsets = ragged_offsets(component, plane, len(imputed))
         band_rows = max(1, BAND_ROWS // score.chunks[0]) * score.chunks[0]
         parts = [(first,) for first in range(0, score.shape[0], band_rows)]
 
         def count(first: int) -> tuple[int, np.ndarray]:
             code = score[first:first + band_rows]
-            scored = np.flatnonzero(code != imputation.R2_NONE)
-            before = min(first, 1)  # the row before, so that the order is checked from one band to the next
-            variant = variant_index[first - before:first + band_rows].astype(np.int64)
-            row = np.searchsorted(offsets, np.arange(first - before, first + len(code)), side="right") - 1
-            # A lost part of the array would read as the first variant.
-            if variant.min() < 0 or variant.max() >= len(bands) or np.any((np.diff(variant) <= 0) & (np.diff(row) == 0)):
-                raise CatalogError(f"{component}: its variants are out of order, or not on its axis")
-            analysis, band = row[before:][scored], bands[variant[before:][scored]]
-            key = (analysis * n_bands + band) * codes + code[scored]
-            return 0, np.bincount(key, minlength=found.size).reshape(found.shape)
+            row, variant = ragged_rows(component, plane["variant_index"], offsets, len(bands), first, first + len(code))
+            return 0, ragged_code_counts(code, row, bands[variant], len(imputed))
     else:
         if score.shape != (len(bands), len(imputed)):
             raise CatalogError(f"{component}: its r2_pred is {score.shape}, not {(len(bands), len(imputed))}")
@@ -339,7 +366,7 @@ def observed_in_blocks(data: Path, block: np.ndarray, bands: np.ndarray | None, 
 def block_coverage(store: Path, layout: str, imputed: np.ndarray, workers: int, scores: dict | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Each Analysis's observed associations in each block, on chromosomes 1 to 22, and in all, from both components.
 
-    Given `scores`, a Dense plane's `score_counts` are put there as `counts`, unchecked.
+    Given `scores`, the `score_counts` of a Store that holds imputed associations are put there as `counts`, unchecked.
     """
     block, scored = block_index(store), np.zeros(len(imputed), dtype=np.int64)
     found = np.zeros((len(imputed), len(coverage.blocks().share) + 2), dtype=np.int64)
@@ -351,42 +378,38 @@ def block_coverage(store: Path, layout: str, imputed: np.ndarray, workers: int, 
         z = group["ragged/z"] if ragged else group["z"]
         if z.dtype != np.int16 or (z.fill_value != MISSING_Z and z.nchunks_initialized < z.nchunks):
             raise CatalogError(f"{component}: its Z is {z.dtype}, or part of it is lost, and would read as associations")
+        bands = None
+        if scores is not None and imputed.any() and component == scored_plane(store, layout)[0]:
+            bands = score_bands(component, group["ragged"] if ragged else group, len(here))
+            scores["counts"] = np.zeros((len(imputed), imputation.N_BANDS + 1, imputation.R2_NONE + 1), dtype=np.int64)
         if ragged:
-            offsets, variant_index = group["ragged/offsets"][:].astype(np.int64), group["ragged/variant_index"]
-            if len(offsets) != len(imputed) + 1 or offsets[0] != 0 or np.any(np.diff(offsets) < 0) or not offsets[-1] == z.shape[0] == variant_index.shape[0]:
-                raise CatalogError(f"{component}: its offsets do not fit its associations")
+            offsets = ragged_offsets(component, group["ragged"], len(imputed))
             band = max(1, BAND_ROWS // z.chunks[0]) * z.chunks[0]
 
             score = group["ragged/r2_pred"] if "ragged/r2_pred" in group else None
 
-            def count(first: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+            def count(first: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
                 held = z[first:first + band] != MISSING_Z
-                before = min(first, 1)  # the row before, so that the order is checked from one band to the next
-                variant = variant_index[first - before:first + band].astype(np.int64)
-                row = np.searchsorted(offsets, np.arange(first - before, first + len(held)), side="right") - 1
-                # A lost part of the array would read as the first variant.
-                if variant.min() < 0 or variant.max() >= len(here) or np.any((np.diff(variant) <= 0) & (np.diff(row) == 0)):
-                    raise CatalogError(f"{component}: its variants are out of order, or not on its axis")
-                variant, row = variant[before:], row[before:]
-                part = np.zeros(len(imputed), dtype=np.int64)
+                row, variant = ragged_rows(component, group["ragged/variant_index"], offsets, len(here), first, first + len(held))
+                part, codes = np.zeros(len(imputed), dtype=np.int64), None
                 if score is not None:
-                    given = held & (score[first:first + band] != imputation.R2_NONE)
+                    code = score[first:first + band]
+                    codes = None if bands is None else ragged_code_counts(code, row, bands[variant], len(imputed))
+                    given = held & (code != imputation.R2_NONE)
                     part += np.bincount(row[given], minlength=len(part))
                     held &= ~given
-                return *np.unique(row[held] * found.shape[1] + here[variant[held]], return_counts=True), part
+                return *np.unique(row[held] * found.shape[1] + here[variant[held]], return_counts=True), part, codes
 
             with ThreadPoolExecutor(workers) as threads:
-                for keys, n, part in threads.map(count, range(0, z.shape[0], band)):
+                for keys, n, part, codes in threads.map(count, range(0, z.shape[0], band)):
                     found.reshape(-1)[keys] += n
                     scored += part
+                    if codes is not None:
+                        scores["counts"] += codes
             continue
         if z.shape != (len(here), len(imputed)) or ("r2_pred" in group and (group["r2_pred"].shape, group["r2_pred"].shards or group["r2_pred"].chunks) != (z.shape, z.shards or z.chunks)):
             raise CatalogError(f"{component}: its Z or r2_pred does not fit its variants and Analyses")
         rows, columns = z.shards or z.chunks
-        bands = None
-        if scores is not None and "r2_pred" in group and "eaf_reference" in group and group["r2_pred"].dtype == np.uint8:
-            bands = imputation.band_of(group["eaf_reference"][:])
-            scores["counts"] = np.zeros((len(imputed), imputation.N_BANDS + 1, imputation.R2_NONE + 1), dtype=np.int64)
         parts = [(row, column) for row in range(0, z.shape[0], rows) for column in range(0, z.shape[1], columns)]
         with (ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"))
               if z.size >= LARGE_PLANE and workers > 1 else ThreadPoolExecutor(workers)) as pool:

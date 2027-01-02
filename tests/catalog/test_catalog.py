@@ -2188,6 +2188,8 @@ class BuiltStoreCase(TempDirCase):
         self.clumps(store, [0, 1, 1, 2], [1, 5], [2, -2])
         # Z itself: A1 holds two of the panel's three variants and three of four overflow rows, one of them imputed.
         gone = make_silhouettes.MISSING_Z
+        empty = zarr.config.set({"array.write_empty_chunks": True})  # as a last row at the first variant would be
+        self.addCleanup(empty.__exit__, None, None, None)
         zarr.open_group(store / "dense" / "data.zarr", mode="a").create_array(
             "z", data=np.array([[60, 0, gone], [600, gone, -36], [gone, gone, 1]], dtype=np.int16), chunks=(2, 2), overwrite=True)
         none = imputation.R2_NONE
@@ -2444,9 +2446,9 @@ class ImputationTest(BuiltStoreCase):
         group = zarr.open_group(store / "data.zarr", mode="a")["ragged"]
         group["variant_index"][:] = [0, 1, 2, 3, 0]
         none = imputation.R2_NONE
-        self.scores(store, [254, none, 1, 127, 254], [0.3, 0.3, 0.25, 0.0005], "ragged")
+        self.scores(store, [254, none, 1, 127, 254], [0.3, 0.3, 0.25, 0.0005, 0.3, 0.3], "ragged")
         self.imputed(3, 0, 1)
-        for variants in ([0, 1, 1, 3, 0], [-1, 1, 2, 3, 0], [0, 1, 2, 4, 0]):
+        for variants in ([0, 1, 1, 3, 0], [-1, 1, 2, 3, 0], [0, 1, 2, 6, 0]):
             group["variant_index"][:] = variants
             for band in (make_silhouettes.BAND_ROWS, 2):  # the first is out of order within a band of 2, and then across two
                 with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
@@ -2454,7 +2456,7 @@ class ImputationTest(BuiltStoreCase):
         group["variant_index"][:] = [0, 1, 2, 3, 0]
         for band in (make_silhouettes.BAND_ROWS, 2):
             with mock.patch.object(make_silhouettes, "BAND_ROWS", band):
-                self.make("--force")
+                self.assertIn("coverage read", self.make("--force")[1])  # which counts the scores too
             self.build()
             self.assertEqual(query(self.root, self.QUALITY), [
                 ("OGS-00001:A1", 0.0, 0.001, 1, *[0.5] * 6),
@@ -2560,8 +2562,22 @@ class CoverageTest(BuiltStoreCase):
         self.scores(store / "dense", [[none] * 3, [127, none, none], [none] * 3], [0.3] * 3)
         zarr.open_group(store / "data.zarr", mode="a")["ragged/variant_index"][:] = [0, 1, 3, 6, 0]
         self.assertIn("not on its axis", self.make()[1])
-        zarr.open_group(store / "data.zarr", mode="a")["ragged/variant_index"][:] = [0, 0, 0, 5, 0]  # a part lost
+        zarr.open_group(store / "data.zarr", mode="a")["ragged/variant_index"][:] = [0, 0, 0, 5, 0]  # out of order
         self.assertIn("coverage failed", self.make()[1])
+        zarr.open_group(store / "data.zarr", mode="a")["ragged/variant_index"][:] = [0, 1, 3, 5, 0]
+        lost = store / "data.zarr" / "ragged" / "variant_index" / "c" / "2"  # one row, of one Analysis, at the first variant
+        shutil.rmtree(lost) if lost.is_dir() else lost.unlink()
+        self.assertIn("variant_index is lost", self.make()[1])
+
+    def test_scores_are_checked_alike_whichever_files_are_made(self) -> None:
+        store, none = self.store(), imputation.R2_NONE
+        dense = zarr.open_group(store / "dense" / "data.zarr", mode="a")
+        score = dense["r2_pred"][:]
+        dense.create_array("r2_pred", data=score, chunks=dense["r2_pred"].chunks, fill_value=254, overwrite=True)
+        self.assertIn("filled with 254", self.make()[1])
+        dense.create_array("r2_pred", data=score, chunks=dense["z"].chunks, fill_value=none, overwrite=True)
+        dense.create_array("eaf_reference", data=np.full(4, 0.3, dtype=np.float32), overwrite=True)
+        self.assertIn("4 panel frequencies, not 3", self.make()[1])
 
     def test_each_plane_is_read_once_and_gives_the_same_summaries(self) -> None:
         self.store()

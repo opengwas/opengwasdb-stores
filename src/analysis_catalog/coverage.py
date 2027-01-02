@@ -21,6 +21,7 @@ Only a Store that means to cover the genome (`association_coverage` of `gwas`) i
 from __future__ import annotations
 
 import csv
+import functools
 import hashlib
 import io
 import json
@@ -52,9 +53,18 @@ class Blocks:
     share: np.ndarray
 
 
+@functools.lru_cache
+def _read(path: Path) -> bytes:
+    return path.read_bytes()
+
+
+def content() -> bytes:
+    """`BLOCKS_TSV`, read once, so that the Catalog's version is of the blocks that its rows were made with."""
+    return _read(BLOCKS_TSV)
+
+
 def blocks() -> Blocks:
-    content = BLOCKS_TSV.read_bytes()
-    rows = list(csv.DictReader(io.StringIO(content.decode("utf-8")), delimiter="\t"))
+    rows = list(csv.DictReader(io.StringIO(content().decode("utf-8")), delimiter="\t"))
     return Blocks([row["chromosome"] for row in rows], np.array([int(row["start_mb"]) for row in rows]),
                   np.array([float(row["share"]) for row in rows]))
 
