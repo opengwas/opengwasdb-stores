@@ -2609,8 +2609,10 @@ class CoverageTest(BuiltStoreCase):
         first = self.build().version
         changed = self.root / "blocks.tsv"
         text = coverage.BLOCKS_TSV.read_text()
-        changed.write_text(text.replace(text.splitlines()[1], "1\t0\t1.0e-04"))
+        changed.write_text(text)
         with mock.patch.object(coverage, "BLOCKS_TSV", changed):
+            self.assertEqual(self.build().version, first)
+            changed.write_text(text.replace(text.splitlines()[1], "1\t0\t1.0e-04"))
             self.assertIn("coverage up to date", self.make()[1])
             self.assertNotEqual(self.build().version, first)
         out = io.StringIO()

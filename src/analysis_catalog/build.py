@@ -89,6 +89,7 @@ def build_catalog(
 
 def _build(registry: Path, artifact_root: Path, commit: str | None, *, staged: bool, built_at: str | None,
            renderer: Callable[[Path], None], store_root: Path) -> BuildResult:
+    coverage.read_again()
     store_ids = registered_store_ids(registry)
     ld_rows = ld_resource_rows(registry)
     # The version is a function of the inputs alone, so a rebuild that finds it

@@ -59,8 +59,13 @@ def _read(path: Path) -> bytes:
 
 
 def content() -> bytes:
-    """`BLOCKS_TSV`, read once, so that the Catalog's version is of the blocks that its rows were made with."""
+    """`BLOCKS_TSV`, read once in a build, so that the Catalog's version is of the blocks that its rows were made with."""
     return _read(BLOCKS_TSV)
+
+
+def read_again() -> None:
+    """Forget the blocks read before, as each build does when it begins."""
+    _read.cache_clear()
 
 
 def blocks() -> Blocks:
