@@ -33,7 +33,7 @@ from ld_registry.record import LD_ROOT
 from ogstores import bundle as release_bundle
 from ogstores import licences, paths
 
-from analysis_catalog import BUILDER_VERSION, ancestry_estimates, descriptions, summary, years
+from analysis_catalog import BUILDER_VERSION, ancestry_estimates, coverage, descriptions, summary, years
 from analysis_catalog.errors import CatalogError
 from analysis_catalog.policy import POLICY
 from analysis_catalog.store_snapshot import StoreSnapshot
@@ -149,8 +149,8 @@ def compute_version(
     built Store's metadata snapshots when supplied (#616); every file of the
     licence tables beside the registry (`ogstores.licences`, #647) and of the
     description tables (`analysis_catalog.descriptions`, #696, #698)
-    and of the year tables and ancestry estimates (`analysis_catalog.years`, `.ancestry_estimates`, #424); each Store's silhouettes and imputation files, when they are
-    of the Store on disk (`analysis_catalog.silhouettes`, `.imputation`); and the summary
+    and of the year tables and ancestry estimates (`analysis_catalog.years`, `.ancestry_estimates`, #424); each Store's silhouettes, imputation and coverage files, when they are
+    of the Store on disk (`analysis_catalog.silhouettes`, `.imputation`, `.coverage`), and the blocks the last is of; and the summary
     template, which shapes `summary.html`. They are not
     hashed themselves, so no manifest row is read to know the version. The build
     time and the registry commit are left out.
@@ -167,6 +167,7 @@ def compute_version(
         for source in _source_files(package):
             _feed_file(digest, f"source/{name}/{source.relative_to(package)}", source)
     _feed_file(digest, "summary_template", summary.SOURCE)
+    _feed(digest, "coverage_blocks", coverage.content())
     _feed_tree(digest, LD_DIRNAME, registry / LD_DIRNAME)
     # The `ld_panel` declarations the panel rows come from (#540), by their resource id.
     panels = resources_root_of(registry / LD_DIRNAME)

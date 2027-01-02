@@ -70,6 +70,12 @@ def main(argv: list[str] | None = None) -> int:
         lacking = [row[0] for row in catalog.execute(
             "SELECT store_id FROM stores s WHERE NOT EXISTS (SELECT 1 FROM analyses "
             "WHERE store_id = s.store_id AND n_observed IS NOT NULL) ORDER BY 1")]
+        uncounted = [row[0] for row in catalog.execute(
+            "SELECT store_id FROM stores s WHERE association_coverage = 'gwas' AND EXISTS (SELECT 1 FROM analyses WHERE "
+            "store_id = s.store_id) AND NOT EXISTS (SELECT 1 FROM coverage c JOIN analyses a USING (id) "
+            "WHERE a.store_id = s.store_id) ORDER BY 1")]
+    if uncounted:
+        print(f"not checked for gaps in coverage: {', '.join(uncounted)}: run `pixi run silhouettes`, then this again")
     if lacking:
         print(f"no silhouettes or observed counts for {', '.join(lacking)}: run `pixi run silhouettes`, then this again")
     return 0
