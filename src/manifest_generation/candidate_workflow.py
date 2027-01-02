@@ -48,6 +48,7 @@ See ``docs/spec/store-release-workflow.md`` (Manifest Generation) and
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import json
 import math
@@ -1849,6 +1850,27 @@ def scale_verdict_required(config: CandidateConfiguration, *, adds_to_store: boo
                 or base.effect_scale_screen_path is not None)
 
 
+def undeclared_info_refusal(
+    row: SourceInventoryRow, config: CandidateConfiguration, published: Mapping[str, tuple[str, str]],
+) -> str:
+    """Why ``row`` may not join a Store whose INFO floor its file's undeclared ``info`` column escapes, or ``""`` (#647).
+
+    The floor reads only a declared score column, so without a declaration every row passes. A file the
+    Store already admits keeps what it was admitted with, and one not on this host is another check's.
+    """
+    path = Path(row.data_file)
+    if config.info_score_threshold in (None, "", "NaN") or published.get(row.analysis_id, ("",))[0] == row.sha256 \
+            or not path.is_file():
+        return ""
+    with path.open("rb") as raw:
+        zipped = raw.read(2) == b"\x1f\x8b"
+    with (gzip.open if zipped else open)(path, "rb") as handle:
+        if b"info" not in handle.readline().rstrip(b"\r\n").split(b"\t"):
+            return ""
+    return (f"{row.analysis_id}: its file has an `info` column and no imputation score declaration "
+            "(release_policy.imputation_score_declarations), so the INFO floor would read none")
+
+
 def scale_verdict_refusal(
     row: SourceInventoryRow, declared_scale: str, config: CandidateConfiguration,
     published: Mapping[str, tuple[str, str]],
@@ -2038,7 +2060,8 @@ def derive_resolver_manifest(
     preflight failure, so it cannot reach here), the source identity comes from
     the inventory's recorded ``data_file``/``sha256``/``data_bytes`` -- never
     reconstructed from an accession -- and the total N comes from the resolved
-    metadata. ``data_file`` is used verbatim; nothing here opens it.
+    metadata. ``data_file`` is used verbatim; nothing here opens it, but for the header
+    line of a study new to a Store (:func:`undeclared_info_refusal`).
 
     Where :func:`scale_verdict_required`, a row with no scale verdict carries a refusal
     (:func:`scale_verdict_refusal`); ``published`` is ``analysis_id -> (sha256,
@@ -2082,6 +2105,8 @@ def derive_resolver_manifest(
             # The fault is this Analysis's: refused when selected, and no other run stops (#647).
             sample_size, refusal = (resolved.sample_size if resolved else ""), refusal or str(exc)
         column, kind, provenance = declarations.get(row.analysis_id, ("", "", ""))
+        if adds_to_store and not column:
+            refusal = refusal or undeclared_info_refusal(row, config, published or {})
         fill = analysis_panel_fill(row, resolved)
         eaf_source = fill.eaf_source if fill is not None else ""
         declared_ancestry = ""

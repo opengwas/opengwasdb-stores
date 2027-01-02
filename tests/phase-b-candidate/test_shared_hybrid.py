@@ -1575,9 +1575,23 @@ class LegacyRefreshTests(unittest.TestCase):
         self.assertTrue(second["inventory"].is_file())
         self.assertTrue(longer.is_file())
         # Two collections' configs in one folder would share, and prune, one `inputs/`.
-        self.config.with_name("release-other.yaml").write_text(self.CONFIG, encoding="utf-8")
-        with self.assertRaisesRegex(LegacyInputError, "two release configs in one folder"):
-            self.refresh()
+        for name in ("release-other.yaml", "release-other.yml"):
+            other = self.config.with_name(name)
+            other.write_text(self.CONFIG, encoding="utf-8")
+            with self.assertRaisesRegex(LegacyInputError, "two release configs in one folder"):
+                self.refresh()
+            other.unlink()
+
+    def test_a_refresh_removes_the_copy_its_config_named_and_no_other(self) -> None:
+        first = self.refresh()
+        other = first["inputs"].with_name("another-collections")
+        other.mkdir()
+        splice = self.origin / "splice-list.tsv"
+        splice.write_text(splice.read_text(encoding="utf-8").replace("ieu-a-2\tieu\tin", "ieu-a-2\tieu\tout"),
+                          encoding="utf-8")
+        second = self.refresh()
+        self.assertNotEqual(second["inputs"], first["inputs"])
+        self.assertEqual((first["inputs"].is_dir(), other.is_dir()), (False, True))
 
     def test_an_interrupted_refresh_leaves_the_old_set_intact(self) -> None:
         first = self.refresh()

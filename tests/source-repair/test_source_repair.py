@@ -394,7 +394,8 @@ class SourceRepair(unittest.TestCase):
             self.reversal_row(beta="-0.03183", standard_error="19.6826892868363", p_value="0.531"),
             # The interval of the corrected SE, 0.05, stays; a P of 0 says only that |z| is large.
             self.reversal_row(beta="3", standard_error="20", p_value="0", ci_lower="2.902", ci_upper="3.098"),
-            self.reversal_row(beta="0", standard_error="20", p_value="1"),
+            # An interval as wide as the corrected SE's, but not centred on beta, goes.
+            self.reversal_row(beta="0", standard_error="20", p_value="1", ci_lower="-0.05", ci_upper="0.146"),
             self.reversal_row(beta="0.1", standard_error="0", p_value="0.5"),
             self.reversal_row(beta="0.1", standard_error="NA", p_value="0.5"),
         ])
@@ -405,6 +406,7 @@ class SourceRepair(unittest.TestCase):
         self.assertEqual([row["standard_error"] for row in rows[2:]],
                          ["0.050000000000000003", "0.050000000000000003", "0", "NA"])
         self.assertEqual((rows[2]["ci_lower"], rows[2]["ci_upper"]), ("2.902", "3.098"))
+        self.assertEqual((rows[3]["ci_lower"], rows[3]["ci_upper"]), ("", ""))
         self.assertEqual((record["repair"], record["fault"]), ("inverse_se", "one_over_se_written_as_se"))
         self.assertEqual((record["rows_scaled"], record["rows_kept_unusable"], record["beta_z_rows"]), (4, 2, 3))
 
@@ -422,7 +424,11 @@ class SourceRepair(unittest.TestCase):
                              # A correct SE: both z are near 0, so its P tells nothing, and its interval is its own.
                              ([self.reversal_row(beta="0.001", standard_error="0.1", p_value="0.992021287",
                                                  ci_lower="-0.195", ci_upper="0.197")] * 2, "only 1 of the 3"),
-                             ([self.reversal_row(beta="0.1", standard_error="0.01", p_value="0")] * 2, "does not hold 1/SE")):
+                             ([self.reversal_row(beta="0.1", standard_error="0.01", p_value="0")] * 2, "does not hold 1/SE"),
+                             # A P of 0 that both SEs satisfy tells nothing; a P of 1 refuses a |z| that is far from 0.
+                             ([self.reversal_row(beta="400", standard_error="0.1", p_value="0",
+                                                 ci_lower="399.804", ci_upper="400.196")] * 2, "only 1 of the 3"),
+                             ([self.reversal_row(beta="0.1", standard_error="100", p_value="1")] * 2, "does not hold 1/SE")):
             with self.subTest(message=message):
                 source = self.write_source([good, *bad])
                 code, error = self.invoke(self.write_review([("A1", source, "inverse_se", "", "", "PMID 1", "reviewed")]),

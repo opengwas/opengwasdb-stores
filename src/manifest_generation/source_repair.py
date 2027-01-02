@@ -141,7 +141,7 @@ INVERSE_SE_MIN_COMPARED = 0.5
 LARGEST_STORED_SE = 65504.0
 #: A P of 0, or too small to trust its z: |z| is at least this one's.
 SMALLEST_P = 1e-300
-#: How far an interval's half-width may be from 1.96 corrected SEs and still be theirs.
+#: How far each bound may be from 1.96 corrected SEs off beta, as a share of that distance, and still be theirs.
 INTERVAL_TOLERANCE = 0.05
 #: Repairs whose factor or guard reads the reviewed case and control counts: the copies'
 #: contract's, whose receipts record the case fraction (``ogstores.bundle.COUNTED_REPAIRS``).
@@ -961,19 +961,24 @@ def _inverse_se(lines: _Lines, plan: Plan, edits: _Edits, counts: dict[str, int]
     theirs = np.zeros(lines.rows, bool)
     if len(bounds) == 2:
         lower, upper = (lines.numbers(at)[0] for at in bounds)
-        theirs = ((lower <= beta) & (beta <= upper)
-                  & (np.abs((upper - lower) / (2 * -ndtri(0.025)) - se) <= INTERVAL_TOLERANCE * se))
+        half = -ndtri(0.025) * se
+        theirs = ((np.abs(beta - half - lower) <= INTERVAL_TOLERANCE * half)
+                  & (np.abs(beta + half - upper) <= INTERVAL_TOLERANCE * half))
     for at in bounds:
         intervals |= rows & ~theirs & ~lines.numbers(at)[1]
         edits.blank(at, rows & ~theirs)
     counts.update(rows_scaled=int(rows.sum()), rows_kept_unusable=int((~rows).sum()),
                   intervals_blanked_not_beta_scale=int(intervals.sum()))
     p = _column(lines, plan, "p_value")
-    usable = rows & np.isfinite(beta) & (p >= 0) & (p < 1)
+    usable = rows & np.isfinite(beta) & (p >= 0) & (p <= 1)
     beta, se, p = np.abs(beta[usable]), se[usable], p[usable]
     z = -ndtri(np.maximum(p, SMALLEST_P) / 2.0)
-    apart = np.where(p > SMALLEST_P, np.abs(beta / se - z), np.maximum(z - beta / se, 0))
-    telling = np.abs(beta / se - beta * se) > 2 * BETA_Z_TOLERANCE
+    exact = p > SMALLEST_P
+    off = [np.where(exact, np.abs(either - z), np.maximum(z - either, 0)) for either in (beta / se, beta * se)]
+    apart = off[0]
+    # A P of 0 bounds |z| from below only, so it tells the two apart where just one of them reaches it.
+    telling = np.where(exact, np.abs(beta / se - beta * se) > 2 * BETA_Z_TOLERANCE,
+                       (off[0] > BETA_Z_TOLERANCE) != (off[1] > BETA_Z_TOLERANCE))
     return apart[telling | (apart > BETA_Z_TOLERANCE)]
 
 

@@ -50,7 +50,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import gzip
 import hashlib
 import json
 import os
@@ -206,6 +205,7 @@ def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path | None = N
     _require_own_origin(Path(origin), config, collection)
     inputs_root = inputs_root or config.parent / "inputs"
     _require_own_folder(config)
+    named = current_inputs(config)
     connectors_root = connectors_root or RAW_ROOT / collection / "connectors"
     hash_cache = hash_cache or connectors_root / "sha256-cache.tsv"
     inputs_root.mkdir(parents=True, exist_ok=True)
@@ -253,7 +253,7 @@ def refresh(origin: Path, *, config: Path = CONFIG, inputs_root: Path | None = N
         shutil.rmtree(stage, ignore_errors=True)
         shutil.rmtree(connectors_stage, ignore_errors=True)
         staged_config.unlink(missing_ok=True)
-    removed = _remove_unnamed(inputs_root, inputs, outcome.inventory_path.parent, collection, snapshot_id)
+    removed = _remove_unnamed(inputs_root, named, inputs, outcome.inventory_path.parent, collection, snapshot_id)
     not_ready = {a.analysis_id: a.row["error"] for a in acquired if a.row["status"] != "ok"}
     return {"snapshot_id": snapshot_id, "changed": changed, "inputs": inputs, "table": table,
             "manifest": manifest, "inventory": outcome.inventory_path, "rows": len(ids),
@@ -276,7 +276,7 @@ def _require_own_origin(origin: Path, config: Path, collection: str) -> None:
 
 def _require_own_folder(config: Path) -> None:
     """Refuse a config that shares its folder, and so its ``inputs/`` and reviewed tables, with another."""
-    for other in sorted(config.parent.glob("*.yaml")):
+    for other in sorted((*config.parent.glob("*.yaml"), *config.parent.glob("*.yml"))):
         if other.resolve() == config.resolve() or other.name.startswith("."):
             continue
         document = yaml.safe_load(other.read_text(encoding="utf-8"))
@@ -285,13 +285,16 @@ def _require_own_folder(config: Path) -> None:
                                    "the inputs its own no longer names: give each a folder")
 
 
-def _remove_unnamed(inputs_root: Path, inputs: Path, inventories: Path, collection: str, snapshot_id: str) -> list[str]:
-    """The inputs copies and frozen inventories of this collection the release config no longer names."""
+def _remove_unnamed(inputs_root: Path, named: Path, inputs: Path, inventories: Path, collection: str,
+                    snapshot_id: str) -> list[str]:
+    """Remove the inputs copy the config ``named`` before, and this collection's frozen inventories it names no longer.
+
+    Any other copy under ``inputs_root`` may be another collection's, and is left alone.
+    """
     removed: list[str] = []
-    for directory in inputs_root.iterdir():
-        if directory.is_dir() and directory != inputs and not directory.name.startswith("."):
-            shutil.rmtree(directory)
-            removed.append(str(directory))
+    if named.is_dir() and named.resolve() != inputs.resolve() and named.resolve().parent == inputs_root.resolve():
+        shutil.rmtree(named)
+        removed.append(str(named))
     # The digest is matched whole: one collection's id can begin another's.
     own = re.compile(rf"{re.escape(collection)}-[0-9a-f]{{12}}(?:{'|'.join(map(re.escape, INVENTORY_SUFFIXES))})")
     for path in inventories.glob(f"{collection}-*"):
@@ -318,7 +321,6 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
         derive_resolver_manifest,
         load_candidate_configuration,
         read_analysis_metadata,
-        read_imputation_score_declarations,
         source_keyed_policy,
         source_label_rule,
         trait_sources,
@@ -366,7 +368,6 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
             continue
         refusals.update({entry.analysis_id: _short(entry.refusal, entry.analysis_id) for entry in manifest if entry.refusal})
         break
-    scored = read_imputation_score_declarations(config.imputation_score_declarations, [row.analysis_id for row in rows])
     report: list[dict[str, str]] = []
     for row in rows:
         holds: list[str] = []
@@ -375,9 +376,6 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
         if not row.ready:
             holds.append(f"a usable file ({row.readiness_status}: {row.error})")
         else:
-            if row.analysis_id not in scored and "info" in _header(Path(row.data_file)):
-                holds.append("an imputation score declaration (release_policy.imputation_score_declarations): its file "
-                             "has an `info` column, and without one the INFO floor reads none")
             if row.analysis_id in refusals:
                 holds.append(refusals[row.analysis_id])
             fill = analysis_panel_fill(row, resolved)
@@ -436,14 +434,6 @@ def lacks(config_path: Path, store_id: str, registry_root: Path, *, repo_root: P
             report.append({"analysis_id": row.analysis_id, "trait": row.trait, "holds": "; ".join(holds),
                            "notes": "; ".join(notes)})
     return report
-
-
-def _header(path: Path) -> list[str]:
-    """The column names of a GWAS-SSF file, or none where it is not on this host."""
-    if not path.is_file():
-        return []
-    with (gzip.open if path.suffix == ".gz" else open)(path, "rt", encoding="utf-8") as handle:
-        return handle.readline().rstrip("\r\n").split("\t")
 
 
 def _whole(cell: str | None) -> int | None:

@@ -50,6 +50,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -6420,6 +6421,27 @@ class IncrementAnalysesColumnsTests(unittest.TestCase):
                          (*parent, "eaf_source"))
         self.assertEqual(candidate_workflow.increment_analyses_columns(parent, [], [self.BLANK]), parent)
         self.assertEqual(candidate_workflow.analyses_columns([], [panel]), (*parent, "eaf_source"))
+
+
+class UndeclaredInfoTests(unittest.TestCase):
+    """A study new to a Store may not escape its INFO floor by an `info` column nobody declared (#647)."""
+
+    def test_an_undeclared_info_column_refuses_a_new_file_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "a.h.tsv.gz"
+            row = types.SimpleNamespace(analysis_id="A1", data_file=str(path), sha256="x")
+            config = types.SimpleNamespace(info_score_threshold="0.6")
+            refuse = candidate_workflow.undeclared_info_refusal
+            self.assertEqual(refuse(row, config, {}), "")  # not on this host
+            for header, refused in (("beta\tinfo\n", True), ("beta\tinformative\n", False)):
+                with gzip.open(path, "wt", encoding="utf-8") as handle:
+                    handle.write(header)
+                self.assertEqual(refuse(row, config, {}).startswith("A1: its file has an `info` column"), refused)
+            with gzip.open(path, "wt", encoding="utf-8") as handle:
+                handle.write("beta\tinfo\n")
+            self.assertEqual(refuse(row, config, {"A1": ("x", "sd")}), "")
+            self.assertNotEqual(refuse(row, config, {"A1": ("y", "sd")}), "")
+            self.assertEqual(refuse(row, types.SimpleNamespace(info_score_threshold="NaN"), {}), "")
 
 
 if __name__ == "__main__":
