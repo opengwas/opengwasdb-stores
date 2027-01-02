@@ -239,6 +239,17 @@ IMPUTATION_COLUMNS: dict[str, str] = {
     "r2_p50": "REAL NOT NULL", "r2_p75": "REAL NOT NULL", "r2_p95": "REAL NOT NULL",
 }
 
+#: Whether an Analysis that covers the genome was found to have regions with almost no observed associations
+#: (`analysis_catalog.coverage`, #424), and where they are.
+COVERAGE_COLUMNS: dict[str, str] = {
+    "id": "TEXT PRIMARY KEY REFERENCES analyses(id)", "blocks_checked": "INTEGER NOT NULL",
+    "blocks_in_gaps": "INTEGER NOT NULL", "uneven": "INTEGER NOT NULL CHECK (uneven IN (0, 1))",
+}
+GAP_COLUMNS: dict[str, str] = {
+    "id": "TEXT NOT NULL REFERENCES coverage(id)", "chromosome": "TEXT NOT NULL",
+    "start_mb": "INTEGER NOT NULL", "end_mb": "INTEGER NOT NULL",
+}
+
 DDL: tuple[str, ...] = (
     _create("stores", STORE_COLUMNS),
     _create("analyses", ANALYSIS_COLUMNS),
@@ -250,6 +261,8 @@ DDL: tuple[str, ...] = (
     _create("silhouettes", {"id": "TEXT PRIMARY KEY REFERENCES analyses(id)", "bins": "BLOB NOT NULL",
                             "leads": "BLOB NOT NULL"}, " WITHOUT ROWID"),
     _create("imputation_quality", IMPUTATION_COLUMNS, " WITHOUT ROWID", key="id, maf_from"),
+    _create("coverage", COVERAGE_COLUMNS, " WITHOUT ROWID"),
+    _create("coverage_gaps", GAP_COLUMNS, " WITHOUT ROWID", key="id, chromosome, start_mb"),
     # The Analyses each listed Store left out, by reason (`analysis_catalog.corrections`, #424).
     _create("exclusions", EXCLUSIONS_COLUMNS),
     _create("selection", {
