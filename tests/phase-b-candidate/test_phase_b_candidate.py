@@ -6441,7 +6441,8 @@ class UndeclaredInfoTests(unittest.TestCase):
                 handle.write("beta\tinfo\n")
             self.assertEqual(refuse(row, config, {"A1": ("x", "sd")}), "")
             self.assertNotEqual(refuse(row, config, {"A1": ("y", "sd")}), "")
-            self.assertEqual(refuse(row, types.SimpleNamespace(info_score_threshold="NaN"), {}), "")
+            for floor in ("NaN", "0"):
+                self.assertEqual(refuse(row, types.SimpleNamespace(info_score_threshold=floor), {}), "")
 
 
 if __name__ == "__main__":

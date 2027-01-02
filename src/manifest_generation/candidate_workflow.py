@@ -1859,7 +1859,7 @@ def undeclared_info_refusal(
     Store already admits keeps what it was admitted with, and one not on this host is another check's.
     """
     path = Path(row.data_file)
-    if config.info_score_threshold in (None, "", "NaN") or published.get(row.analysis_id, ("",))[0] == row.sha256 \
+    if not float(config.info_score_threshold or 0) > 0 or published.get(row.analysis_id, ("",))[0] == row.sha256 \
             or not path.is_file():
         return ""
     with path.open("rb") as raw:
