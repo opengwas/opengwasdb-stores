@@ -524,6 +524,14 @@ def _region_policy_problems(text: str) -> list[str]:
     ):
         if not valid(policy.get(key)):
             problems.append(f"region_policy {key} {policy.get(key)!r} is not {what}")
+    if "suggestive_flank_bp" in policy or "suggestive_min_maf" in policy:
+        if not whole(policy.get("suggestive_flank_bp")):
+            problems.append(
+                f"region_policy suggestive_flank_bp {policy.get('suggestive_flank_bp')!r} is not a whole number of bases"
+            )
+        maf = policy.get("suggestive_min_maf")
+        if not (type(maf) in (int, float) and 0 < maf <= 0.5):
+            problems.append(f"region_policy suggestive_min_maf {maf!r} is not a frequency in (0, 0.5]")
     panel = policy.get("qc_panel")
     if not (
         isinstance(panel, dict)

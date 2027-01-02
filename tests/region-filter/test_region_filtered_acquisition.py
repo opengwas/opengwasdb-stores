@@ -21,10 +21,12 @@ import os
 import tempfile
 import unittest
 from dataclasses import replace
+from unittest import mock
 
 import yaml
 from pathlib import Path
 
+from manifest_generation import region_filtered_acquisition
 from manifest_generation.acquisition_manifest import (
     ACQUISITION_MANIFEST,
     load_acquisition_manifest,
@@ -258,8 +260,12 @@ class RegionFilteredAcquisitionTest(unittest.TestCase):
     def test_a_rerun_keeps_what_was_recorded_and_filters_nothing_again(self) -> None:
         self.acquire()
         recorded = self.manifest.read_bytes()
-        self.acquire()
+        run_record = pass_lineage_path(self.manifest).read_bytes()
+        # Whatever version of the filter runs next, the record names the one that filtered.
+        with mock.patch.object(region_filtered_acquisition, "filter_tool", lambda: "a later filter"):
+            self.acquire()
         self.assertEqual(self.manifest.read_bytes(), recorded)
+        self.assertEqual(pass_lineage_path(self.manifest).read_bytes(), run_record)
 
 
 if __name__ == "__main__":

@@ -30,7 +30,9 @@ An authors' own GWAS-SSF file (`.tsv.gz`, no `hm_code`) is read too, where its `
 GRCh37 reference, as REGENIE's and Neale's are: nothing in such a file says so, and the engine drops
 the indels of a file that does not. Each row is held to the reference sequence. The few whose effect
 allele is the reference are turned round, and a file with more of them than `--max-lost` is refused.
-Its p-values are kept as written, or taken from `neg_log_10_p_value`.
+Its p-values are kept as written, or taken from `neg_log_10_p_value`. Some authors write an indel's
+alleles as codes (R and D, R and I, or numbers), which name no sequence: such a file is refused
+unless `--max-coded-alleles` allows it, and then those rows are listed as lost, under a reason of their own.
 
 Nothing is filtered: a missing statistic is written `NA`. A row is lost only
 where it has no GRCh38 identity, and every one is listed with its reason in
@@ -77,6 +79,7 @@ NOT_LIFTED_CONTIG = "contig_not_lifted"
 NEITHER_REFERENCE = "neither_allele_is_grch38_reference"
 NEITHER_SOURCE_REFERENCE = "neither_allele_is_grch37_reference"
 OFF_PRIMARY = "lifted_off_primary_contig"
+CODED_ALLELES = "alleles_are_codes_not_sequences"
 
 #: An effect and a frequency for the other allele, to the digits they were written with.
 TURN = r"""
@@ -148,8 +151,11 @@ NR == 1 { width = NF
   chrom = $at["chromosome"]; sub(/^chr/, "", chrom)
   if (chrom == "23") chrom = "X"; else if (chrom == "24") chrom = "Y"
   pos = $at["base_pair_location"]; ref = toupper($at["other_allele"]); alt = toupper($at["effect_allele"])
-  if (ref !~ /^[ACGTN]+$/ || alt !~ /^[ACGTN]+$/) die("alleles " ref " and " alt " are not sequences")
   name = cell(id); if (index(name, "|")) die("the rsid holds the field separator")
+  if (ref !~ /^[ACGTN]+$/ || alt !~ /^[ACGTN]+$/) {
+    if (!allow || ref !~ /^([RDI]|[0-9]+)$/ || alt !~ /^([RDI]|[0-9]+)$/)
+      die("alleles " ref " and " alt " are not sequences")
+    print chrom, pos, ref, alt, name, coded > lost; next }
   if (!(chrom in known)) { print chrom, pos, ref, alt, name, reason > lost; next }
   if (chrom != loaded) load(chrom)
   beta = cell(at["beta"]); eaf = cell(at["effect_allele_frequency"])
@@ -342,8 +348,8 @@ def analysis_id(source: Path) -> str:
     raise ConversionError(f"{source}: expected a {' or '.join(SUFFIXES)} file")
 
 
-def _stages(vcf: Path, work: Path, references: References, tools: Tools, sort_memory: str
-            ) -> list[tuple[str, list[str]]]:
+def _stages(vcf: Path, work: Path, references: References, tools: Tools, sort_memory: str,
+            allow_coded: bool = False) -> list[tuple[str, list[str]]]:
     def awk(program: str, **variables: object) -> list[str]:
         named = [part for key, value in variables.items() for part in ("-v", f"{key}={value}")]
         return [tools.gawk, *named, program]
@@ -352,7 +358,7 @@ def _stages(vcf: Path, work: Path, references: References, tools: Tools, sort_me
         ("bgzip -d", [tools.bgzip, "-dc", "-@", "2", str(vcf)]),
         ("gawk pack", awk(PACK if vcf.name.endswith(".vcf.gz") else PACK_SSF, fai=f"{references.grch37}.fai",
                           lost=work / "pack.lost", count=work / "read", reason=NOT_LIFTED_CONTIG,
-                          neither=NEITHER_SOURCE_REFERENCE)),
+                          neither=NEITHER_SOURCE_REFERENCE, coded=CODED_ALLELES, allow=int(allow_coded))),
         ("bcftools +liftover", [
             tools.bcftools, "+liftover", "--no-version", "-Ou", "-", "--",
             "-s", str(references.grch37), "-f", str(references.grch38), "-c", str(references.chain),
@@ -367,8 +373,18 @@ def _stages(vcf: Path, work: Path, references: References, tools: Tools, sort_me
     ]
 
 
-def _hold_to(max_lost: float, read: int, turned: int, lost: int = 0, reasons: Mapping[str, int] | None = None) -> None:
-    """Refuse a file with more rows turned round or lost than `max_lost` allows, converted now or before."""
+def _hold_to(max_lost: float, read: int, turned: int, lost: int = 0, reasons: Mapping[str, int] | None = None,
+             max_coded: float = 0.0) -> None:
+    """Refuse a file with more rows turned round or lost than `max_lost` allows, converted now or before.
+
+    Rows whose alleles are codes say nothing of the file's build, so they have a limit of their own.
+    """
+    if lost and lost == read:
+        raise ConversionError(f"none of the {read} rows could be written ({reasons})")
+    coded = (reasons or {}).get(CODED_ALLELES, 0)
+    if read and coded / read > max_coded:
+        raise ConversionError(f"{coded} of {read} rows name their alleles by code, over the {max_coded:.2%} allowed")
+    lost, read = lost - coded, read - coded
     if turned > max_lost * read:
         raise ConversionError(f"the effect allele is the GRCh37 reference on {turned} of {read} rows, over the "
                               f"{max_lost:.2%} allowed: its `other_allele` is not the reference, so nothing says "
@@ -380,7 +396,7 @@ def _hold_to(max_lost: float, read: int, turned: int, lost: int = 0, reasons: Ma
 
 def convert(
     vcf: Path, out_dir: Path, references: References, tools: Tools, *,
-    max_lost: float = MAX_LOST_FRACTION, sort_memory: str = "1G",
+    max_lost: float = MAX_LOST_FRACTION, max_coded: float = 0.0, sort_memory: str = "1G",
 ) -> dict[str, Any]:
     """Convert one file and return its conversion record; an up-to-date one is not redone."""
     name = analysis_id(vcf)
@@ -394,13 +410,13 @@ def convert(
         record = json.loads(record_path.read_text())
         if all(record.get(key) == value for key, value in identity.items()):
             _hold_to(max_lost, record["rows_read"], record.get("rows_with_effect_on_reference", 0),
-                     record["rows_lost"], record["lost_by_reason"])
+                     record["rows_lost"], record["lost_by_reason"], max_coded)
             return {**record, "skipped": True}
     record_path.unlink(missing_ok=True)
 
     with tempfile.TemporaryDirectory(prefix=f".{name}.", dir=out_dir) as directory:
         work = Path(directory)
-        stages = _stages(vcf, work, references, tools, sort_memory)
+        stages = _stages(vcf, work, references, tools, sort_memory, max_coded > 0)
         environment = {**_environment(tools.bcftools), "GRCH37": str(references.grch37)}
         _run_pipeline(stages, work / table.name, environment, work)
 
@@ -414,7 +430,7 @@ def convert(
             raise ConversionError("the file holds no variants")
         if read != written + len(lost):
             raise ConversionError(f"read {read} rows but wrote {written} and lost {len(lost)}")
-        _hold_to(max_lost, read, turned, len(lost), reasons)
+        _hold_to(max_lost, read, turned, len(lost), reasons, max_coded)
         with gzip.open(work / lost_table.name, "wt", encoding="utf-8", compresslevel=6) as handle:
             handle.write("chromosome\tposition\tref\talt\trsid\treason\n")
             handle.writelines("\t".join(row) + "\n" for row in lost)
@@ -444,9 +460,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--chain", required=True, type=Path)
     parser.add_argument("--jobs", type=int, default=1, help="files converted at once")
     parser.add_argument("--max-lost", type=float, default=MAX_LOST_FRACTION)
+    parser.add_argument("--max-coded-alleles", type=float, default=0.0,
+                        help="the fraction of a GWAS-SSF file's rows whose alleles may be codes (R, D, I or "
+                             "numbers), which are listed as lost; default: refuse the file")
     parser.add_argument("--bcftools", help="default: the one on PATH")
     args = parser.parse_args(argv)
 
+    if not 0 <= args.max_coded_alleles <= 1:
+        parser.error("--max-coded-alleles is a fraction of a file's rows, from 0 to 1")
     names = Counter(analysis_id(path) for path in args.vcf)
     if repeated := sorted(name for name, count in names.items() if count > 1):
         parser.error(f"more than one input for {', '.join(repeated)}")
@@ -457,7 +478,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     failures = 0
     with ThreadPoolExecutor(args.jobs) as pool:
         futures = {
-            pool.submit(convert, path, args.out_dir, references, tools, max_lost=args.max_lost): path
+            pool.submit(convert, path, args.out_dir, references, tools, max_lost=args.max_lost,
+                        max_coded=args.max_coded_alleles): path
             for path in args.vcf
         }
         for done, future in enumerate(as_completed(futures), 1):

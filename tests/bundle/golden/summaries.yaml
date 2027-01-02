@@ -310,3 +310,15 @@ OGS-00035:
   assigned_ancestry: EUR
   sample_size: 145-1183
   source_url: https://zenodo.org/records/20433104
+OGS-00036:
+  n_manifest: 469
+  n_admitted: 469
+  n_excluded: 0
+  n_analyses: 469
+  first_author: Qin Y
+  publication_pmid: '35115689'
+  tissue: stool
+  context: gut microbiome
+  assigned_ancestry: EUR
+  sample_size: '5959'
+  source_url: https://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/GCST90032001-GCST90033000/
