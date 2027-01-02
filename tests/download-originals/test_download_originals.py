@@ -73,8 +73,8 @@ class DownloadOriginalsTest(unittest.TestCase):
         self.ebi.files[base + name + "-meta.yaml"] = b"genome_assembly: GRCh38\n"
         return base + name
 
-    def run_main(self) -> int:
-        return main([
+    def run_main(self, *more: str) -> int:
+        return main([*more,
             "--source-metadata-table", str(self.table), "--store-key", "mine", "--pattern", PATTERN,
             "--out-dir", str(self.tmp / "raw"), "--out", str(self.tmp / "originals.tsv"), "--min-free-tb", "0",
         ])
@@ -101,6 +101,21 @@ class DownloadOriginalsTest(unittest.TestCase):
         self.assertEqual(self.run_main(), 0)
         self.assertEqual([url.rsplit("/", 1)[1] for url in self.ebi.downloads], [whole.name])
         self.assertEqual(whole.read_bytes(), SECOND)
+
+    def test_checksums_come_from_a_copy_of_ebis_tree(self) -> None:
+        """With the files there already, no request is made; a study the copy lacks is failed, not fetched."""
+        self.run_main()
+        for url in [url for url in self.ebi.files if url.endswith("md5sum.txt")]:
+            copy = self.tmp / "md5" / url.removeprefix(download_originals.ROOT_URL)
+            copy.parent.mkdir(parents=True)
+            copy.write_bytes(self.ebi.files[url])
+        self.ebi.files.clear()
+        self.assertEqual(self.run_main("--md5sums", str(self.tmp / "md5")), 0)
+        copy.write_text("0" * 32 + " " + copy.parent.name + "_buildGRCh38.tsv.gz\n")
+        self.assertEqual(self.run_main("--md5sums", str(self.tmp / "md5")), 1)
+        copy.unlink()
+        self.assertEqual(self.run_main("--md5sums", str(self.tmp / "md5")), 1)
+        self.assertEqual(sum(entry.ready for entry in self.rows().values()), 1)
 
     def test_bytes_that_are_not_ebis_are_never_ready(self) -> None:
         url = self.add("GCST90032172", b"damaged", md5="f" * 32)

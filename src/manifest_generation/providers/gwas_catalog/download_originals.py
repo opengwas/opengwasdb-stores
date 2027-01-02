@@ -14,6 +14,10 @@ Re-running resumes: a finished file is checked against EBI's checksum and kept,
 a part-downloaded one continues. A file that cannot be fetched, or whose bytes
 are not EBI's or do not decompress, is ``data_failed`` in the manifest with the reason, and the run exits 1.
 
+``--md5sums`` reads each study's ``md5sum.txt`` from a copy of EBI's directory tree. One
+``rsync --files-from`` of ``rsync://ftp.ebi.ac.uk/pub/databases/gwas/summary_statistics/``
+copies thousands in seconds, where asking for each over HTTPS takes hours.
+
 Usage:
     python3 -m manifest_generation.providers.gwas_catalog.download_originals \\
         --source-metadata-table <table> --store-key ragged__pmid-35115689__European \\
@@ -135,12 +139,15 @@ def _gzip_problem(path: Path) -> str:
     return ""
 
 
-def download(accession: str, pattern: str, subdirectory: str, out_dir: Path, min_free_bytes: float) -> dict[str, str]:
+def download(accession: str, pattern: str, subdirectory: str, out_dir: Path, min_free_bytes: float,
+             md5sums: Path | None = None) -> dict[str, str]:
     """One study's row of the originals' Acquisition Manifest."""
     directory = study_directory(accession) + subdirectory
     row = dict.fromkeys(COLUMNS, "") | {"source_analysis_id": accession, "status": "data_failed"}
     try:
-        md5, name = listed_file(_text(ROOT_URL + directory + "md5sum.txt"), pattern, accession)
+        listing = ((md5sums / directory / "md5sum.txt").read_text(encoding="utf-8") if md5sums
+                   else _text(ROOT_URL + directory + "md5sum.txt"))
+        md5, name = listed_file(listing, pattern, accession)
         url, destination = ROOT_URL + directory + name, out_dir / directory / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         sha256 = _fetch(url, destination, md5, min_free_bytes)
@@ -167,6 +174,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--subdirectory", default="", help="read the file from here, such as harmonised/")
     parser.add_argument("--out-dir", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--md5sums", type=Path, help="a copy of EBI's tree of md5sum.txt files, read in place of EBI's")
     parser.add_argument("--connections", type=int, default=3)
     parser.add_argument("--min-free-tb", type=float, default=2.0, help="stop fetching below this much free disk")
     args = parser.parse_args(argv)
@@ -179,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     with ThreadPoolExecutor(args.connections) as pool:
         rows = list(pool.map(
             lambda accession: download(
-                accession, args.pattern, args.subdirectory, args.out_dir, args.min_free_tb * 1e12
+                accession, args.pattern, args.subdirectory, args.out_dir, args.min_free_tb * 1e12, args.md5sums
             ),
             accessions,
         ))
