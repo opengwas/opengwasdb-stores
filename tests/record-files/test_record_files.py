@@ -149,7 +149,10 @@ class OneFileTests(Scratch):
         self.assertEqual(record_files.read_text(path), texts[1])
         with mock.patch.object(record_files.fcntl, "flock", side_effect=OSError("no locks")), self.assertRaises(OSError):
             record_files.write_text(path, texts[0])
-        self.assertEqual(os.listdir(self.root), ["t.tsv.gz"])
+        # The record is as it was. The lock file stays, since another writer may hold it, until the next write.
+        self.assertEqual(sorted(os.listdir(self.root)), [".t.tsv.lock", "t.tsv.gz"])
+        record_files.write_text(path, texts[1])  # the usual limit again, so plain
+        self.assertEqual(os.listdir(self.root), ["t.tsv"])
 
     def test_a_lock_file_removed_by_its_holder_is_not_taken_for_the_lock(self) -> None:
         path, order, waiting = self.root / "t.tsv", [], threading.Event()

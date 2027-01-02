@@ -153,13 +153,8 @@ def exclusive(path: Path | str, *, purpose: str = "lock", wait: bool = True) -> 
     name = name.with_name(f".{name.name}.{purpose}")
     while True:
         with name.open("a") as held:
-            try:
-                fcntl.flock(held, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
-            except BlockingIOError:  # another's file now
-                raise
-            except OSError:  # no locks here, so nobody holds it
-                name.unlink(missing_ok=True)
-                raise
+            # A failure leaves the file: another may hold it, and only its holder may remove it.
+            fcntl.flock(held, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
             try:
                 current = os.path.samestat(os.fstat(held.fileno()), name.stat())
             except FileNotFoundError:
