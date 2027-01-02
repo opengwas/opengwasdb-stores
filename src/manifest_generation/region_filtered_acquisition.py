@@ -472,11 +472,28 @@ def _resume_problems(
     original = Path(entry.location)
     if original.is_file() and sha256_file(original) != entry.sha256:
         problems.append(f"its original {original} no longer has sha256 {entry.sha256}")
+    elif original.is_file() and entry.lineage is not None and entry.lineage.lift is not None:
+        problems.extend(_lifted_file_problems(entry))
     recorded_policy = json.loads(row["region_policy"]) if row.get("region_policy") else {}
     differing = policy_differences(recorded_policy, expected_policy)
     if differing:
         problems.append("it was filtered to another region policy: " + "; ".join(differing))
     return problems
+
+
+def _lifted_file_problems(entry: AcquisitionEntry) -> list[str]:
+    """Why the lifted file now at ``entry``'s location is not the output of the conversion its lineage names.
+
+    The lineage names the GRCh37 file and the conversion receipt, not the lifted file itself, so a
+    resume reads the receipt beside the file before it may delete the file.
+    """
+    lifted = Path(entry.location)
+    receipt = lifted.with_name(lifted.name.removesuffix(".h.tsv.gz") + ".conversion.json")
+    if not receipt.is_file() or sha256_file(receipt) != entry.lineage.lift["receipt_sha256"]:
+        return [f"the conversion receipt its lineage names is not beside its lifted file {lifted}"]
+    if json.loads(receipt.read_text(encoding="utf-8")).get("output_sha256") != entry.sha256:
+        return [f"its lifted file {lifted} is not the output {receipt} records"]
+    return []
 
 
 def policy_differences(recorded: Mapping[str, Any], expected: Mapping[str, Any]) -> list[str]:

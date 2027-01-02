@@ -8,7 +8,7 @@ original's row with its lifted file in place of the original, and the lineage fr
 conversion receipt. A file whose receipt names another original, or that has none, stops
 it, unless ``--allow-missing`` records the Analyses not converted as failed.
 
-The lifted file's checksum is the receipt's; the region filter holds the file to it.
+The lifted file's checksum and size are the receipt's. The size is checked here; the region filter holds the file to it.
 
 Usage:
     python3 -m manifest_generation.lifted_originals --originals <originals' manifest> \\
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Mapping
@@ -47,18 +48,23 @@ def lifted_row(entry: AcquisitionEntry, row: Mapping[str, str], lifted_dir: Path
     if not receipt.is_file():
         raise FileNotFoundError(f"{receipt} is not there: {entry.location} was not converted")
     try:
-        sha256 = str(json.loads(receipt.read_text(encoding="utf-8"))["output_sha256"])
+        record = json.loads(receipt.read_text(encoding="utf-8"))
+        sha256, size = str(record["output_sha256"]), int(record["output_bytes"])
     except (ValueError, KeyError, TypeError) as exc:
         raise AcquisitionManifestError(f"{receipt}: not a conversion receipt: {exc!r}") from exc
+    if not re.fullmatch("[0-9a-f]{64}", sha256):
+        raise AcquisitionManifestError(f"{receipt}: output_sha256 {sha256!r} is not a sha256")
     lineage = lifted_lineage(receipt, acquired_sha256=sha256)
     if lineage["original_sha256"] != entry.sha256:
         raise AcquisitionManifestError(
             f"{receipt}: converted a file with sha256 {lineage['original_sha256']}, not {entry.location}'s {entry.sha256}")
     if not lifted.is_file():
         raise AcquisitionManifestError(f"{lifted}, which {receipt} records, is not there")
+    if lifted.stat().st_size != size:
+        raise AcquisitionManifestError(f"{lifted} has {lifted.stat().st_size} bytes, not the {size} {receipt} records")
     return {
         **{column: row.get(column, "") for column in COLUMNS}, "location": str(lifted),
-        "bytes": str(lifted.stat().st_size), "sha256": sha256, **lineage,
+        "bytes": str(size), "sha256": sha256, **lineage,
     }
 
 

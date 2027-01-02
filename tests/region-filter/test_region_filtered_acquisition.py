@@ -157,7 +157,7 @@ class RegionFilteredAcquisitionTest(unittest.TestCase):
         (lifted / "GCST1_buildGRCh37.conversion.json").write_text(json.dumps({
             "converter_version": 1, "tools": "bcftools", "grch37_sha256": "a" * 64, "grch38_sha256": "b" * 64,
             "chain_sha256": "c" * 64, "source_file": str(source), "source_sha256": sha256_file(source),
-            "output_sha256": self.original_sha256, "rows_read": 5, "rows_written": 3, "rows_lost": 2,
+            "output_sha256": self.original_sha256, "output_bytes": len(self.original_bytes), "rows_read": 5, "rows_written": 3, "rows_lost": 2,
             "lost_by_reason": {"alleles_are_codes_not_sequences": 2},
         }), encoding="utf-8")
         downloaded = self.tmp / "downloaded.tsv"
@@ -192,6 +192,33 @@ class RegionFilteredAcquisitionTest(unittest.TestCase):
         write_lifted_manifest(downloaded, self.tmp / "lifted", self.originals)
         with self.assertRaisesRegex(RegionFilteredAcquisitionError, "by another lift"):
             self.acquire(keep_originals=True)
+
+    def test_a_resume_with_another_lifted_file_is_refused_and_deletes_nothing(self) -> None:
+        write_lifted_manifest(self.lifted_originals(), self.tmp / "lifted", self.originals)
+        lifted = self.tmp / "lifted" / "GCST1_buildGRCh37.h.tsv.gz"
+        self.acquire(keep_originals=True)
+        other = self.tmp / "other.h.tsv.gz"
+        other.write_bytes(b"another file")
+        manifest = self.originals.read_text()
+        # Elsewhere, with no receipt beside it; then in the lifted file's own place.
+        for path, problem in ((other, "not beside its lifted file"), (lifted, "is not the output")):
+            path.write_bytes(b"another file")
+            self.originals.write_text(
+                manifest.replace(str(lifted), str(path)).replace(self.original_sha256, sha256_file(path))
+                .replace(f"\t{len(self.original_bytes)}\t", f"\t{path.stat().st_size}\t"))
+            with self.assertRaisesRegex(RegionFilteredAcquisitionError, problem):
+                self.acquire()
+            self.assertTrue(path.is_file())
+
+    def test_a_lifted_file_its_receipt_does_not_describe_is_refused(self) -> None:
+        downloaded = self.lifted_originals()
+        good = self.receipt.read_text()
+        for changed, problem in ((good.replace(self.original_sha256, "bad"), "is not a sha256"),
+                                 (good.replace(f'"output_bytes": {len(self.original_bytes)}', '"output_bytes": 7'),
+                                  "not the 7")):
+            self.receipt.write_text(changed)
+            with self.assertRaisesRegex(AcquisitionManifestError, problem):
+                write_lifted_manifest(downloaded, self.tmp / "lifted", self.originals)
 
     def test_a_manifest_with_no_lifted_file_has_no_lift_column(self) -> None:
         self.acquire()

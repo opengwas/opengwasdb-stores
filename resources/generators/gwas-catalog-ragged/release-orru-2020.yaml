@@ -17,11 +17,12 @@ description: >
   ragged release. Each source file is lifted from GRCh37 and filtered at
   acquisition to 1 Mb either side of every association at P <= 5e-8 and, outside
   those regions, of every one at P <= 1e-5 whose minor allele frequency is at
-  least 1%; rarer associations at P <= 1e-5 keep their lead variant only. The QC
-  panel is kept too.
+  least 1%; of the rarer ones at P <= 1e-5, only lead variants at least 100 kb
+  apart are kept. The QC panel is kept too.
 notes: >
-  The cohort is Sardinian. Assigned Ancestry and the LD panel are European, so
-  imputation and clumping fit less well where Sardinian LD differs.
+  The cohort is Sardinian and its Assigned Ancestry is European. The store holds
+  observed associations only. Imputation or clumping with a European LD panel would
+  fit less well where Sardinian LD differs.
 
   About 8% of each source file's rows are left out: they are indels whose alleles
   the authors wrote as the codes R, D and I, which name no sequence. The store
@@ -118,10 +119,11 @@ ancestry_assignment:
   extraction_panel: null
   # A filtered file overlaps the reference at its QC panel and signal rows only, so the
   # overlap floor is 200, not 5,000, as in the other ragged configs. The residual limit is
-  # 0.09, not 0.06, for the same reason: the kept rows crowd into a few regions, which
-  # spreads the residual of this one cohort over 0.049 to 0.085, and 0.06 would exclude 216
-  # of its 731 Analyses. Read from their complete files instead (2 January 2027), all 216
-  # pass at 0.06: residual 0.054 to 0.056, 94% to 95% European.
+  # 0.09, not 0.06. The resolver reads each file's first 50,000 eligible reference sites,
+  # and the residual of this one cohort depends on which sites those are: over the filtered
+  # files it runs from 0.049 to 0.085, and 0.06 would exclude 216 of the 731 Analyses. Read
+  # from their unfiltered lifted files instead (2 January 2027), all 216 pass at 0.06:
+  # residual 0.054 to 0.056, 94% to 95% European.
   gates:
     tau: 0.50
     delta: 0.20
