@@ -1,11 +1,11 @@
 status: passed
-validated_at: '2027-01-02T10:28:40Z'
+validated_at: '2027-01-02T12:49:41Z'
 validator:
   name: manifest_generation.generate_candidate
   version: null
 build_environment:
-  opengwasdb_version: 0.57.2
-  opengwasdb_commit: ccb36449c1395428c368e8e2e87a2328fe516cfe
+  opengwasdb_version: 0.59.3
+  opengwasdb_commit: 5bdad0e62eee4faed9faa8edff4029f6c556a4d3
 observed:
   format_version: null
   n_analyses: null
@@ -127,10 +127,10 @@ quality_checks:
 trait_ontology_mapping:
   canonical_trait_mapping_table:
     resource_id: canonical-trait-mapping-efo
-    version: 4
+    version: 5
     location: resources/reference-resources/canonical-trait-mapping-efo/mapping.tsv
-    sha256: f0be86041dd7d0fae138afc8c65221e3f90df1ff9fbadde2767231a894a310b3
-    rows: 659
+    sha256: 322d77f716e5ef353f34c8611801e16991beaa4a550e60077ae46298fa09dd8c
+    rows: 682
   method_counts:
     source_provided: 486
     canonical_table_lookup: 0
