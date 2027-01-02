@@ -117,6 +117,7 @@ REPO_ROOT: Path = Path(__file__).resolve().parents[2]
 
 from ogstores import (
     amendment,
+    besd_sources,
     bundle,
     engine,
     manifest,
@@ -747,6 +748,8 @@ class TestWorkflowSnakefileStaticProperties(unittest.TestCase):
             # A bundle's recorded regions, staged for the completion that reads
             # them (#459): a file too.
             '"{root}/{store_id}/work/sparse_regions.tsv"',
+            # A bundle's list of BESD file sets, staged for the build (#742): a file too.
+            '"{root}/{store_id}/work/besd_file_sets.tsv"',
         )
         in_output_block = False
         for line in self.code_lines:
@@ -3024,6 +3027,39 @@ class TestWorkflowRecordedRegions(unittest.TestCase):
 # (`run_all_tests.RELEASE_STACK_SUITES`), not in that fast suite.
 
 import release_identity_fixtures as identity  # noqa: E402
+
+
+
+class TestWorkflowBesdFileSets(unittest.TestCase):
+    """The entry point reads the job list of a release built from several BESD file sets (#742)."""
+
+    def test_the_entry_point_schedules_the_table_and_then_the_build(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="besd-file-sets-workflow-") as scratch:
+            root = Path(scratch)
+            stores, artifacts = root / "stores", root / "artifacts"
+            artifacts.mkdir()
+            directory = create_ragged_fixture_store(stores, "OGS-00095", artifact_root=artifacts, coverage="cis")
+            sets = []
+            for tissue in ("Liver", "Testis"):
+                for suffix in besd_sources.MEMBERS:
+                    (root / f"{tissue}{suffix}").write_bytes(b"x")
+                sets.append({"besd_prefix": str(root / tissue), "tissue": tissue,
+                             "sha256": {"besd": "a" * 64, "epi": "a" * 64, "esi": "a" * 64}})
+            for name, change in (
+                ("release.yaml", {"source_snapshot": {"besd_file_sets": sets, "source_genome_build": "hg38"}}),
+                ("build.yaml", {"build": {"command": "build-ragged-besd",
+                                          "options": {"source-build": "hg38", "id-separator": "__"}}}),
+            ):
+                document = yaml.safe_load((directory / name).read_text(encoding="utf-8"))
+                (directory / name).write_text(yaml.safe_dump({**document, **change}), encoding="utf-8")
+            staged = paths.besd_file_sets_path("OGS-00095", root=artifacts)
+            result = run_release(["OGS-00095", "--dry-run"], registry_root=stores, artifact_root=artifacts)
+            output = result.stdout + result.stderr
+            self.assertEqual(result.returncode, 0, output)
+            self.assertIn("rule besd_file_sets:", output)
+            self.assertIn(str(staged), output)
+            # The job list was read, and the preflight that follows it ran.
+            self.assertIn("release-dry: the real run would", result.stdout)
 
 
 class WorkflowCompletion(identity.Fixture):

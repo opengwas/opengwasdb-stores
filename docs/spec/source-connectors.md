@@ -909,8 +909,8 @@ config names as a Reference Resource (#292).
 
 ### QTL studies published as per-chromosome BESD files
 
-`src/manifest_generation/providers/besd/` has seven modules for a QTL study
-whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the first user:
+`src/manifest_generation/providers/besd/` has eight modules for QTL studies
+published as BESD files, usually one file set per chromosome, as SMR's are (BrainMeta v2, the first user:
 `resources/generators/brainmeta-cis-eqtl/README.md` has its commands).
 
 - **`acquire`** joins the file sets into the one `build-ragged-besd` reads and writes the
@@ -959,6 +959,15 @@ whose BESD file sets come one per chromosome, as SMR's do (BrainMeta v2, the fir
   reading to which dbSNP gives the study's rsid. Either turns the declaration round. An
   indel whose evidence conflicts is left out, and where neither says anything the
   declaration stands. The counts are in `<table>.provenance.yaml`.
+- **`file_sets`** takes the place of `acquire` and `source_metadata_adapter` for a study with one
+  file set a tissue, which the engine builds into one Store without joining them
+  ([release metadata schema](../release-metadata-schema.md#several-besd-file-sets)). It reads the
+  table the release config names and a table of each tissue's sample size, and writes both
+  connectors: an Analysis is a gene in a tissue, `<probe><separator><tissue>`. Each file set must be
+  named for its tissue, because a BESD file does not say which it is of. The lineage of a
+  file set that `gtex_values` corrected is taken from its `<prefix>.published-values.yaml`,
+  which must still describe the file set and its indel table. The pass lineage has every
+  member's checksum, and each indel table's.
 
 ## Selection
 
@@ -1055,7 +1064,7 @@ The sidecar keeps the counts preflight re-checks, computed by
 | `acquisition_manifest.frozen` | The same, for the frozen manifest. |
 | `acquisition_manifest.original` | `path`, `sha256`, `bytes`, `rows`, `readiness_counts` of the manifest freeze read, and `pass_lineage`: the `path` and `sha256` of its pass lineage, or null when it has none. |
 | `acquisition_manifest.unselected_entries` | Rows claimed by Analyses the Selection leaves out. |
-| `lineage` | One entry per selected reformatted file: `analysis_id` and its lineage. |
+| `lineage` | One entry per selected reformatted file: `analysis_id` and its lineage. Analyses that share a BESD file set have one entry between them: `file_set`, how many `analyses`, and the lineage. |
 
 A release config drives this freeze (`pixi run inventory-freeze --config
 <release config>`, or the candidate entry point's `freeze` stage, #287): it

@@ -780,6 +780,8 @@ def preflight(
     declared_builds = _declared_builds(frozen_table)
     gate_expected: set[str] = set()
     not_ready_with_present_file: list[str] = []
+    # Thousands of Analyses share a file set, whose members are looked at once (#742).
+    checked_sets: dict[tuple[str, str], tuple[list[str], list[str]]] = {}
     for row in rows:
         if not row.ready:
             if row.data_file and Path(row.data_file).is_file():
@@ -790,7 +792,10 @@ def preflight(
         # is verified, never the prefix as if it were a file (#291).
         members = _file_set_members(frozen_manifest, row.analysis_id)
         if members is not None:
-            absent, changed = file_set_member_problems(row.data_file, members)
+            key = (row.data_file, repr(members))
+            if key not in checked_sets:
+                checked_sets[key] = file_set_member_problems(row.data_file, members)
+            absent, changed = checked_sets[key]
             if absent:
                 missing.append(f"{row.analysis_id} ({', '.join(absent)})")
                 continue

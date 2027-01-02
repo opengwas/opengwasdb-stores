@@ -31,7 +31,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import yaml
 
-from ogstores import record_files
+from ogstores import besd_sources, record_files
 from ogstores.manifest import EXCLUDE_COLUMN, classify_exclusion
 from ogstores.paths import is_valid_store_id
 
@@ -1684,15 +1684,10 @@ def _check_build(bundle: Bundle) -> list[str]:
     # 908797f made the BESD prefix a frozen bundle provenance fact. Validate
     # the value, but deliberately do not stat the external BESD artifacts.
     command = block.get("command") if isinstance(block, Mapping) else None
-    if command == "build-ragged-besd":
+    if command == besd_sources.BESD_COMMAND:
         release = bundle.release if isinstance(bundle.release, Mapping) else {}
-        snapshot = release.get("source_snapshot")
-        prefix = snapshot.get("besd_prefix") if isinstance(snapshot, Mapping) else None
-        if not isinstance(prefix, str) or not prefix.strip():
-            errors.append(
-                "release.yaml requires a non-empty string "
-                "'source_snapshot.besd_prefix' for build-ragged-besd"
-            )
+        options = block.get("options")
+        errors.extend(besd_sources.problems(release.get("source_snapshot"), options if isinstance(options, Mapping) else {}))
 
     return errors
 

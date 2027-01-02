@@ -561,14 +561,8 @@ def source_genome_builds(config: ReleaseConfig) -> dict[str, str]:
 EVIDENCE: tuple[str, ...] = ("filter_summary", "sparse_regions")
 
 
-def frozen_evidence(provenance_path: Path) -> dict[str, tuple[str, str]]:
-    """What acquisition recorded about its filtering, as a frozen snapshot binds it: ``name -> (path, text)``.
-
-    Freeze checksums the acquisition's run record into the provenance as its
-    pass lineage, and the run record checksums each evidence file. Both are
-    checked, and a file gone or changed since is refused by name. No pass
-    lineage, or one without ``evidence``, binds none.
-    """
+def frozen_pass_lineage(provenance_path: Path) -> dict[str, Any]:
+    """The acquisition's run record as the frozen snapshot binds it, or ``{}`` where it binds none."""
     try:
         lineage = load_provenance(provenance_path)["acquisition_manifest"]["original"]["pass_lineage"]
     except (KeyError, TypeError) as exc:
@@ -577,8 +571,18 @@ def frozen_evidence(provenance_path: Path) -> dict[str, tuple[str, str]]:
         ) from exc
     if lineage is None:
         return {}
-    run = yaml.safe_load(_bound_text(lineage["path"], lineage["sha256"], provenance_path)) or {}
-    bound = run.get("evidence") or {}
+    return yaml.safe_load(_bound_text(lineage["path"], lineage["sha256"], provenance_path)) or {}
+
+
+def frozen_evidence(provenance_path: Path) -> dict[str, tuple[str, str]]:
+    """What acquisition recorded about its filtering, as a frozen snapshot binds it: ``name -> (path, text)``.
+
+    Freeze checksums the acquisition's run record into the provenance as its
+    pass lineage, and the run record checksums each evidence file. Both are
+    checked, and a file gone or changed since is refused by name. No pass
+    lineage, or one without ``evidence``, binds none.
+    """
+    bound = frozen_pass_lineage(provenance_path).get("evidence") or {}
     return {
         name: (bound[name]["path"], _bound_text(bound[name]["path"], bound[name]["sha256"], provenance_path))
         for name in EVIDENCE

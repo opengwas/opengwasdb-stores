@@ -53,13 +53,14 @@ import os
 import re
 import subprocess
 from collections.abc import Callable, Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from ogstores import bundle as bundle_module
-from ogstores import paths, record_files, run
+from ogstores import besd_sources, paths, record_files, run
 from ogstores.plan import (
     INDEXED_SUBSET_COMMAND,
     OBSERVED_VIEW_CHECK_COMMAND,
@@ -67,6 +68,7 @@ from ogstores.plan import (
     REGIONS_FLAG,
     IndexedSubsetDeclaration,
     indexed_subset_declarations,
+    needs_besd_file_sets,
     needs_recorded_regions,
 )
 
@@ -85,6 +87,10 @@ class IndexedSubsetRuntimeError(RuntimeError):
 
 class ObservedViewCheckRuntimeError(RuntimeError):
     """A single-id completion needs an opengwasdb runtime that has the Observed-View Check."""
+
+
+class BesdFileSetsRuntimeError(RuntimeError):
+    """A build of several BESD file sets needs an opengwasdb that takes `--file-sets`."""
 
 
 class RegionsTableRuntimeError(RuntimeError):
@@ -520,6 +526,50 @@ def stage_regions_table(loaded: bundle_module.Bundle, destination: Path | str) -
     )
 
 
+def stage_besd_file_sets(loaded: bundle_module.Bundle, destination: Path | str) -> Path:
+    """Write the file sets `release.yaml` lists as the table `plan()` passes with `--file-sets` (#742)."""
+    sets = besd_sources.file_sets(loaded.release.get("source_snapshot"))
+    if sets is None:
+        raise ReferenceResourceError(f"Release {loaded.store_id} lists no {besd_sources.FILE_SETS_KEY} to stage")
+    return record_files.write_text(destination, besd_sources.table_text(sets))
+
+
+def staged_besd_file_sets_is_current(loaded: bundle_module.Bundle, staged: Path | str) -> bool:
+    """Whether `staged` is the table of the file sets the bundle lists, by content, as `staged_regions_is_current` asks."""
+    sets, staged = besd_sources.file_sets(loaded.release.get("source_snapshot")), Path(staged)
+    if sets is None or not staged.is_file() or staged.is_symlink():
+        return False
+    return staged.read_bytes() == besd_sources.table_text(sets).encode("utf-8")
+
+
+def check_besd_file_sets_for_step(loaded: bundle_module.Bundle, root: Path | str, inputs: Iterable[Any]) -> None:
+    """Have the step that reads the table of BESD file sets read what the bundle lists now (#742).
+
+    The table is written again if it says anything else, which Snakemake cannot see, and every
+    file must still be the one the bundle names. With a file set or an indel table that was
+    replaced, or is another tissue's, the build would succeed. A step that does not read the
+    table is left alone. 160 GB takes about 40 s.
+    """
+    staged = paths.besd_file_sets_path(loaded.store_id, root=root)
+    if str(staged) not in {str(path) for path in inputs}:
+        return
+    if not staged_besd_file_sets_is_current(loaded, staged):
+        stage_besd_file_sets(loaded, staged)
+    named = [
+        (entry["tissue"], path, entry[besd_sources.SHA256_KEY][name])
+        for entry in besd_sources.file_sets(loaded.release.get("source_snapshot")) or ()
+        for name, path in besd_sources.checksum_names(entry).items()
+    ]
+    with ThreadPoolExecutor(min(16, len(os.sched_getaffinity(0)))) as pool:
+        found = list(pool.map(lambda item: sha256_file(item[1]) if item[1].is_file() else "missing", named))
+    changed = [f"{path} ({tissue}): {actual}, not {wanted}" for (tissue, path, wanted), actual in zip(named, found) if actual != wanted]
+    if changed:
+        raise ReferenceResourceError(
+            f"Release {loaded.store_id}: {len(changed)} BESD source file(s) are not the ones release.yaml names, by sha256: "
+            + "; ".join(changed[:5])
+        )
+
+
 def _not_imputed_binding(loaded: bundle_module.Bundle) -> str:
     """The checksum the Build Recipe binds the carried not-imputed table to, or a refusal naming why (#618)."""
     disagreement = bundle_module.not_imputed_agreement(loaded)
@@ -675,7 +725,31 @@ def verify_regions_for_releases(
         )
 
 
+def verify_besd_file_sets_for_releases(
+    scheduled: Iterable[tuple[str, str]], *, registry_root: Path | str, executable: str | None = None
+) -> None:
+    """Refuse a build of several BESD file sets on a runtime without `--file-sets` (#742)."""
+    needing = sorted(
+        store_id for _root, store_id in scheduled
+        if needs_besd_file_sets(bundle_module.load(store_id, registry_root=registry_root))
+    )
+    if not needing:
+        return
+    resolved = executable if executable is not None else run.get_opengwasdb_executable()
+    if not _probe_flag(besd_sources.BESD_COMMAND, besd_sources.FILE_SETS_FLAG, resolved):
+        raise BesdFileSetsRuntimeError(
+            f"Release(s) {', '.join(needing)} build one Store from several BESD file sets, which needs "
+            f"opengwasdb 0.60.0 or later (`{besd_sources.BESD_COMMAND} --{besd_sources.FILE_SETS_FLAG}`, "
+            f"opengwas/opengwasdb#644). The resolved opengwasdb, {resolved!r}, does not list it; nothing was written."
+        )
+
+
 __all__ = [
+    "BesdFileSetsRuntimeError",
+    "check_besd_file_sets_for_step",
+    "stage_besd_file_sets",
+    "staged_besd_file_sets_is_current",
+    "verify_besd_file_sets_for_releases",
     "ColumnMapChecksumError",
     "IndexedSubsetRuntimeError",
     "ObservedViewCheckRuntimeError",

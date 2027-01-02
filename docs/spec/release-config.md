@@ -145,6 +145,14 @@ switch or a malformed mapping is refused. An
 reads one format and takes no such flag) and `variant-reference` (the Variant Reference the
 resolver measures overlap against).
 
+`besd_file_sets` is for a `build-ragged-besd` Store built from
+[several BESD file sets](../release-metadata-schema.md#several-besd-file-sets). It is the path of a
+TSV of `besd_prefix`, `tissue` and `indel_references` (which may be blank), one row a file set, and
+Manifest Generation copies its rows into `release.yaml`. It must be the table the Acquisition
+Manifest was written from, and each file's sha256 is taken from that acquisition. The
+Selection takes every Analysis of each file set, because the engine builds every probe, and each Analysis id is
+`<probe><id-separator><tissue>`.
+
 ### `completion`
 
 A release that is completed against an LD reference panel declares the recipe

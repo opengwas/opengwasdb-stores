@@ -82,7 +82,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from ogstores import paths, release_identity
+from ogstores import besd_sources, paths, release_identity
 from ogstores.bundle import (
     CLUMP_LD_STORE_FLAGS,
     INDEXED_SUBSETS_KEY,
@@ -517,26 +517,19 @@ def _resolve_artifact_root(artifact_root: Path | str | None = None) -> Path:
     return paths.DEFAULT_ARTIFACT_ROOT
 
 
-def _besd_prefix(bundle: Bundle) -> Path:
-    """BESD source prefix recorded in `release.yaml:source_snapshot.besd_prefix`.
+def _besd_source(bundle: Bundle) -> tuple[Path | None, list[Mapping[str, str]] | None]:
+    """The BESD prefix or the file sets `release.yaml:source_snapshot` records (`besd_sources`).
 
-    A BESD triple is a fixed build input that lives outside the artifact root,
-    so its location is a bundle fact frozen when the bundle was generated,
+    BESD files are a fixed build input that lives outside the artifact root,
+    so their location is a bundle fact frozen when the bundle was generated,
     not a path derived from the artifact layout.
     """
-    source_snapshot = bundle.release.get("source_snapshot")
-    if not isinstance(source_snapshot, dict):
-        raise ValueError(
-            f"Bundle {bundle.store_id} requires a 'source_snapshot' mapping in "
-            f"release.yaml carrying a non-empty 'besd_prefix'"
-        )
-    prefix = source_snapshot.get("besd_prefix")
-    if not isinstance(prefix, str) or not prefix.strip():
-        raise ValueError(
-            f"Bundle {bundle.store_id} requires a non-empty string "
-            f"'source_snapshot.besd_prefix' in release.yaml"
-        )
-    return Path(prefix)
+    snapshot = bundle.release.get("source_snapshot")
+    options = (bundle.build.get("build") or {}).get("options") or {}
+    if problems := besd_sources.problems(snapshot, options):
+        raise ValueError(f"Bundle {bundle.store_id}: {'; '.join(problems)}")
+    sets = besd_sources.file_sets(snapshot)
+    return (Path(snapshot[besd_sources.PREFIX_KEY]), None) if sets is None else (None, sets)
 
 
 def path_options(argv: Sequence[str], flag: str) -> list[Path]:
@@ -584,11 +577,14 @@ def _resolve(token: str, bundle: Bundle, root: Path) -> list[Path]:
         # A release that completes its own Store reads its published Store.
         source_id = bundle.store_id if bundle.completes_own_store else bundle.derived_from
         return [paths.store_path(source_id, root=root)]  # type: ignore[arg-type]
-    if token == "besd_prefix":
-        return [_besd_prefix(bundle)]
-    if token == "besd_files":
-        prefix = _besd_prefix(bundle)
-        return [Path(f"{prefix}{suffix}") for suffix in (".esi", ".epi", ".besd")]
+    if token in ("besd_prefix", "besd_files"):
+        prefix, sets = _besd_source(bundle)
+        table = paths.besd_file_sets_path(bundle.store_id, root=root)
+        if token == "besd_prefix":
+            return [table if prefix is None else prefix]
+        if sets is not None:
+            return [table, *besd_sources.input_files(sets)]
+        return [Path(f"{prefix}{suffix}") for suffix in besd_sources.MEMBERS]
     raise ValueError(f"Unknown path token {token!r}")
 
 
@@ -1129,6 +1125,8 @@ def plan(
             ["--" + ADMISSION_RECORD_FLAG, str(paths.admission_record_path(bundle.store_id, root=root))]
         )
     argv.extend(regions_args)
+    if command == besd_sources.BESD_COMMAND and _besd_source(bundle)[1] is not None:
+        argv.append("--" + besd_sources.FILE_SETS_FLAG)
     rendered = render_options(options)
     argv.extend(rendered)
     column_map_args, column_map_inputs = _column_map_arguments(bundle, spec, command, root)
@@ -1438,6 +1436,13 @@ def _carried_not_imputed(
     return [f"--{NOT_IMPUTED_FLAG}", str(staged)], [staged]
 
 
+def needs_besd_file_sets(bundle: Bundle) -> bool:
+    """Whether `plan()` gives this release's build a table of BESD file sets (#742), read off the plan."""
+    return any(
+        step.phase == BUILD_PHASE and f"--{besd_sources.FILE_SETS_FLAG}" in step.argv for step in plan(bundle)
+    )
+
+
 def needs_recorded_regions(bundle: Bundle) -> bool:
     """Whether `plan()` gives this release's build the regions table the bundle records (#459).
 
@@ -1507,6 +1512,7 @@ __all__ = [
     "declared_ld_stores",
     "declared_worker_count",
     "indexed_subset_declarations",
+    "needs_besd_file_sets",
     "needs_recorded_regions",
     "plan",
     "planned_before_admission_record",

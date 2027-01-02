@@ -319,11 +319,31 @@ def render_provenance_yaml(
             },
             "unselected_entries": frozen.unselected_entries,
         },
-        "lineage": [
-            {"analysis_id": analysis_id, **entry.as_dict()} for analysis_id, entry in frozen.lineage
-        ],
+        "lineage": _lineage_document(frozen),
     }
     return yaml.safe_dump(document, sort_keys=False, default_flow_style=False, width=100, allow_unicode=True)
+
+
+def _lineage_document(frozen: FrozenInventory) -> list[dict[str, Any]]:
+    """Each changed file's lineage: by Analysis, or once for a BESD file set its Analyses share.
+
+    The frozen Acquisition Manifest has every row's own, so a file set of 20,000
+    genes is not written 20,000 times over (#742).
+    """
+    documents: list[dict[str, Any]] = []
+    shared: dict[tuple[str, str], dict[str, Any]] = {}
+    for analysis_id, lineage in frozen.lineage:
+        entry = frozen.manifest.entry(analysis_id)
+        document = lineage.as_dict()
+        if entry.members is None:
+            documents.append({"analysis_id": analysis_id, **document})
+            continue
+        key = (entry.location, repr(document))
+        if key not in shared:
+            shared[key] = {"file_set": entry.location, "analyses": 0, **document}
+            documents.append(shared[key])
+        shared[key]["analyses"] += 1
+    return documents
 
 
 class _ProvenanceParses:
