@@ -49,7 +49,7 @@ def lifted_row(entry: AcquisitionEntry, row: Mapping[str, str], lifted_dir: Path
         raise FileNotFoundError(f"{receipt} is not there: {entry.location} was not converted")
     try:
         record = json.loads(receipt.read_text(encoding="utf-8"))
-        sha256, size = str(record["output_sha256"]), int(record["output_bytes"])
+        sha256, size = str(record["output_sha256"]), record["output_bytes"]
     except (ValueError, KeyError, TypeError) as exc:
         raise AcquisitionManifestError(f"{receipt}: not a conversion receipt: {exc!r}") from exc
     if not re.fullmatch("[0-9a-f]{64}", sha256):
@@ -64,7 +64,7 @@ def lifted_row(entry: AcquisitionEntry, row: Mapping[str, str], lifted_dir: Path
         raise AcquisitionManifestError(f"{lifted} has {lifted.stat().st_size} bytes, not the {size} {receipt} records")
     return {
         **{column: row.get(column, "") for column in COLUMNS}, "location": str(lifted),
-        "bytes": str(size), "sha256": sha256, **lineage,
+        "bytes": str(lifted.stat().st_size), "sha256": sha256, **lineage,
     }
 
 

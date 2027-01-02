@@ -4,7 +4,7 @@ association_coverage: signals_only
 access_posture: public
 status: candidate
 derived_from: null
-created_at: '2027-01-02T04:34:28Z'
+created_at: '2027-01-02T04:39:31Z'
 source_snapshot_id: gwas-catalog-ssf-orru-2020-2027-01-02
 source_snapshot:
   inventory_snapshot_id: gwas-catalog-ssf-orru-2020-2027-01-02
@@ -28,15 +28,16 @@ description: 'Genome-wide association studies of 731 immune cell traits in 1,244
   (Orru et al. 2020, PMID 32929287), as a signals-only ragged release. Each source file is lifted from
   GRCh37 and filtered at acquisition to 1 Mb either side of every association at P <= 5e-8 and, outside
   those regions, of every one at P <= 1e-5 whose minor allele frequency is at least 1%; of the rarer ones
-  at P <= 1e-5, only lead variants at least 100 kb apart are kept. The QC panel is kept too.
+  at P <= 1e-5, only lead variants more than 100 kb apart are kept. The QC panel is kept too.
 
   '
 notes: 'The cohort is Sardinian and its Assigned Ancestry is European. The store holds observed associations
   only. Imputation or clumping with a European LD panel would fit less well where Sardinian LD differs.
 
-  About 8% of each source file''s rows are left out: they are indels whose alleles the authors wrote as
-  the codes R, D and I, which name no sequence. The store therefore holds single-nucleotide variants only.
-  sidecars/source_lifts.tsv counts the rows lost, by reason.
+  About 8% of each source file''s rows are left out. Almost all are indels whose alleles the authors wrote
+  as the codes R, D and I, which name no sequence; the rest could not be placed on GRCh38 or match neither
+  reference allele. The store holds single-nucleotide variants only. sidecars/source_lifts.tsv counts
+  the rows lost, by reason.
 
 
   Candidate status: human review required before acceptance (issue #153). 731 included, 0 excluded of

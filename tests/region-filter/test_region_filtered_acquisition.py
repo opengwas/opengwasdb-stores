@@ -157,6 +157,7 @@ class RegionFilteredAcquisitionTest(unittest.TestCase):
         (lifted / "GCST1_buildGRCh37.conversion.json").write_text(json.dumps({
             "converter_version": 1, "tools": "bcftools", "grch37_sha256": "a" * 64, "grch38_sha256": "b" * 64,
             "chain_sha256": "c" * 64, "source_file": str(source), "source_sha256": sha256_file(source),
+            "output_file": str(lifted / "GCST1_buildGRCh37.h.tsv.gz"),
             "output_sha256": self.original_sha256, "output_bytes": len(self.original_bytes), "rows_read": 5, "rows_written": 3, "rows_lost": 2,
             "lost_by_reason": {"alleles_are_codes_not_sequences": 2},
         }), encoding="utf-8")
@@ -209,6 +210,23 @@ class RegionFilteredAcquisitionTest(unittest.TestCase):
             with self.assertRaisesRegex(RegionFilteredAcquisitionError, problem):
                 self.acquire()
             self.assertTrue(path.is_file())
+
+    def test_a_resume_with_a_copy_of_the_lifted_file_is_refused_and_deletes_nothing(self) -> None:
+        write_lifted_manifest(self.lifted_originals(), self.tmp / "lifted", self.originals)
+        self.acquire(keep_originals=True)
+        copy = self.tmp / "copy"
+        shutil.copytree(self.tmp / "lifted", copy)
+        self.originals.write_text(self.originals.read_text().replace(str(self.tmp / "lifted"), str(copy)))
+        with self.assertRaisesRegex(RegionFilteredAcquisitionError, "is not the output"):
+            self.acquire()
+        self.assertTrue((copy / "GCST1_buildGRCh37.h.tsv.gz").is_file())
+
+    def test_a_resume_finishes_deleting_a_lifted_file(self) -> None:
+        write_lifted_manifest(self.lifted_originals(), self.tmp / "lifted", self.originals)
+        self.acquire(keep_originals=True)
+        self.acquire()
+        self.assertFalse((self.tmp / "lifted" / "GCST1_buildGRCh37.h.tsv.gz").exists())
+        self.assertTrue(self.source.is_file())
 
     def test_a_lifted_file_its_receipt_does_not_describe_is_refused(self) -> None:
         downloaded = self.lifted_originals()

@@ -491,7 +491,9 @@ def _lifted_file_problems(entry: AcquisitionEntry) -> list[str]:
     receipt = lifted.with_name(lifted.name.removesuffix(".h.tsv.gz") + ".conversion.json")
     if not receipt.is_file() or sha256_file(receipt) != entry.lineage.lift["receipt_sha256"]:
         return [f"the conversion receipt its lineage names is not beside its lifted file {lifted}"]
-    if json.loads(receipt.read_text(encoding="utf-8")).get("output_sha256") != entry.sha256:
+    record = json.loads(receipt.read_text(encoding="utf-8"))
+    recorded = Path(record.get("output_file") or "")
+    if record.get("output_sha256") != entry.sha256 or recorded.resolve() != lifted.resolve():
         return [f"its lifted file {lifted} is not the output {receipt} records"]
     return []
 
