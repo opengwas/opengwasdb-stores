@@ -2,7 +2,8 @@ store_id: OGS-00038
 label: interval-blood-cis-eqtl
 association_coverage: cis
 access_posture: public
-status: candidate
+status: accepted
+accepted_at: '2027-01-02T00:36:23Z'
 derived_from: null
 created_at: '2027-01-01T23:40:34Z'
 source_snapshot_id: interval-blood-cis-eqtl-2027-01-01
