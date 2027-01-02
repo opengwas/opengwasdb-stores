@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import gzip
 import hashlib
+import inspect
 import os
 import shutil
 import subprocess
@@ -20,13 +21,17 @@ from unittest import mock
 
 from opengwasdb.model import analyses as opengwasdb_analyses
 
+from curation import gap_scan
+from manifest_generation.acquisition_manifest import load_acquisition_manifest, pass_lineage_path
 from manifest_generation.connector_tsv import FreezeError
 from manifest_generation.freeze import (
     freeze, frozen_paths, load_collection_intent, load_frozen_connectors, write_frozen_inventory,
 )
+from manifest_generation.inventory import freeze_release
+from manifest_generation.providers.opengwas.splice_tables import analyses_history
 from manifest_generation.selection import Selection
 from manifest_generation.source_inventory import read_inventory
-from ogstores import bundle, increment, manifest, paths, record_files, resources
+from ogstores import bundle, correction_review, increment, manifest, paths, publish_correction, record_files, resources
 
 REPO_ROOT = paths.REPO_ROOT
 #: A small registered bundle with sidecars, so the fixture is a real record.
@@ -102,6 +107,43 @@ class OneFileTests(Scratch):
         with self.assertRaisesRegex(record_files.RecordFileError, "both plain and zipped"):
             record_files.read_text(path)
 
+    def test_a_write_that_fails_or_stops_part_way_loses_nothing(self) -> None:
+        path, old = self.root / "t.tsv", "old\n"
+        record_files.write_text(path, old)
+        with mock.patch.object(record_files, "ZIP_ABOVE_BYTES", 0):
+            with mock.patch.object(record_files.os, "replace", side_effect=OSError("full")), self.assertRaises(OSError):
+                record_files.write_text(path, TEXT)
+            self.assertEqual((os.listdir(self.root), path.read_text(encoding="utf-8")), (["t.tsv"], old))
+            # Stopped after the new form is in place and before the old one goes: refused, then written again.
+            with mock.patch.object(Path, "unlink", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                record_files.write_text(path, TEXT)
+            with self.assertRaises(record_files.RecordFileError):
+                record_files.read_text(path)
+            record_files.write_text(path, TEXT)
+        self.assertEqual(record_files.read_bytes(path), TEXT.encode("utf-8"))
+
+    def test_git_history_is_read_in_the_form_each_revision_held(self) -> None:
+        def git(*args: str) -> None:
+            subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                           check=True, capture_output=True)
+
+        git("init", "-q")
+        table = self.root / "analyses.tsv"
+        for text, limit in (("analysis_id\nA\n", 99), ("analysis_id\nA\nB\n", 0)):
+            with mock.patch.object(record_files, "ZIP_ABOVE_BYTES", limit):
+                record_files.write_text(table, text)
+            git("add", "-A")
+            git("commit", "-qm", "x")
+        self.assertEqual(record_files.read_text_at(self.root, "HEAD~1", "analyses.tsv"), "analysis_id\nA\n")
+        self.assertEqual([list(r) for r in analyses_history(record_files.stored(table))], [["A"], ["A", "B"]])
+        table.write_text("analysis_id\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-qm", "both")
+        with self.assertRaises(record_files.RecordFileError):
+            record_files.read_text_at(self.root, "HEAD", "analyses.tsv")
+        with self.assertRaises(FileNotFoundError):
+            record_files.read_text_at(self.root, "HEAD", "other.tsv")
+
     def test_a_reader_that_opens_the_path_itself_gets_plain_text(self) -> None:
         small, large = self.both()
         self.assertEqual(
@@ -132,6 +174,20 @@ class BundleTests(Scratch):
                 b.analyses_path, out / "analyses.tsv", out / "exclusions.json"))
             made.append((out / "analyses.tsv").read_bytes())
         self.assertEqual(*made)
+
+    def test_trait_curation_reads_a_bundle_by_its_folder_or_its_plain_name(self) -> None:
+        plain, packed = self.bundles
+        expected = gap_scan.read_analyses(gap_scan.resolve_manifest_path(plain.root))
+        for given in (packed.root, packed.root / "analyses.tsv", packed.analyses_path):
+            self.assertEqual(gap_scan.read_analyses(gap_scan.resolve_manifest_path(given)), expected)
+
+    def test_an_effect_scale_correction_refuses_a_zipped_bundle_first(self) -> None:
+        correction_review.require_plain_rows(self.bundles[0])
+        with self.assertRaisesRegex(correction_review.CorrectionReviewRefused, "zipped"):
+            correction_review.require_plain_rows(self.bundles[1])
+        # Before the staged release is sealed, which changes its files' modes.
+        source = inspect.getsource(publish_correction)
+        self.assertLess(source.index("require_plain_rows(b)"), source.index("release_identity.seal(staged)"))
 
     def test_a_defect_in_a_zipped_sidecar_is_found(self) -> None:
         packed = self.bundles[1]
@@ -195,6 +251,18 @@ class FrozenInventoryTests(Scratch):
         changed.write_bytes(gzip.compress(gzip.decompress(changed.read_bytes()) + b"\n"))
         with self.assertRaisesRegex(FreezeError, "edited after the freeze"):
             load_frozen_connectors(where.provenance)
+
+
+    def test_a_connector_given_by_its_stored_name_is_recorded_by_its_plain_one(self) -> None:
+        source = next((REPO_ROOT / "resources/generators/interval-blood-cis-sqtl/connectors").glob("*.tsv.gz"))
+        self.assertEqual(pass_lineage_path(source), pass_lineage_path(record_files.plain(source)))
+        self.assertEqual(load_acquisition_manifest(source).path, record_files.plain(source))
+
+    def test_a_partial_freeze_of_zipped_files_is_not_taken_for_an_unused_snapshot(self) -> None:
+        (self.root / "s.acquisition-manifest.tsv.gz").write_bytes(gzip.compress(b"x\n"))
+        config = mock.Mock(inventory_directory=self.root, inventory_snapshot_id="s")
+        with self.assertRaisesRegex(FreezeError, "never overwritten"):
+            freeze_release(config)
 
 
 class RepositoryTests(unittest.TestCase):

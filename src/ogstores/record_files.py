@@ -21,7 +21,9 @@ import hashlib
 import io
 import os
 import shutil
+import subprocess
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import IO, TextIO, TypeVar
@@ -61,7 +63,10 @@ def stored(path: Path | str) -> Path:
     if not os.path.lexists(packed):
         return text
     if os.path.lexists(text):
-        raise RecordFileError(f"{text} is held both plain and zipped ({packed.name}); keep the right one")
+        raise RecordFileError(
+            f"{text} is held both plain and zipped ({packed.name}), as a write that was stopped leaves it: "
+            "write it again, or keep the right one"
+        )
     return packed
 
 
@@ -117,11 +122,31 @@ def read_with(reader: Callable[[Path], Read], path: Path | str) -> Read:
         return reader(text)
 
 
+def read_text_at(checkout: Path | str, revision: str, relative: Path | str) -> str:
+    """The text a git `revision` holds for the record file `relative`, in whichever form it had then."""
+    def show(path: Path) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            ["git", "-C", str(checkout), "show", f"{revision}:{path.as_posix()}"], capture_output=True, check=False)
+
+    text, packed = show(plain(relative)), show(zipped(relative))
+    if text.returncode == 0 and packed.returncode == 0:
+        raise RecordFileError(f"{plain(relative)} is held both plain and zipped at {revision}")
+    if text.returncode == 0:
+        return text.stdout.decode("utf-8")
+    if packed.returncode == 0:
+        return gzip.decompress(packed.stdout).decode("utf-8")
+    raise FileNotFoundError(text.stderr.decode(errors="replace").strip() or "git show failed")
+
+
 def write_text(path: Path | str, text: str) -> Path:
     """Write `text` in the form its size asks for, atomically and durably; return the file written.
 
     The other form, left by an earlier write, is removed once the new one is
-    in place. The same text always gives the same bytes.
+    in place. Stopped between the two, both remain: a reader refuses them
+    rather than guess, and writing again leaves one. The text is never lost.
+    A file that is read while it is written must not change form, so a table
+    that others read is replaced with its whole directory (`emit`, an
+    Increment's publication), not in place. The same text always gives the same bytes.
     """
     data = text.encode("utf-8")
     target, other = plain(path), zipped(path)
@@ -129,12 +154,16 @@ def write_text(path: Path | str, text: str) -> Path:
         target, other = other, target
         data = _gzip(data)
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(f".{target.name}.tmp")
-    with temporary.open("wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(temporary, target)
+    temporary = target.with_name(f".{target.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
+    try:
+        with temporary.open("xb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
     other.unlink(missing_ok=True)
     folder = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:

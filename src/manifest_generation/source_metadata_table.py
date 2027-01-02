@@ -169,7 +169,7 @@ class SourceMetadataTable:
 
 def load_source_metadata_table(path: Path) -> SourceMetadataTable:
     """Load and validate a Source Metadata Table, refusing it on any problem."""
-    path = Path(path)
+    path = record_files.plain(path)  # the name a record gives it
     header, numbered = read_connector(path, SOURCE_METADATA_TABLE)
     problems: list[str] = []
     for line_number, row in numbered:

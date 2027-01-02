@@ -159,12 +159,13 @@ def resolve_manifest_path(path: Path | str) -> Path:
     """
     candidate = Path(path)
     if candidate.is_dir():
-        manifest = candidate / ANALYSES_FILENAME
+        manifest = record_files.stored(candidate / ANALYSES_FILENAME)
         if not manifest.is_file():
             raise MissingManifestError(
                 f"{candidate} is a directory but contains no {ANALYSES_FILENAME}"
             )
         return manifest
+    candidate = record_files.stored(candidate)
     if not candidate.is_file():
         raise MissingManifestError(f"Manifest path does not exist: {candidate}")
     return candidate

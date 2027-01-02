@@ -2570,6 +2570,15 @@ def carried_exclusions(record: Mapping[str, Any] | None) -> tuple[UnrecordedExcl
     return _unrecorded(value or [], f"validation.yaml correction.{_UNRECORDED_KEY}")
 
 
+def require_plain_rows(b: Bundle) -> None:
+    """Refuse an effect-scale correction of a bundle whose `analyses.tsv` is zipped (ADR 0048).
+
+    The marker hashes and replaces the file's own bytes; no Store that large has needed one yet.
+    """
+    if b.analyses_path.name.endswith(record_files.ZIPPED_SUFFIX):
+        raise CorrectionReviewRefused(f"{b.analyses_path} is zipped: an effect-scale correction rewrites a plain table only")
+
+
 def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[bytes, bytes]:
     """The bundle's `analyses.tsv` bytes as they are, and with each rescaled Analysis's scale columns corrected.
 
@@ -2581,9 +2590,7 @@ def rescaled_bundle_text(b: Bundle, review: RescaleReview) -> tuple[bytes, bytes
     bundle does not describe the parent, and refuses. Every other byte is kept, each line's own
     ending (LF or CRLF) included: the marker binds these bytes and replay hashes the file's.
     """
-    if b.analyses_path.name.endswith(record_files.ZIPPED_SUFFIX):
-        # The marker hashes and replaces the file's own bytes; no Store this large has needed one yet.
-        raise CorrectionReviewRefused(f"{b.analyses_path} is zipped: an effect-scale correction rewrites a plain table only")
+    require_plain_rows(b)
     data = b.analyses_path.read_bytes()
     records = data.decode("utf-8").split("\n")
     endings = ["\r" if record.endswith("\r") else "" for record in records]

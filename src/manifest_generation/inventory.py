@@ -105,7 +105,7 @@ def freeze_release(config: ReleaseConfig, *, frozen_at: str | None = None) -> Fr
             frozen=False,
             inventory_sha256=str(provenance.get("inventory_tsv_sha256", "")),
         )
-    leftover = [str(path) for path in paths.all if path.exists()]
+    leftover = [str(path) for path in map(record_files.stored, paths.all) if path.exists()]
     if leftover:
         raise FreezeError(
             f"{', '.join(leftover)} already exist(s) without the provenance that binds them; a "

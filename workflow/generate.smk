@@ -78,9 +78,16 @@ COMMON = (
 )
 
 
+# The emit's receipt, in the Work Root. Snakemake deletes a rule's declared output before it runs the
+# rule, so a file of the Release Bundle can't be one: a second emit would find its bundle broken.
+# `analyses.tsv` can't be either, since a large one is emitted as `analyses.tsv.gz` (ADR 0048).
+# To emit again a bundle that was deleted from the registry, pass `--forcerun emit`.
+EMITTED = os.path.join(RUN_ROOT, "emit", ".emitted")
+
+
 rule all:
     input:
-        os.path.join(str(REGISTRY_ROOT), str(STORE_ID), "release.yaml")
+        EMITTED
 
 
 rule freeze:
@@ -139,6 +146,6 @@ rule emit:
     input:
         rules.render.output
     output:
-        os.path.join(str(REGISTRY_ROOT), str(STORE_ID), "release.yaml")
+        touch(EMITTED)
     shell:
         COMMON + " --stage emit"

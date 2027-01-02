@@ -140,7 +140,7 @@ ACQUISITION_MANIFEST = ConnectorSpec(
 
 def pass_lineage_path(manifest_path: Path) -> Path:
     """Where an acquisition writer records the passes a manifest came from: ``<stem>.meta.yaml``."""
-    manifest_path = Path(manifest_path)
+    manifest_path = record_files.plain(manifest_path)
     return manifest_path.with_name(f"{manifest_path.name.removesuffix('.tsv')}.meta.yaml")
 
 
@@ -251,7 +251,7 @@ def load_acquisition_manifest(path: Path) -> AcquisitionManifest:
     (``providers.gwas_catalog.write_acquisition_manifest``), which reads one
     download pass in the downloader's own columns.
     """
-    path = Path(path)
+    path = record_files.plain(path)  # the name a record gives it
     header, numbered = read_connector(path, ACQUISITION_MANIFEST)
     problems: list[str] = []
     entries: list[AcquisitionEntry] = []

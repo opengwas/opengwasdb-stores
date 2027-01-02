@@ -28,9 +28,7 @@ machine-readable view and a Markdown view. See
 from __future__ import annotations
 
 import csv
-import gzip
 import io
-import subprocess
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -254,22 +252,10 @@ def git_admitted_ids(store_id: str, ref: str, repo_root: Path | str | None = Non
     """
     root = Path(repo_root) if repo_root else REPO_ROOT
     rel = f"stores/{store_id}/analyses.tsv"
-
-    def show(path: Path) -> subprocess.CompletedProcess[bytes]:
-        return subprocess.run(
-            ["git", "-C", str(root), "show", f"{ref}:{path.as_posix()}"], capture_output=True, check=False
-        )
-
-    result = show(Path(rel))
-    if result.returncode == 0:
-        text = result.stdout.decode("utf-8")
-    else:
-        packed = show(record_files.zipped(rel))
-        if packed.returncode != 0:
-            raise ValueError(
-                f"cannot read {rel} at {ref}: {result.stderr.decode(errors='replace').strip() or 'git show failed'}"
-            )
-        text = gzip.decompress(packed.stdout).decode("utf-8")
+    try:
+        text = record_files.read_text_at(root, ref, rel)
+    except OSError as exc:
+        raise ValueError(f"cannot read {rel} at {ref}: {exc}") from exc
     reader = csv.DictReader(io.StringIO(text, newline=""), delimiter="\t")
     admitted: list[str] = []
     for row_index, row in enumerate(reader):

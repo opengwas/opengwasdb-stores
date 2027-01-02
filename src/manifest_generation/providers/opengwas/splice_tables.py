@@ -325,15 +325,15 @@ def analyses_history(analyses: Path) -> list[dict[str, dict[str, str]]]:
     try:
         top = subprocess.run(["git", "-C", str(analyses.parent), "rev-parse", "--show-toplevel"],
                              check=True, capture_output=True, text=True).stdout.strip()
-        relative = analyses.relative_to(Path(top).resolve()).as_posix()
-        revisions = subprocess.run(["git", "-C", top, "log", "--format=%H", "--reverse", "--", relative],
+        relative = record_files.plain(analyses.relative_to(Path(top).resolve()))
+        revisions = subprocess.run(["git", "-C", top, "log", "--format=%H", "--reverse", "--",
+                                    relative.as_posix(), record_files.zipped(relative).as_posix()],
                                    check=True, capture_output=True, text=True).stdout.split()
     except (subprocess.CalledProcessError, OSError, ValueError):
         return []
     history = []
     for revision in revisions:
-        text = subprocess.run(["git", "-C", top, "show", f"{revision}:{relative}"],
-                              check=True, capture_output=True, text=True).stdout
+        text = record_files.read_text_at(top, revision, relative)
         history.append({row["analysis_id"]: row for row in csv.DictReader(io.StringIO(text), delimiter="\t")})
     return history
 

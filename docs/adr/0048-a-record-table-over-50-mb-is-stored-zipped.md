@@ -23,7 +23,8 @@ each QTL type. Git LFS would add a second place to fetch from, and a quota.
    other one stays plain. The writer decides from the size, so nobody chooses for each Store.
 2. **A record names the plain file, and every sha256 and size it records is of the unzipped text.**
    Zipping a table, or a table that grows past the limit, changes no other record.
-3. **A file is held in one form.** Both at once is refused: nothing says which is right.
+3. **A file is held in one form.** Both at once is refused: nothing says which is
+   right. A write that is stopped while a table changes form leaves both, and writing it again leaves one.
 4. **`ogstores.record_files` is the one place that knows this.** Code that reads or writes a record's
    table goes through it. The same text always gives the same zipped bytes.
 5. **Existing Stores are not rewritten.** None has a table over the limit except OGS-00037.

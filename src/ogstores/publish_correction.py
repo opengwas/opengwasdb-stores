@@ -195,6 +195,7 @@ def _prepare(b: bundle.Bundle, staged: Path, acceptance_path: Path, root: Path, 
             raise correction_review.CorrectionReviewRefused(f"the acceptance record is {acceptance.store_id}'s")
         table = None
         if isinstance(acceptance, correction_review.RescaleAcceptance):
+            correction_review.require_plain_rows(b)
             table = acceptance.table_file(b.root)
             table.read_bytes()
         else:
