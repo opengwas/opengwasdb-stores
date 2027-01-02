@@ -182,7 +182,7 @@ def acquire(source_prefixes: Sequence[Path], out_prefix: Path, out: Path, *, sou
     """Join ``source_prefixes`` at ``out_prefix`` and write the manifest at ``out``."""
     out_prefix, out = Path(out_prefix), Path(out)
     outputs = [Path(f"{out_prefix}{suffix}") for suffix in BESD_MEMBERS] + [out, pass_lineage_path(out)]
-    held = [path for path in outputs if path.exists()]
+    held = [path for path in outputs if record_files.stored(path).exists()]
     if held:
         raise AcquisitionError(f"{held[0]} exists: a recorded acquisition is not rewritten")
     parts = [ChromosomeBesd.open(Path(prefix)) for prefix in source_prefixes]
@@ -193,6 +193,7 @@ def acquire(source_prefixes: Sequence[Path], out_prefix: Path, out: Path, *, sou
     except BaseException:
         for path in outputs:  # none existed, so each is this run's
             path.unlink(missing_ok=True)
+        record_files.zipped(out).unlink(missing_ok=True)
         raise
     return out
 

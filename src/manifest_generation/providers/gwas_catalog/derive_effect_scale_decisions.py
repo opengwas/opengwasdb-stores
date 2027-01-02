@@ -67,6 +67,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from ogstores import record_files
 from manifest_generation.p_value_tests import (
     EFFECT_SCALE_DECISION_COLUMNS,
     HITS_DECISION_COLUMNS,
@@ -139,7 +140,7 @@ REVIEWED_LATER = {
 
 
 def _read(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="", encoding="utf-8") as handle:
+    with record_files.open_text(path) as handle:
         return list(csv.DictReader(handle, delimiter="\t"))
 
 

@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -28,7 +29,11 @@ from manifest_generation.freeze import (
     freeze, frozen_paths, load_collection_intent, load_frozen_connectors, write_frozen_inventory,
 )
 from manifest_generation.inventory import freeze_release
+from manifest_generation.concordance_sampling import write_sample_manifest
+from manifest_generation.providers.besd.acquire import AcquisitionError, acquire
+from manifest_generation.providers.eqtlgen.subset_besd import probe_ids_from_analyses
 from manifest_generation.providers.opengwas.splice_tables import analyses_history
+from manifest_generation.providers.ukb_b import build_rescale_table
 from manifest_generation.selection import Selection
 from manifest_generation.source_inventory import read_inventory
 from ogstores import bundle, correction_review, increment, manifest, paths, publish_correction, record_files, resources
@@ -121,6 +126,48 @@ class OneFileTests(Scratch):
                 record_files.read_text(path)
             record_files.write_text(path, TEXT)
         self.assertEqual(record_files.read_bytes(path), TEXT.encode("utf-8"))
+
+    def test_two_writers_on_either_side_of_the_limit_leave_one_file(self) -> None:
+        path, texts = self.root / "t.tsv", ("small\n", "large\n" * 9)
+        real, first_in = os.replace, threading.Event()
+
+        def replace(source: str, target: str) -> None:
+            real(source, target)
+            if not first_in.is_set():  # the first writer waits here, before it removes the other form
+                first_in.set()
+                threading.Event().wait(0.3)
+
+        with mock.patch.object(record_files, "ZIP_ABOVE_BYTES", 20), \
+                mock.patch.object(record_files.os, "replace", side_effect=replace):
+            writers = [threading.Thread(target=record_files.write_text, args=(path, text)) for text in texts]
+            writers[0].start()
+            first_in.wait()
+            writers[1].start()
+            for writer in writers:
+                writer.join()
+        self.assertEqual(os.listdir(self.root), ["t.tsv.gz"])
+        self.assertEqual(record_files.read_text(path), texts[1])
+
+    def test_every_other_reader_of_a_named_table_finds_the_zipped_one(self) -> None:
+        table = self.root / "stores" / "analyses.tsv"
+        added = table.parent / "increments" / "0001" / "analyses.tsv"
+        for path in (table, added):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("analysis_id\nA1\n", encoding="utf-8")
+        zip_tables(self.root)
+        self.assertEqual(probe_ids_from_analyses(table), ["A1"])
+        self.assertEqual(build_rescale_table.read(added), [{"analysis_id": "A1"}])
+        # Every Analysis of the registered table came from the Increment, so none is an original member.
+        with mock.patch.object(build_rescale_table, "tables", return_value={}) as tables:
+            build_rescale_table.main(["--registered", str(table), "--out", str(self.root)])
+        self.assertEqual(tables.call_args.args[-1], [])
+        write_sample_manifest([], self.root / "s.tsv", self.root / "s.yaml", table, "s")
+        self.assertIn(f"path: {table}\n", (self.root / "s.yaml").read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(AcquisitionError, "analyses.tsv exists: a recorded acquisition"):
+            acquire([], self.root / "besd", table, source_url="u")
+        built = manifest.materialise_build_manifest(
+            record_files.stored(table), self.root / "b.tsv", self.root / "b.json")
+        self.assertEqual(built.to_dict()["source_manifest"], str(table))
 
     def test_git_history_is_read_in_the_form_each_revision_held(self) -> None:
         def git(*args: str) -> None:

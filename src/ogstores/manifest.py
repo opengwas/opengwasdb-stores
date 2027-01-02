@@ -106,7 +106,7 @@ class BuildManifestResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "source_manifest": str(self.source_path),
+            "source_manifest": str(record_files.plain(self.source_path)),
             "build_manifest": str(self.manifest_path),
             "columns": list(self.columns),
             "n_source_rows": self.n_source_rows,

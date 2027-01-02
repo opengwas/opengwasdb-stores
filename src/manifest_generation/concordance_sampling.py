@@ -25,6 +25,7 @@ from typing import Sequence
 
 import yaml
 
+from manifest_generation.freeze import recorded_path
 from manifest_generation.source_inventory import (
     INVENTORY_COLUMNS,
     READY_STATUSES,
@@ -178,7 +179,7 @@ def write_sample_manifest(
     provenance = {
         "sample_snapshot_id": snapshot_id,
         "source_inventory": {
-            "path": "resources/inventories/gwas-catalog-ssf-eur-hybrid-2026-09-10.tsv",
+            "path": recorded_path(record_files.plain(inventory_path)),
             "sha256": inventory_hash,
         },
         "created_at": "2026-09-21T00:00:00Z",

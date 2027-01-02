@@ -275,13 +275,29 @@ materialise_one <- function(row, regions, qc_panel) {
   list(analysis_id = analysis_id, status = "materialised", message = destination)
 }
 
+# A record's table is named by its plain name and, over 50 MB, stored as `<name>.gz` (ADR 0048).
+# This is `ogstores.record_files` for R: the plain text's path, unzipped into this session's temporary files.
+record_file <- function(path, what) {
+  zipped <- paste0(path, ".gz")
+  if (!file.exists(zipped)) {
+    if (!file.exists(path)) stop("Missing ", what, ": ", path, call. = FALSE)
+    return(path)
+  }
+  if (file.exists(path)) stop(path, " is held both plain and zipped: keep the right one", call. = FALSE)
+  text <- tempfile(fileext = ".tsv")
+  from <- gzfile(zipped, "rb")
+  to <- file(text, "wb")
+  on.exit({ close(from); close(to) })
+  while (length(block <- readBin(from, "raw", 1048576L))) writeBin(block, to)
+  text
+}
+
 args <- parse_args(commandArgs(trailingOnly = TRUE))
 registry_root <- normalizePath(args$registry_root, winslash = "/", mustWork = FALSE)
 release_dir <- file.path(registry_root, args$store_id)
 release_path <- file.path(release_dir, "release.yaml")
-manifest_path <- file.path(release_dir, "analyses.tsv")
 if (!file.exists(release_path)) stop("Missing release bundle: ", release_path, call. = FALSE)
-if (!file.exists(manifest_path)) stop("Missing analyses manifest: ", manifest_path, call. = FALSE)
+manifest_path <- record_file(file.path(release_dir, "analyses.tsv"), "analyses manifest")
 
 release <- read_yaml(release_path)
 regions_relative <- release$sidecars$sparse_regions %||% ""
@@ -293,7 +309,7 @@ regions_path <- if (grepl("^/", regions_relative)) {
 } else {
   file.path(release_dir, regions_relative)
 }
-if (!file.exists(regions_path)) stop("Missing sparse-region plan: ", regions_path, call. = FALSE)
+regions_path <- record_file(regions_path, "sparse-region plan")
 
 manifest <- fread(manifest_path, sep = "\t", na.strings = "", colClasses = "character")
 require_columns(manifest, c("analysis_id", "source_url", "source_file"), "analyses.tsv")

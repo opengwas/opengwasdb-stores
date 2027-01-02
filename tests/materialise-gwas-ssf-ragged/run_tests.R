@@ -142,6 +142,24 @@ check(second$status == 0L, "second materialisation failed:\n%s", second$output)
 check(identical(file.info(destination)$mtime, mtime), "valid output was rewritten instead of skipped")
 check(grepl("verified=2", second$output, fixed = TRUE), "second-run summary missing verified=2")
 
+# Tables over the size limit are stored as `<name>.gz` under the same recorded name (ADR 0048).
+regions_path <- file.path(release_dir, "sidecars", "sparse_regions.tsv")
+tables <- c(manifest_path, regions_path)
+for (path in tables) {
+  packed <- gzfile(paste0(path, ".gz"), "w")
+  writeLines(readLines(path), packed)
+  close(packed)
+}
+both <- run_materialiser(script, store_id, registry_root, qc_panel)
+check(both$status != 0L && grepl("both plain and zipped", both$output, fixed = TRUE),
+      "a table held in both forms was not refused:\n%s", both$output)
+file.rename(tables, paste0(tables, ".plain"))
+packed_run <- run_materialiser(script, store_id, registry_root, qc_panel)
+check(packed_run$status == 0L, "zipped tables were not read:\n%s", packed_run$output)
+check(grepl("verified=2", packed_run$output, fixed = TRUE), "zipped tables gave another plan")
+file.rename(paste0(tables, ".plain"), tables)
+unlink(paste0(tables, ".gz"))
+
 # A corrupt existing destination is rebuilt and its checksum file is refreshed.
 writeBin(charToRaw("corrupt"), destination)
 repair <- run_materialiser(script, store_id, registry_root, qc_panel)

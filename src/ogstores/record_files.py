@@ -16,6 +16,8 @@ owner (a source file, say) is not a record file and has no business here.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import gzip
 import hashlib
 import io
@@ -160,16 +162,20 @@ def write_text(path: Path | str, text: str) -> Path:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, target)
+        folder = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            # Two writers of different sizes must not each remove the other's file. Closing the folder
+            # releases the lock; a filesystem that can't lock a folder leaves that to its callers.
+            with contextlib.suppress(OSError):
+                fcntl.flock(folder, fcntl.LOCK_EX)
+            os.replace(temporary, target)
+            other.unlink(missing_ok=True)
+            os.fsync(folder)
+        finally:
+            os.close(folder)
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
-    other.unlink(missing_ok=True)
-    folder = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(folder)
-    finally:
-        os.close(folder)
     return target
 
 

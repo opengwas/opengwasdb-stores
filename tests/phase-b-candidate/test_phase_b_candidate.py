@@ -4209,6 +4209,18 @@ class GenerateWorkflowEmitTests(unittest.TestCase):
                 self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
             self.assertEqual(
                 (root / "found").read_text(encoding="utf-8").split(), ["analyses.tsv.gz", "build.yaml", "release.yaml"] * 2)
+            # Unforced: nothing runs while the bundle is there, and the emit runs again once it has gone.
+            forced = command.index("--forcerun")
+            del command[forced:forced + 2]
+            for gone, runs in ((False, 6), (True, 7)):
+                if gone:
+                    shutil.rmtree(bundle_dir)
+                    stub.write_text(f"#!/bin/sh\necho emitted >> {root}/found\n", encoding="utf-8")
+                run = subprocess.run(
+                    command, cwd=root, capture_output=True, text=True, check=False,
+                    env={**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}"})
+                self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+                self.assertEqual(len((root / "found").read_text(encoding="utf-8").split()), runs)
 
 
 class ReferenceCompletionTests(unittest.TestCase):

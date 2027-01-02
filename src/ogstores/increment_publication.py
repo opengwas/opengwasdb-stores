@@ -302,7 +302,7 @@ def _write_prepared_work(
     # the published canonical files, as the ordinary manifest job would.
     audit = {
         **materialised.to_dict(),
-        "source_manifest": str(b.analyses_path),
+        "source_manifest": str(record_files.plain(b.analyses_path)),
         "build_manifest": str(live_work[0]),
     }
     register.write_text_atomically(json.dumps(audit, indent=2) + "\n", new_sidecar)
