@@ -97,10 +97,12 @@ Between the two versions the code that reads a BESD file set changed only in spe
 | In the Store | 118,310,970 | 343,838,746 |
 
 Every association was then read back through the engine and compared with the study's tables, each
-published variant given GRCh38's alleles, trimmed and left-aligned by separate code. All of them
-match one published row: the z within 0.001, the SE within the step it is stored at (0.4% for
-OGS-00038, half precision for OGS-00037), the same sign, and the frequency within 0.00001. Every indel is in the direction
-of the indel table.
+published variant given GRCh38's alleles, trimmed and left-aligned by separate code. Each one
+agrees with a published row: the z within 0.001 (or 0.1% where z is above 1), the SE within the step it is
+stored at (0.4% for OGS-00038, half precision for OGS-00037), and the frequency within 0.00001.
+A z too small for its step is stored as 0. In repeats, 105 eQTL and 368 sQTL associations could be
+joined to more than one published spelling of a variant; the values show which one each is.
+A separate check found every stored indel in the direction of the final indel table.
 
 ## Engine
 
