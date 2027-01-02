@@ -72,9 +72,26 @@ def convert(
     introns: Mapping[str, tuple[str, str, str]] | None = None,
 ) -> int:
     """Write the Source Metadata Table for the file set at ``prefix``, load it back, and return its rows."""
-    epi, out = Path(f"{prefix}.epi"), Path(out)
+    out = Path(out)
     if record_files.stored(out).exists():
         raise AdapterError(f"{out} exists: a recorded table is not rewritten")
+    rows = gene_rows(prefix, sample_size=sample_size, tissue=tissue, first_author=first_author,
+                     publication_pmid=publication_pmid, introns=introns)
+    write_connector(out, SOURCE_METADATA_TABLE, OUTPUT_COLUMNS + (() if introns is None else INTRON_COLUMNS), rows)
+    try:
+        load_source_metadata_table(out)
+    except InventoryError:
+        record_files.stored(out).unlink()
+        raise
+    return len(rows)
+
+
+def gene_rows(
+    prefix: Path, *, sample_size: int | Mapping[str, int], tissue: str, first_author: str, publication_pmid: str,
+    introns: Mapping[str, tuple[str, str, str]] | None = None,
+) -> list[dict[str, str]]:
+    """The table's rows for the file set at ``prefix``, one a probe, or a refusal naming what is wrong."""
+    epi = Path(f"{prefix}.epi")
     if not epi.is_file():
         raise AdapterError(f".epi not found: {epi}")
     for name, value in (("tissue", tissue), ("first_author", first_author)):
@@ -110,13 +127,7 @@ def convert(
         })
     if problems or not rows:
         raise_problems(AdapterError, f".epi {epi}", problems or ["no probes"])
-    write_connector(out, SOURCE_METADATA_TABLE, OUTPUT_COLUMNS + (() if introns is None else INTRON_COLUMNS), rows)
-    try:
-        load_source_metadata_table(out)
-    except InventoryError:
-        record_files.stored(out).unlink()
-        raise
-    return len(rows)
+    return rows
 
 
 def _gene(probe: str, symbol: str, position: str) -> dict[str, str]:

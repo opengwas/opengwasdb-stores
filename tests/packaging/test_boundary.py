@@ -54,10 +54,11 @@ RESOLUTION_AREA_NAMES = re.compile(r"resolution[_ -]?(root|area|receipt)", re.IG
 # primitive for Manifest Generation and Increment publication (#560). `licences`
 # reads each study's licence table (#647), which generation writes `license` from
 # and the Analysis Catalog shows, so both read one reader. `record_files`, stdlib only, reads and
-# writes a record's table plain or zipped (ADR 0048).
+# writes a record's table plain or zipped (ADR 0048). `besd_sources` is the contract for what a BESD
+# release's `source_snapshot` holds (#742): generation writes it, and `bundle` and `plan` read it.
 CONTRACT_AND_SHARED_LAYOUT = {
     "ogstores", "ogstores.bundle", "ogstores.increment", "ogstores.paths", "ogstores.index", "ogstores.engine",
-    "ogstores.directory_exchange", "ogstores.licences", "ogstores.record_files",
+    "ogstores.directory_exchange", "ogstores.licences", "ogstores.record_files", "ogstores.besd_sources",
 }
 
 

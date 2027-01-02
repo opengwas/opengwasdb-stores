@@ -75,6 +75,7 @@ from typing import Iterable, Iterator
 
 from ogstores import (
     amendment,
+    besd_sources,
     bundle,
     manifest,
     paths,
@@ -138,7 +139,7 @@ SNAPSHOT_RESOLUTIONS: frozenset[str] = frozenset({"restore", "delete"})
 _TARGET = re.compile(r"\AOGS-\d{5}\Z|\Aall\Z")
 _WILDCARDS = re.compile(r"^\s*wildcards:\s*(?P<body>.*)$")
 _RELEASE_JOB = re.compile(
-    r"^\s*(?:local)?rule (?P<rule>step|register|completion_register|build_manifest|column_map|sparse_regions):\s*$"
+    r"^\s*(?:local)?rule (?P<rule>step|register|completion_register|build_manifest|column_map|sparse_regions|besd_file_sets):\s*$"
 )
 
 
@@ -379,6 +380,23 @@ def stale_regions_outputs(store_ids: Iterable[str], registry_root: Path, root: P
     return sorted(outputs)
 
 
+def stale_besd_file_sets_outputs(store_ids: Iterable[str], registry_root: Path, root: Path) -> list[str]:
+    """The staged tables of BESD file sets that no longer say what `release.yaml` lists (#742).
+
+    The staging rule has no input: `release.yaml` is rewritten whenever a release's
+    status changes, which must not rebuild the Store. So a changed list is found here.
+    """
+    outputs: list[str] = []
+    for store_id, loaded in _named_releases_and_parents(store_ids, registry_root):
+        staged = paths.besd_file_sets_path(store_id, root=root)
+        if (
+            besd_sources.file_sets(loaded.release.get("source_snapshot")) is not None
+            and staged.is_file() and not resources.staged_besd_file_sets_is_current(loaded, staged)
+        ):
+            outputs.append(str(staged))
+    return sorted(outputs)
+
+
 def force_run_files(
     inv: Invocation, force: bool, requested: Iterable[str], registry_root: Path, root: Path
 ) -> list[str]:
@@ -386,6 +404,7 @@ def force_run_files(
     files = forced_run_outputs(run.forced_releases(force, inv.targets), registry_root, root)
     files += stale_manifest_outputs(requested, registry_root, root)
     files += stale_regions_outputs(requested, registry_root, root)
+    files += stale_besd_file_sets_outputs(requested, registry_root, root)
     return list(dict.fromkeys(files))
 
 
@@ -424,12 +443,12 @@ def snakemake_argv(
 def _scheduled(dry_run_output: str) -> list[tuple[str, str, str, str | None]]:
     """The (rule, artifact root, store_id, step) of every release job a Snakemake dry run scheduled.
 
-    Every step, register, completion_register, build_manifest, column_map and
-    sparse_regions job prints its wildcards after its rule line, so a job block
+    Every step, register, completion_register, build_manifest, column_map,
+    sparse_regions and besd_file_sets job prints its wildcards after its rule line, so a job block
     without them means the output is not what this parser expects, and that
     fails loudly rather than under-reporting what the run will touch. `step` is
     `None` for a job with no `step` wildcard (`build_manifest`, `column_map`,
-    `sparse_regions`, `register`, `completion_register`). A rule the Snakefile
+    `sparse_regions`, `besd_file_sets`, `register`, `completion_register`). A rule the Snakefile
     can schedule and this pattern does not know is the failure this guard
     exists for (#459).
     """
@@ -470,7 +489,7 @@ def scheduled_records(dry_run_output: str) -> list[tuple[str, str, str | None]]:
     """The (artifact root, store_id, record) of every job a Snakemake dry run scheduled.
 
     `record` is the record the job writes (`run.job_record`), None for
-    `build_manifest`, `column_map` and `sparse_regions`, so the preflight can
+    `build_manifest`, `column_map`, `sparse_regions` and `besd_file_sets`, so the preflight can
     tell a completion-phase job from a build-phase one (#305).
     """
     records = {
@@ -865,6 +884,7 @@ def release_outputs(store_id: str, root: Path | str) -> list[Path]:
         paths.build_manifest_sidecar_path(store_id, root=root),
         *sorted(staged_maps.parent.glob(staged_maps.name)),
         paths.regions_table_path(store_id, root=root),
+        paths.besd_file_sets_path(store_id, root=root),
     ]
 
 
@@ -1180,6 +1200,10 @@ def _dry_run(inv: Invocation, registry_root: Path, root: Path, force: bool) -> i
         resources.verify_regions_for_releases(idle, registry_root=registry_root)
     except resources.RegionsTableRuntimeError as exc:
         print(f"release-dry: the real run would refuse:\n{exc}")
+    try:
+        resources.verify_besd_file_sets_for_releases(idle, registry_root=registry_root)
+    except resources.BesdFileSetsRuntimeError as exc:
+        print(f"release-dry: the real run would refuse:\n{exc}")
     return result.returncode
 
 
@@ -1265,6 +1289,7 @@ GUARD_ERRORS: tuple[type[BaseException], ...] = (
     resources.ObservedViewCheckRuntimeError,
     resources.ReferenceResourceError,
     resources.RegionsTableRuntimeError,
+    resources.BesdFileSetsRuntimeError,
     UsageError,
 )
 
@@ -1386,6 +1411,8 @@ def _run(inv: Invocation, registry_root: Path, root: Path, force: bool, locks: R
     # A Ragged completion inside the regions its bundle records needs a runtime
     # whose `complete-ragged` takes `--regions` (opengwas/opengwasdb#430, #459).
     resources.verify_regions_for_releases(scheduled, registry_root=registry_root)
+    # A build of several BESD file sets needs a runtime that takes `--file-sets` (#742).
+    resources.verify_besd_file_sets_for_releases(scheduled, registry_root=registry_root)
 
     stamp = run.utc_stamp()
     snapshots: list[Path] = []
