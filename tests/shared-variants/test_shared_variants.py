@@ -176,6 +176,7 @@ class SharedVariantsTest(unittest.TestCase):
         with mock.patch.object(shared_variants, "NOT_CARRIED", ("log(P)",)):
             with self.assertRaisesRegex(SharedVariantError, "variant_id"):
                 apply_file(self.source, out, shared)
+        self.assertFalse(receipt.exists())
         other = apply_file(self.source, out, self.prepared("9" * 64))
         self.assertNotIn("skipped", other)
         self.assertEqual(other["chain_sha256"], "9" * 64)

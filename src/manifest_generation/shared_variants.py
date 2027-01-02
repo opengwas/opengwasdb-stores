@@ -293,9 +293,13 @@ def apply_file(source: Path, out_dir: Path, shared: Shared) -> dict[str, Any]:
     import pyarrow as pa
     import pyarrow.compute as pc
 
-    _refuse_what_would_be_lost(source)
     name = analysis_id(source)
     table, receipt = out_dir / f"{name}.h.tsv.gz", out_dir / f"{name}.conversion.json"
+    try:
+        _refuse_what_would_be_lost(source)
+    except SharedVariantError:
+        receipt.unlink(missing_ok=True)  # one of an earlier version, which did not check
+        raise
     source_sha256 = sha256_file(source)
     expected = {
         "source_file": str(source), "source_sha256": source_sha256, "shared_variants_sha256": shared.sha256,
